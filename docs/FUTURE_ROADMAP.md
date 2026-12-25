@@ -1,0 +1,65 @@
+# ClueHunter: Future & Enterprise Roadmap
+
+This document outlines how ClueHunter evolves **after the Sarvam Year-End Hackathon (25–30 December 2026)** from a single-user hackathon prototype into a multi-tenant enterprise fraud-intelligence workbench for banks, UPI payment service providers (PSPs), telecom risk teams, fintechs, and state cyber cells (1930 / I4C).
+
+> **Scope boundary:** Nothing in this document is claimed as shipped in the hackathon build. The 5-day hackathon scope remains strictly defined in [`docs/PLAN.md`](PLAN.md) (no user accounts, multi-tenant auth, or live customer integrations before the 29 December 8 pm IST freeze).
+
+## Why Move Beyond a Single-Instance Demo
+
+Fraud operations in India run across languages, channels, and institutions: the same fake-KYC or digital-arrest campaign hits customers of multiple banks in Hindi, Tamil, Telugu, and Hinglish within hours. A single-page demo proves the core extraction, hunt loop, and deterministic linking engine, whereas enterprise fraud-ops teams need tenant isolation, role-based access, analyst triage controls, auditability, and automated reporting.
+
+## 1. Multi-Tenant Architecture (`tenant_id` Isolation)
+
+Real institutional adopters (banks, NBFCs, PSPs, cyber cells) cannot commingle customer-submitted scam screenshots or call recordings.
+
+- **Strict tenant partitioning:** Every core table (`messages`, `indicators`, `cues`, `campaigns`, `hunt_traces`, `lookup_cache`, `audit_logs`) is scoped by `tenant_id` and enforced at the database layer via PostgreSQL Row-Level Security (RLS), paired with tenant-prefixed encrypted object storage for temporary media.
+- **Per-tenant configuration:** Each tenant manages its own official brand allowlist (legitimate bank domains, official toll-free numbers, approved SMS sender headers), custom linking thresholds, retention windows, Sarvam API budget caps, and warning templates.
+- **Opt-in federated campaign intelligence (privacy-preserving):** Raw victim messages, screenshots, and audio never leave the originating tenant boundary. Tenants can optionally publish *anonymized campaign signatures* (normalized phishing domains, TLS certificate fingerprints, salted hashes of mule UPI IDs/phones, tactic sequences) to a shared consortium index so Bank B is warned when a campaign first observed at Bank A begins rotating onto Bank B's brand.
+
+## 2. Enterprise Analyst UI (Fraud-Ops Workbench)
+
+Evolving the Day-5 single-file Cytoscape.js graph (`web/index.html`) into a full investigation console:
+
+- **Triage & Case Queue:** Incoming reports organized by status (`New`, `Investigating`, `Confirmed Campaign`, `Escalated`, `False Positive`), severity, confidence (`High`, `Medium`, `Low`), and primary language.
+- **Multi-Modal Evidence Workspace:** Synchronized side-by-side inspection of the original screenshot or audio waveform, Sarvam Document AI / Saaras transcript, verbatim cue highlights in the original Indian script, and click-to-inspect edge provenance.
+- **Campaign Timeline & Pivot View:** Chronological view showing when an operation rotates phone numbers, registers lookalike domains within 48 hours, swaps mule UPI handles, or expands into new regional languages.
+- **Graph Filtering & Search:** Filter large campaign graphs by date range, language, indicator type (`upi`, `phone`, `domain`, `apk_link`), confidence tier, or tenant workspace; pin/collapse clusters and export subgraphs.
+- **Actionable Exports:**
+  - Structured threat-intel bundles (**JSON / STIX 2.1**) for SIEM/SOAR and takedown partners.
+  - Print/PDF case dossiers with masked evidence tables ready for **1930 / cybercrime.gov.in / RBI / CERT-In** escalation.
+  - Multi-language customer warning cards (powered by **Sarvam Translate** + optional **Bulbul TTS** audio clips) across 10+ Indian languages for fraud awareness teams.
+
+## 3. User Controls, Governance & RBAC
+
+Scam reports contain sensitive victim and mule data, so enterprise controls focus on least privilege and human oversight:
+
+- **Role-Based Access Control (RBAC):**
+  - `Viewer` — read-only access to masked campaigns, graphs, and translated warnings.
+  - `Analyst` — submit/triage messages, run passive hunts, approve or dismiss `Low`-confidence ("possible") medium-signal links, export masked advisories.
+  - `Lead Investigator` — unmask full phone numbers / UPI handles with a mandatory justification code (every unmask event is written to an append-only audit log), merge/split cases, and approve external escalations.
+  - `Tenant Admin` — manage SSO/OIDC (SAML 2.0 / OAuth2), API keys, brand allowlists, data retention TTLs, and Sarvam API quota limits.
+  - `Auditor` — read-only access to immutable audit logs, agent hunt traces, and linking rule versions.
+- **Human-in-the-Loop Rule Controls:**
+  - Deterministic linking stays the core guarantee (the LLM still never invents links), while analysts gain versioned controls to tune medium-signal rules, manage URL-shortener/shared-hosting ignore lists, and add institution-specific benign-alert filters.
+- **Privacy & Compliance Controls:**
+  - Configurable auto-purge of raw screenshots and call recordings immediately after extraction (or on a short compliance TTL).
+  - Explicit consent notice before sending media to external inference APIs, plus support for dedicated/VPC-hosted Sarvam deployments where regulated banks require strict data residency.
+
+## 4. Production Platform & Passive Integrations
+
+| Layer | Hackathon MVP (`docs/PLAN.md`) | Enterprise Target |
+|---|---|---|
+| **Storage** | Single SQLite file + local `.cache/sarvam/` | PostgreSQL (RLS + `pgvector`) + Redis cache + encrypted object store |
+| **Execution** | Synchronous FastAPI + CLI | Async worker queue for high-volume Document AI / Saaras batch jobs |
+| **Passive Lookups** | Cached RDAP + CT logs + optional phishing feed | Continuous passive watchers for RDAP, CT logs, CERT-In, Chakshu, OpenPhish/PhishTank |
+| **Ingestion** | Preloaded samples + passcode-gated upload | Customer-support webhooks (Zendesk/Freshdesk), fraud-desk Slack/Teams intake, consented WhatsApp Business reporting |
+| **Observability** | Saved JSON hunt traces | OpenTelemetry tracing, per-tenant Sarvam token/cost metering, precision/recall drift dashboards on verified analyst feedback |
+
+All integrations preserve ClueHunter's non-negotiable safety boundary: **passive lookups only** (never visit scam URLs, probe servers, or run APKs) and **campaigns, not individuals** (identifiers remain campaign evidence, never attribution of a person).
+
+## 5. Clean Handoff From the Hackathon MVP
+
+To avoid over-engineering during the 5-day hackathon while keeping the enterprise path clean:
+- **Separate policy from storage:** `app/extract.py`, `app/link.py`, `app/agent.py`, and `app/report.py` operate on plain Pydantic models rather than coupling directly to SQLite or HTTP request objects.
+- **Deterministic core:** Keeping linking rules in pure Python (`app/link.py`) means multi-tenant rule versioning, replay audits, and analyst overrides layer cleanly on top later.
+- **Built-in masking & audit traces:** Full agent hunt traces and masked public reporting are already part of the hackathon MVP, forming the exact foundation needed for enterprise compliance logs.

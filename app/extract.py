@@ -43,7 +43,7 @@ _REAL_PHONE_RE = re.compile(
     r"(?<!\d)(?:(?:\+91|91|0)[\s-]*)?([6-9]\d{4}[\s-]?\d{5})(?!\d)"
 )
 
-# Synthetic impossible test numbers per PLAN.md Section 7: e.g. +91 00000 00014
+# Synthetic impossible test numbers per docs/PLAN.md Section 7: e.g. +91 00000 00014
 _TEST_PHONE_RE = re.compile(
     r"(?<!\d)(?:(?:\+91|91)[\s-]*)?(00000[\s-]?00\d{3})(?!\d)"
 )
@@ -248,7 +248,7 @@ def extract_cues(
 ) -> list[Cue]:
     """Extract grounded social-engineering cues using Sarvam-105B.
 
-    Follows PLAN.md Section 3: ask for JSON, validate with Pydantic, retry once,
+    Follows docs/PLAN.md Section 3: ask for JSON, validate with Pydantic, retry once,
     then fall back to empty cues (preserving regex indicators).
     """
     if not text.strip():

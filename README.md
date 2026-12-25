@@ -9,7 +9,7 @@ ClueHunter is a scam campaign investigation tool built in public for the **Sarva
 | **Track** | Open Initiative — Sarvam Year-End Hackathon (25–30 Dec 2026) |
 | **Current stage** | **Day 1 (25 Dec):** Stages 1–2 working live (screenshot + text intake, regex indicators, grounded `sarvam-105b` cues, disk cache, 10 samples, 9 unit tests) |
 | **Not built yet** | Days 2–5: Saaras v4 audio intake, 40-sample set + answer key, deterministic linker (`app/link.py`), eval (`eval/score.py`), 8-step hunt agent (`app/agent.py`), web graph UI, live URL, demo video |
-| **Build plan** | [`PLAN.md`](PLAN.md) |
+| **Docs** | [`docs/PLAN.md`](docs/PLAN.md) (5-day build plan) · [`docs/FUTURE_ROADMAP.md`](docs/FUTURE_ROADMAP.md) (post-hackathon enterprise roadmap) |
 | **Live demo / Video** | Scheduled for Day 5 (29 Dec, before 8 pm IST freeze) |
 
 ## Pipeline Status
@@ -222,9 +222,11 @@ All 10 Day-1 samples are synthetic (`origin: "synthetic"`), using `.example` dom
 ```text
 ClueHunter/
 ├── README.md
-├── PLAN.md               # Full 5-day plan, linking rules, dataset & evaluation spec
 ├── pyproject.toml        # Dependencies and pytest config
 ├── .env.example          # Env template (.env and .cache/ are gitignored)
+├── docs/
+│   ├── PLAN.md           # Full 5-day plan, linking rules, dataset & evaluation spec
+│   └── FUTURE_ROADMAP.md # Post-hackathon enterprise UI, RBAC & multi-tenant roadmap
 ├── app/
 │   ├── __init__.py
 │   ├── models.py         # Pydantic v2 schemas (MessageRecord, Indicator, Cue)
