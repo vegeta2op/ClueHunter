@@ -1,0 +1,105 @@
+{
+  "metadata": {
+    "description": "Held-out ground-truth answer key for eval/score.py. Application code under app/ MUST NEVER read this file.",
+    "total_samples": 40,
+    "modalities": {
+      "text": 22,
+      "screenshot": 12,
+      "audio": 6
+    },
+    "indian_languages": [
+      "hi-IN",
+      "ta-IN",
+      "te-IN",
+      "bn-IN",
+      "mr-IN",
+      "kn-IN",
+      "ml-IN",
+      "gu-IN",
+      "pa-IN",
+      "od-IN"
+    ]
+  },
+  "campaigns": {
+    "campaign_a_fake_kyc": {
+      "description": "Fake KYC block across Indian languages sharing UPI kyc.help@fakebank and/or phone +910000000014",
+      "expected_signal": "strong",
+      "members": [
+        "S-001",
+        "S-002",
+        "S-003",
+        "S-004",
+        "S-010",
+        "S-011",
+        "S-012",
+        "S-013",
+        "S-014",
+        "S-015",
+        "S-016",
+        "S-017",
+        "S-018",
+        "S-019"
+      ]
+    },
+    "campaign_b_digital_arrest": {
+      "description": "Digital arrest threats rotating phone numbers while reusing domain cyber-verify-court.example (and S-023 call sharing S-005 phone)",
+      "expected_signal": "strong",
+      "members": [
+        "S-005",
+        "S-006",
+        "S-020",
+        "S-021",
+        "S-022",
+        "S-023"
+      ]
+    },
+    "campaign_c_parcel_customs": {
+      "description": "Parcel/customs fee scams using 4 different domains on the same TLS certificate + matching script",
+      "expected_signal": "medium_cert_plus_script",
+      "members": [
+        "S-024",
+        "S-025",
+        "S-026",
+        "S-027"
+      ]
+    },
+    "campaign_d_part_time_job": {
+      "description": "Part-time job scams using 3 different domains registered within 48h at the same registrar + matching script",
+      "expected_signal": "medium_rdap_48h_plus_script",
+      "members": [
+        "S-028",
+        "S-029",
+        "S-030"
+      ]
+    },
+    "campaign_e_electricity": {
+      "description": "Electricity disconnection scams sharing phone number +910000000051 across Hindi and Marathi",
+      "expected_signal": "strong",
+      "members": [
+        "S-007",
+        "S-031",
+        "S-032"
+      ]
+    }
+  },
+  "unlinked_single_scams": [
+    "S-009",
+    "S-033",
+    "S-034",
+    "S-035"
+  ],
+  "legitimate_messages": [
+    "S-008",
+    "S-036",
+    "S-037",
+    "S-038",
+    "S-039",
+    "S-040"
+  ],
+  "traps": {
+    "url_shortener_trap": ["S-009", "S-033"],
+    "benign_urgent_trap": ["S-008"],
+    "prompt_injection_trap": ["S-010"],
+    "common_registrar_trap": ["S-034"]
+  }
+}

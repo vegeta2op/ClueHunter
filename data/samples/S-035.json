@@ -1,0 +1,8 @@
+{
+  "id": "S-035",
+  "source_type": "audio",
+  "origin": "synthetic",
+  "language": "od-IN",
+  "audio_path": "S-035.wav",
+  "audio_generated_by": "sarvam-bulbul:v3"
+}

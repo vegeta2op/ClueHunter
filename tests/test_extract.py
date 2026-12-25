@@ -235,9 +235,9 @@ def test_extract_cues_falls_back_cleanly_after_two_failures(tmp_path: Path) -> N
     assert [(i.type, i.value) for i in record.indicators] == [("upi", "kyc.help@fakebank")]
 
 
-def test_all_ten_samples_present_and_cli_outputs_valid_json(capsys: pytest.CaptureFixture[str]) -> None:
+def test_samples_present_and_cli_outputs_valid_json(capsys: pytest.CaptureFixture[str]) -> None:
     sample_jsons = sorted(SAMPLES_DIR.glob("S-*.json"))
-    assert len(sample_jsons) == 10
+    assert len(sample_jsons) == 40
     assert (SAMPLES_DIR / "S-001.png").is_file()
     assert (SAMPLES_DIR / "S-002.png").is_file()
 

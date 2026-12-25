@@ -1,0 +1,93 @@
+{
+  "kyc-update.example": {
+    "domain": "kyc-update.example",
+    "registrar": "BudgetNames Registrar Pvt Ltd",
+    "registered_at": "2026-12-18T06:15:00Z",
+    "status": ["clientTransferProhibited"],
+    "fixture": true
+  },
+  "kyc-helpdesk.example": {
+    "domain": "kyc-helpdesk.example",
+    "registrar": "BudgetNames Registrar Pvt Ltd",
+    "registered_at": "2026-12-18T19:40:00Z",
+    "status": ["clientTransferProhibited"],
+    "fixture": true
+  },
+  "cyber-verify-court.example": {
+    "domain": "cyber-verify-court.example",
+    "registrar": "OffshoreReg Global LLC",
+    "registered_at": "2026-12-12T13:22:00Z",
+    "status": ["active"],
+    "fixture": true
+  },
+  "indiapost-customs.example": {
+    "domain": "indiapost-customs.example",
+    "registrar": "ParcelHost Registry Inc",
+    "registered_at": "2026-12-08T04:00:00Z",
+    "status": ["active"],
+    "fixture": true
+  },
+  "parcel-clearance.example": {
+    "domain": "parcel-clearance.example",
+    "registrar": "DomainVault Asia Ltd",
+    "registered_at": "2026-12-13T10:30:00Z",
+    "status": ["active"],
+    "fixture": true
+  },
+  "speedpost-duty.example": {
+    "domain": "speedpost-duty.example",
+    "registrar": "QuickNames International",
+    "registered_at": "2026-12-17T15:05:00Z",
+    "status": ["active"],
+    "fixture": true
+  },
+  "customs-release.example": {
+    "domain": "customs-release.example",
+    "registrar": "CloudEdge Registrar Co",
+    "registered_at": "2026-12-21T08:50:00Z",
+    "status": ["active"],
+    "fixture": true
+  },
+  "daily-task-earn.example": {
+    "domain": "daily-task-earn.example",
+    "registrar": "FastCloud Domains Ltd",
+    "registered_at": "2026-12-20T09:10:00Z",
+    "status": ["clientTransferProhibited"],
+    "fixture": true
+  },
+  "home-review-pay.example": {
+    "domain": "home-review-pay.example",
+    "registrar": "FastCloud Domains Ltd",
+    "registered_at": "2026-12-20T18:30:00Z",
+    "status": ["clientTransferProhibited"],
+    "fixture": true
+  },
+  "easy-like-income.example": {
+    "domain": "easy-like-income.example",
+    "registrar": "FastCloud Domains Ltd",
+    "registered_at": "2026-12-21T07:45:00Z",
+    "status": ["clientTransferProhibited"],
+    "fixture": true
+  },
+  "powerbill-pay.example": {
+    "domain": "powerbill-pay.example",
+    "registrar": "BudgetNames Registrar Pvt Ltd",
+    "registered_at": "2026-12-10T11:00:00Z",
+    "status": ["active"],
+    "fixture": true
+  },
+  "maha-bill-help.example": {
+    "domain": "maha-bill-help.example",
+    "registrar": "NetShield Registrar India",
+    "registered_at": "2026-12-14T14:20:00Z",
+    "status": ["active"],
+    "fixture": true
+  },
+  "fastloan-punjab.example": {
+    "domain": "fastloan-punjab.example",
+    "registrar": "BudgetNames Registrar Pvt Ltd",
+    "registered_at": "2026-11-28T08:00:00Z",
+    "status": ["active"],
+    "fixture": true
+  }
+}

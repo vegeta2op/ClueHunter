@@ -1,0 +1,178 @@
+{
+  "kyc-update.example": {
+    "domain": "kyc-update.example",
+    "certificates": [
+      {
+        "fingerprint": "sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+        "issuer": "Let's Encrypt R11",
+        "not_before": "2026-12-18T06:30:00Z",
+        "san_domains": ["kyc-update.example", "kyc-helpdesk.example"]
+      }
+    ],
+    "fixture": true
+  },
+  "kyc-helpdesk.example": {
+    "domain": "kyc-helpdesk.example",
+    "certificates": [
+      {
+        "fingerprint": "sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+        "issuer": "Let's Encrypt R11",
+        "not_before": "2026-12-18T06:30:00Z",
+        "san_domains": ["kyc-update.example", "kyc-helpdesk.example"]
+      }
+    ],
+    "fixture": true
+  },
+  "cyber-verify-court.example": {
+    "domain": "cyber-verify-court.example",
+    "certificates": [
+      {
+        "fingerprint": "sha256:2b3c4d5e6f708192a3b4c5d6e7f80222",
+        "issuer": "ZeroSSL RSA Domain Secure Site CA",
+        "not_before": "2026-12-12T14:00:00Z",
+        "san_domains": ["cyber-verify-court.example"]
+      }
+    ],
+    "fixture": true
+  },
+  "indiapost-customs.example": {
+    "domain": "indiapost-customs.example",
+    "certificates": [
+      {
+        "fingerprint": "sha256:9f84c2a1b7e0d34f56a1c8e2b4d9071a",
+        "issuer": "Let's Encrypt E5",
+        "not_before": "2026-12-21T09:05:00Z",
+        "san_domains": [
+          "indiapost-customs.example",
+          "parcel-clearance.example",
+          "speedpost-duty.example",
+          "customs-release.example"
+        ]
+      }
+    ],
+    "fixture": true
+  },
+  "parcel-clearance.example": {
+    "domain": "parcel-clearance.example",
+    "certificates": [
+      {
+        "fingerprint": "sha256:9f84c2a1b7e0d34f56a1c8e2b4d9071a",
+        "issuer": "Let's Encrypt E5",
+        "not_before": "2026-12-21T09:05:00Z",
+        "san_domains": [
+          "indiapost-customs.example",
+          "parcel-clearance.example",
+          "speedpost-duty.example",
+          "customs-release.example"
+        ]
+      }
+    ],
+    "fixture": true
+  },
+  "speedpost-duty.example": {
+    "domain": "speedpost-duty.example",
+    "certificates": [
+      {
+        "fingerprint": "sha256:9f84c2a1b7e0d34f56a1c8e2b4d9071a",
+        "issuer": "Let's Encrypt E5",
+        "not_before": "2026-12-21T09:05:00Z",
+        "san_domains": [
+          "indiapost-customs.example",
+          "parcel-clearance.example",
+          "speedpost-duty.example",
+          "customs-release.example"
+        ]
+      }
+    ],
+    "fixture": true
+  },
+  "customs-release.example": {
+    "domain": "customs-release.example",
+    "certificates": [
+      {
+        "fingerprint": "sha256:9f84c2a1b7e0d34f56a1c8e2b4d9071a",
+        "issuer": "Let's Encrypt E5",
+        "not_before": "2026-12-21T09:05:00Z",
+        "san_domains": [
+          "indiapost-customs.example",
+          "parcel-clearance.example",
+          "speedpost-duty.example",
+          "customs-release.example"
+        ]
+      }
+    ],
+    "fixture": true
+  },
+  "daily-task-earn.example": {
+    "domain": "daily-task-earn.example",
+    "certificates": [
+      {
+        "fingerprint": "sha256:3c4d5e6f708192a3b4c5d6e7f8033333",
+        "issuer": "Google Trust Services WE1",
+        "not_before": "2026-12-20T09:20:00Z",
+        "san_domains": ["daily-task-earn.example"]
+      }
+    ],
+    "fixture": true
+  },
+  "home-review-pay.example": {
+    "domain": "home-review-pay.example",
+    "certificates": [
+      {
+        "fingerprint": "sha256:4d5e6f708192a3b4c5d6e7f804444444",
+        "issuer": "Google Trust Services WE1",
+        "not_before": "2026-12-20T18:45:00Z",
+        "san_domains": ["home-review-pay.example"]
+      }
+    ],
+    "fixture": true
+  },
+  "easy-like-income.example": {
+    "domain": "easy-like-income.example",
+    "certificates": [
+      {
+        "fingerprint": "sha256:5e6f708192a3b4c5d6e7f80555555555",
+        "issuer": "Google Trust Services WE1",
+        "not_before": "2026-12-21T08:00:00Z",
+        "san_domains": ["easy-like-income.example"]
+      }
+    ],
+    "fixture": true
+  },
+  "powerbill-pay.example": {
+    "domain": "powerbill-pay.example",
+    "certificates": [
+      {
+        "fingerprint": "sha256:6f708192a3b4c5d6e7f8066666666666",
+        "issuer": "Let's Encrypt R10",
+        "not_before": "2026-12-10T11:30:00Z",
+        "san_domains": ["powerbill-pay.example"]
+      }
+    ],
+    "fixture": true
+  },
+  "maha-bill-help.example": {
+    "domain": "maha-bill-help.example",
+    "certificates": [
+      {
+        "fingerprint": "sha256:708192a3b4c5d6e7f807777777777777",
+        "issuer": "Let's Encrypt R10",
+        "not_before": "2026-12-14T15:00:00Z",
+        "san_domains": ["maha-bill-help.example"]
+      }
+    ],
+    "fixture": true
+  },
+  "fastloan-punjab.example": {
+    "domain": "fastloan-punjab.example",
+    "certificates": [
+      {
+        "fingerprint": "sha256:8192a3b4c5d6e7f80888888888888888",
+        "issuer": "ZeroSSL ECC Domain Secure Site CA",
+        "not_before": "2026-11-28T08:30:00Z",
+        "san_domains": ["fastloan-punjab.example"]
+      }
+    ],
+    "fixture": true
+  }
+}

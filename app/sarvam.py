@@ -1,14 +1,25 @@
-"""Cached HTTP client for Sarvam AI APIs (Document AI Parse & Sarvam-105B)."""
+"""Cached HTTP client for Sarvam AI APIs.
+
+Covers all five Sarvam products used by ClueHunter:
+1. Document AI Parse  (POST /doc-ai/v1/job/parse)
+2. Saaras v4 STT      (POST /speech-to-text)
+3. Sarvam-105B        (POST /v2/chat/completions)
+4. Sarvam Translate   (POST /translate)
+5. Bulbul TTS         (POST /text-to-speech)
+"""
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import io
 import json
 import mimetypes
 import os
 import re
+import subprocess
 import time
+import wave
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,12 +28,15 @@ from typing import Any
 import httpx
 from dotenv import load_dotenv
 
+from app.languages import normalize_language_code
+
 load_dotenv()
 
 DEFAULT_BASE_URL = "https://api.sarvam.ai"
 DEFAULT_CACHE_DIR = ".cache/sarvam"
 DOC_AI_TERMINAL_STATES = {"completed", "partially_completed", "failed", "rejected"}
 DOC_AI_SUCCESS_STATES = {"completed", "partially_completed"}
+SAARAS_MAX_DURATION_SECONDS = 30.0
 
 
 class SarvamAPIError(RuntimeError):
@@ -60,6 +74,46 @@ def strip_reasoning_and_fences(raw_text: str) -> str:
     return cleaned
 
 
+def probe_audio_duration_seconds(file_path: Path) -> float | None:
+    """Return audio duration in seconds without loading heavy libraries.
+
+    Uses Python's stdlib ``wave`` module for WAV files and falls back to ``ffprobe``
+    for MP3/OGG/M4A if available.
+    """
+    if file_path.suffix.lower() == ".wav":
+        try:
+            with wave.open(str(file_path), "rb") as wf:
+                rate = wf.getframerate()
+                frames = wf.getnframes()
+                if rate > 0:
+                    return frames / float(rate)
+        except (wave.Error, OSError):
+            pass
+
+    try:
+        proc = subprocess.run(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "default=noprint_wrappers=1:nokey=1",
+                str(file_path),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            return float(proc.stdout.strip())
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return None
+
+
 def _extract_text_from_doc_ai_results(results: dict[str, Any]) -> str:
     """Extract ordered plain text from Sarvam Document AI /results payload."""
     parts: list[str] = []
@@ -92,7 +146,6 @@ def _extract_text_from_doc_ai_results(results: dict[str, Any]) -> str:
     if parts:
         return "\n".join(parts)
 
-    # Fallback top-level fields in case Sarvam changes the shape
     for key in ("markdown", "text", "content"):
         value = results.get(key)
         if isinstance(value, str) and value.strip():
@@ -153,7 +206,7 @@ def _extract_text_from_zip_bytes(zip_bytes: bytes) -> str:
 
 
 class SarvamClient:
-    """Minimal, disk-cached REST client for Sarvam Document AI and Sarvam-105B."""
+    """Disk-cached REST client for Sarvam Document AI, Saaras v4, Sarvam-105B, Translate, and Bulbul."""
 
     def __init__(
         self,
@@ -275,21 +328,19 @@ class SarvamClient:
         max_wait_seconds: float = 90.0,
         use_cache: bool = True,
     ) -> dict[str, Any]:
-        """Parse an image or PDF with Sarvam Document AI (POST /doc-ai/v1/job/parse).
-
-        Returns a dict with keys: ``text``, ``job_id``, ``status``, ``results``, ``cached``.
-        """
+        """Parse an image or PDF with Sarvam Document AI (POST /doc-ai/v1/job/parse)."""
         path = Path(file_path)
         if not path.is_file():
             raise FileNotFoundError(f"Document file not found: {path}")
 
+        norm_lang = normalize_language_code(language)
         file_bytes = path.read_bytes()
         content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
         cache_key = _sha256_json(
             {
                 "endpoint": "/doc-ai/v1/job/parse",
                 "file_sha256": _sha256_bytes(file_bytes),
-                "language": language,
+                "language": norm_lang,
                 "output_format": output_format,
             }
         )
@@ -309,7 +360,7 @@ class SarvamClient:
                 "/doc-ai/v1/job/parse",
                 headers=headers,
                 files={"file": (path.name, file_bytes, content_type)},
-                data={"language": language, "output_format": output_format},
+                data={"language": norm_lang, "output_format": output_format},
             )
             job_id = submit_payload.get("job_id")
             if not job_id:
@@ -349,7 +400,6 @@ class SarvamClient:
             results_payload: dict[str, Any] = {}
             extracted_text = ""
 
-            # Primary path: structured JSON blocks from /results
             try:
                 results_payload = self._request_json(
                     client,
@@ -359,10 +409,8 @@ class SarvamClient:
                 )
                 extracted_text = _extract_text_from_doc_ai_results(results_payload)
             except SarvamAPIError:
-                # Fall through to download-url fallback if /results is unavailable
                 results_payload = {}
 
-            # Fallback path: presigned ZIP archive from /download-url
             if not extracted_text:
                 dl_payload = self._request_json(
                     client,
@@ -403,7 +451,7 @@ class SarvamClient:
                     result,
                     {
                         "filename": path.name,
-                        "language": language,
+                        "language": norm_lang,
                         "output_format": output_format,
                     },
                 )
@@ -411,6 +459,88 @@ class SarvamClient:
         finally:
             if own_client:
                 client.close()
+
+    def transcribe_audio(
+        self,
+        file_path: str | Path,
+        *,
+        language_code: str = "unknown",
+        model: str = "saaras:v4",
+        mode: str = "transcribe",
+        max_duration_seconds: float = SAARAS_MAX_DURATION_SECONDS,
+        use_cache: bool = True,
+    ) -> dict[str, Any]:
+        """Transcribe a short call recording (<= 30s) via Sarvam Saaras v4 (POST /speech-to-text)."""
+        path = Path(file_path)
+        if not path.is_file():
+            raise FileNotFoundError(f"Audio file not found: {path}")
+
+        duration = probe_audio_duration_seconds(path)
+        if duration is not None and duration > max_duration_seconds:
+            raise ValueError(
+                f"Audio clip {path.name} is {duration:.1f}s long; Saaras REST accepts at most "
+                f"{max_duration_seconds:.0f}s per request."
+            )
+
+        norm_lang = "unknown" if language_code.strip().lower() in {"", "unknown", "auto"} else normalize_language_code(language_code)
+        file_bytes = path.read_bytes()
+        content_type = mimetypes.guess_type(path.name)[0] or "audio/wav"
+
+        cache_key = _sha256_json(
+            {
+                "endpoint": "/speech-to-text",
+                "file_sha256": _sha256_bytes(file_bytes),
+                "model": model,
+                "mode": mode,
+                "language_code": norm_lang,
+            }
+        )
+        if use_cache:
+            cached = self._read_cache("speech_to_text", cache_key)
+            if cached is not None:
+                return {**cached, "cached": True}
+
+        headers = self._headers()
+        form_data: dict[str, str] = {"model": model, "mode": mode}
+        if norm_lang != "unknown":
+            form_data["language_code"] = norm_lang
+        else:
+            form_data["language_code"] = "unknown"
+
+        own_client = self._external_client is None
+        client = self._client_context()
+        try:
+            raw = self._request_json(
+                client,
+                "POST",
+                "/speech-to-text",
+                headers=headers,
+                files={"file": (path.name, file_bytes, content_type)},
+                data=form_data,
+            )
+        finally:
+            if own_client:
+                client.close()
+
+        transcript = str(raw.get("transcript") or "").strip()
+        detected_lang = str(raw.get("language_code") or (norm_lang if norm_lang != "unknown" else "hi-IN"))
+        result = {
+            "request_id": raw.get("request_id"),
+            "transcript": transcript,
+            "language_code": detected_lang,
+            "language_probability": raw.get("language_probability"),
+            "duration_seconds": duration,
+            "model": model,
+            "mode": mode,
+        }
+        if use_cache:
+            self._write_cache(
+                "speech_to_text",
+                cache_key,
+                result,
+                {"filename": path.name, "language_code": norm_lang, "model": model, "mode": mode},
+            )
+        return {**result, "cached": False}
 
     def chat_completion(
         self,
@@ -478,3 +608,163 @@ class SarvamClient:
                 {"model": model, "reasoning_effort": reasoning_effort, "max_tokens": max_tokens},
             )
         return {**result, "cached": False}
+
+    def translate_text(
+        self,
+        text: str,
+        *,
+        target_language_code: str,
+        source_language_code: str = "en-IN",
+        model: str = "sarvam-translate:v1",
+        mode: str = "formal",
+        use_cache: bool = True,
+    ) -> dict[str, Any]:
+        """Translate final campaign warnings via Sarvam Translate (POST /translate)."""
+        cleaned = text.strip()
+        if not cleaned:
+            raise ValueError("Cannot translate empty text")
+
+        norm_target = normalize_language_code(target_language_code)
+        norm_source = (
+            "auto"
+            if source_language_code.strip().lower() == "auto"
+            else normalize_language_code(source_language_code)
+        )
+        if norm_source == norm_target:
+            return {
+                "translated_text": cleaned,
+                "source_language_code": norm_source,
+                "target_language_code": norm_target,
+                "model": model,
+                "cached": True,
+            }
+
+        payload = {
+            "input": cleaned,
+            "source_language_code": norm_source,
+            "target_language_code": norm_target,
+            "model": model,
+            "mode": mode,
+        }
+        cache_key = _sha256_json({"endpoint": "/translate", "payload": payload})
+        if use_cache:
+            cached = self._read_cache("translate", cache_key)
+            if cached is not None:
+                return {**cached, "cached": True}
+
+        headers = {**self._headers(), "Content-Type": "application/json"}
+        own_client = self._external_client is None
+        client = self._client_context()
+        try:
+            raw = self._request_json(
+                client,
+                "POST",
+                "/translate",
+                headers=headers,
+                json=payload,
+            )
+        finally:
+            if own_client:
+                client.close()
+
+        translated = str(raw.get("translated_text") or "").strip()
+        if not translated:
+            raise SarvamAPIError(
+                f"Sarvam Translate returned empty translated_text: {raw}",
+                endpoint="/translate",
+                response_body=raw,
+            )
+        result = {
+            "request_id": raw.get("request_id"),
+            "translated_text": translated,
+            "source_language_code": raw.get("source_language_code", norm_source),
+            "target_language_code": norm_target,
+            "model": model,
+        }
+        if use_cache:
+            self._write_cache(
+                "translate",
+                cache_key,
+                result,
+                {"source_language_code": norm_source, "target_language_code": norm_target, "model": model},
+            )
+        return {**result, "cached": False}
+
+    def synthesize_speech(
+        self,
+        text: str,
+        *,
+        language_code: str = "hi-IN",
+        model: str = "bulbul:v3",
+        speaker: str = "shubh",
+        pace: float = 1.0,
+        speech_sample_rate: int = 16000,
+        output_audio_codec: str = "wav",
+        use_cache: bool = True,
+    ) -> dict[str, Any]:
+        """Generate spoken audio via Sarvam Bulbul TTS (POST /text-to-speech)."""
+        cleaned = text.strip()
+        if not cleaned:
+            raise ValueError("Cannot synthesize empty text")
+
+        norm_lang = normalize_language_code(language_code)
+        payload: dict[str, Any] = {
+            "text": cleaned,
+            "language_code": norm_lang,
+            "model": model,
+            "speaker": speaker,
+            "pace": pace,
+            "speech_sample_rate": speech_sample_rate,
+            "output_audio_codec": output_audio_codec,
+        }
+        cache_key = _sha256_json({"endpoint": "/text-to-speech", "payload": payload})
+
+        if use_cache:
+            cached = self._read_cache("text_to_speech", cache_key)
+            if cached is not None and cached.get("audio_base64"):
+                return {
+                    **cached,
+                    "audio_bytes": base64.b64decode(cached["audio_base64"]),
+                    "cached": True,
+                }
+
+        headers = {**self._headers(), "Content-Type": "application/json"}
+        own_client = self._external_client is None
+        client = self._client_context()
+        try:
+            raw = self._request_json(
+                client,
+                "POST",
+                "/text-to-speech",
+                headers=headers,
+                json=payload,
+            )
+        finally:
+            if own_client:
+                client.close()
+
+        audios = raw.get("audios") or []
+        if not audios or not isinstance(audios[0], str):
+            raise SarvamAPIError(
+                f"Bulbul TTS returned no audio payload: {raw}",
+                endpoint="/text-to-speech",
+                response_body=raw,
+            )
+        audio_b64 = audios[0]
+        audio_bytes = base64.b64decode(audio_b64)
+        cache_record = {
+            "request_id": raw.get("request_id"),
+            "language_code": norm_lang,
+            "model": model,
+            "speaker": speaker,
+            "codec": output_audio_codec,
+            "audio_base64": audio_b64,
+        }
+        if use_cache:
+            self._write_cache(
+                "text_to_speech",
+                cache_key,
+                cache_record,
+                {"language_code": norm_lang, "model": model, "speaker": speaker},
+            )
+        return {**cache_record, "audio_bytes": audio_bytes, "cached": False}

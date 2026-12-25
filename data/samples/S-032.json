@@ -1,0 +1,8 @@
+{
+  "id": "S-032",
+  "source_type": "audio",
+  "origin": "synthetic",
+  "language": "hi-IN",
+  "audio_path": "S-032.wav",
+  "audio_generated_by": "sarvam-bulbul:v3"
+}
