@@ -1,0 +1,338 @@
+# ClueHunter: Build Plan
+
+**One scam message in. The whole campaign out.**
+
+ClueHunter is an AI agent that takes a scam text, screenshot or call recording in an Indian language and uses public sources to uncover the campaign behind it, with evidence for every link.
+
+| | |
+|---|---|
+| Event | Sarvam Year-End Hackathon, 25–30 December 2026 |
+| Track | Open Initiative |
+| Submissions close | 30 December (no cutoff time published, so submit in the morning) |
+| Feature freeze | 29 December, 8 pm IST |
+
+---
+
+## 1. Goal
+
+**The one thing to prove:** given 40 mixed messages, ClueHunter groups the ones that belong to the same operation and shows why.
+
+It is done when:
+
+- [ ] A Hindi screenshot, a short audio clip and a text message all go through the same pipeline
+- [ ] The planted campaigns are found, and precision and recall are measured against an answer key
+- [ ] Every link between two messages can be clicked to see its evidence
+- [ ] A message containing a prompt injection fails to change the agent's behaviour
+- [ ] A live URL works on someone else's phone
+
+## 2. Scope
+
+**ClueHunter tracks campaigns, not people.** Phone numbers can be spoofed and UPI accounts can belong to mules or victims, so an identifier is evidence about a campaign, never proof of who runs it.
+
+| In scope | Out of scope |
+|---|---|
+| Messages people submit | Names or addresses of number or domain owners |
+| Domain registration dates and registrar | Caller-ID lookups |
+| Certificate transparency logs | Social media profiles |
+| Public phishing and malware feeds | Leaked databases |
+| Official scam advisories | Predicting who might become a scammer |
+
+**Lookups are passive only.** ClueHunter never opens a scam link, contacts a scammer, probes their server or runs an APK.
+
+Not being built: user accounts, a mobile app, a WhatsApp bot, real-time call monitoring, model training.
+
+## 3. How it works
+
+```
+ text / screenshot / audio
+            |
+   1. INTAKE      Sarvam Document AI (images), Saaras (audio)
+            |
+   2. EXTRACT     regex for hard indicators, Sarvam-105B for tactics
+            |
+   3. HUNT        agent picks the next lookup, 8 steps max
+            |
+   4. LINK        plain code applies fixed rules, no AI decision
+            |
+   5. REPORT      graph, evidence, confidence, translated warnings
+```
+
+**Key design choice:** the model suggests what to check. Code decides what is linked. If the model decides links, it will invent them.
+
+### Stack
+
+| Part | Choice | Why |
+|---|---|---|
+| Backend | Python, FastAPI, Pydantic | Fast to write, validates model output |
+| Storage | SQLite | One file, no setup |
+| Frontend | One HTML page with Cytoscape.js | The graph is the demo, so skip the framework |
+| Hosting | Docker on Dokploy | Already familiar. Check whether the server is ARM or x86 before building |
+
+### Sarvam products
+
+| Product | Used for | Watch out for |
+|---|---|---|
+| Document AI, Parse (`POST /doc-ai/v1/job/parse`) | Reading screenshots | Runs as a job, so poll for the result |
+| Saaras (`saaras:v4`) | Transcribing calls | REST takes 30 seconds of audio at most, so keep clips shorter |
+| Sarvam-105B (`sarvam-105b`) | Tactics, choosing the next lookup, summary | Reasoning tokens count toward `max_tokens`, so set it generously |
+| Sarvam Translate | Warnings in other languages | Translate the final text once, not every draft |
+| Bulbul (optional) | Spoken warning | First thing to cut |
+
+The Sarvam-105B page doesn't document a JSON mode. Ask for JSON, validate it with Pydantic, retry once, then fall back to the regex results.
+
+## 4. Data format
+
+One record per message:
+
+```json
+{
+  "id": "S-014",
+  "source_type": "screenshot",
+  "origin": "synthetic",
+  "language": "hi-IN",
+  "text": "...",
+  "indicators": [
+    {"type": "upi", "value": "kyc.help@fakebank", "method": "regex"},
+    {"type": "domain", "value": "kyc-update.example", "method": "regex"}
+  ],
+  "cues": [
+    {"type": "urgency", "quote": "exact words from the message"},
+    {"type": "impersonation", "target": "bank", "quote": "exact words"}
+  ]
+}
+```
+
+- **Indicator types:** `phone`, `upi`, `domain`, `url`, `apk_link`
+- **Cue types:** `urgency`, `threat`, `impersonation`, `secrecy`, `payment_request`, `remote_access`, `reward`
+- **Rule:** every cue must quote words that appear in the message. If the quote isn't in the text, drop the cue.
+
+## 5. Linking rules
+
+| Strength | Evidence | Effect |
+|---|---|---|
+| Strong | Same UPI ID, phone number or domain | Links two messages alone |
+| Medium | Domains share a certificate, or share a registrar and were registered within 48 hours | Needs a second medium signal or a script match |
+| Weak | Same script: matching cues in a similar order | Never links by itself |
+| Ignored | URL shorteners, shared hosting, common registrars alone | No effect |
+
+Linked messages form a campaign with a neutral ID such as `CH-003`.
+
+**Confidence**
+
+- **High:** most messages in the campaign are joined by strong evidence
+- **Medium:** joined by a mix of strong and medium evidence
+- **Low:** joined by medium evidence only. Show it as "possible"
+
+## 6. The agent
+
+Each turn, the model sees the current evidence and returns one action as JSON:
+
+```json
+{"hypothesis": "S-014 and S-021 share infrastructure",
+ "action": "cert_lookup",
+ "argument": "kyc-update.example",
+ "reason": "Both domains imitate the same bank"}
+```
+
+| Action | Does |
+|---|---|
+| `find_shared_indicator` | Finds other messages with the same indicator |
+| `find_similar_script` | Finds messages with matching cues |
+| `rdap_lookup` | Gets domain registration date and registrar |
+| `cert_lookup` | Searches certificate transparency logs |
+| `feed_check` | Checks a public phishing feed (optional) |
+| `finish` | Ends the hunt with a summary |
+
+**Limits:** 8 steps, no repeated actions, 10-second timeout per lookup, every response cached. Save the full trace, because showing the hunt step by step is the best part of the demo.
+
+## 7. Test data
+
+40 samples, all labelled `synthetic` or `real`:
+
+| Group | Count | Tests |
+|---|---|---|
+| Campaign A: fake KYC block | 14 | Shared UPI ID across Hindi, Hinglish and Tamil |
+| Campaign B: "digital arrest" | 6 | Changing phone numbers, same domain |
+| Campaign C: parcel or customs fee | 4 | Different domains, same certificate |
+| Campaign D: part-time job | 3 | Registration timing plus matching script |
+| Campaign E: electricity disconnection | 3 | Shared phone number |
+| Unrelated single scams | 4 | Should stay unlinked |
+| Legitimate bank and delivery messages | 6 | Should not join a campaign |
+| **Total** | **40** | |
+
+**Input mix:** 22 text, 12 screenshots, 6 audio clips.
+
+**Traps to include:** two unrelated scams using the same URL shortener, a genuine bank alert with urgent wording, and one message containing a prompt injection.
+
+**Keeping it safe**
+
+- Fake domains use `.example`. Fake UPI IDs use a made-up handle such as `@fakebank`.
+- Fake phone numbers must not be real ones. Use an impossible pattern such as `+91 00000 00014` and let the extractor accept it in test mode.
+- Fake domains have no public records, so give them saved lookup results marked `"fixture": true`. Show live lookups separately, on a domain you own.
+- Record the audio yourself, reading a script. Don't clone anyone's voice.
+- Remove names, account numbers and personal numbers from any real spam.
+
+### Scoring
+
+Keep the answer key in `data/answer_key.json`. The app must never read it.
+
+- **Precision:** of the message pairs linked, how many truly belong together
+- **Recall:** of the pairs that belong together, how many were linked
+- **Baseline:** run the same test with exact indicator matching only, to show what the medium evidence adds
+
+Publish the misses too. A perfect score on data you wrote yourself convinces nobody.
+
+## 8. Security
+
+Scam text is hostile input. Treat it that way.
+
+| Risk | Defence |
+|---|---|
+| Prompt injection in a message | Message text is passed as marked data, tools are read-only, and code makes the linking decision |
+| Agent tricked into looking up something else | Lookup arguments must match an indicator already extracted |
+| Script injection in the web page | Escape all message text and show links as plain text, never clickable |
+| Leaked API key | `.env` only, ignored by git before the first commit, never sent to the browser |
+| Strangers burning your credits | Public demo runs saved samples. Uploads need a passcode and have size and rate limits |
+| Exposing someone innocent | Mask phone numbers and UPI IDs everywhere public |
+| Personal data in uploads | State clearly that content is sent to Sarvam's API, and delete uploads after processing |
+
+## 9. Repo layout
+
+```
+cluehunter/
+├── README.md
+├── PLAN.md
+├── .env.example
+├── .gitignore
+├── Dockerfile
+├── app/
+│   ├── main.py          # API and page
+│   ├── sarvam.py        # all Sarvam calls, with cache
+│   ├── extract.py       # regex and cues
+│   ├── lookups.py       # RDAP, certificates, fixtures
+│   ├── agent.py         # hunt loop
+│   ├── link.py          # linking rules
+│   └── report.py        # masking, summary, translation
+├── web/index.html
+├── data/
+│   ├── samples/
+│   ├── fixtures/
+│   └── answer_key.json
+├── eval/score.py
+└── tests/
+```
+
+## 10. Schedule
+
+### 25 December (tonight): one thing works
+- [ ] Create the public repo, with `.gitignore` committed first
+- [ ] Write a short README: tagline, scope, planned approach
+- [ ] Write 10 synthetic samples, including 2 screenshots
+- [ ] Turn one screenshot into JSON
+- [ ] Commit, then send the first leaderboard update
+
+**Pass:** one command prints valid JSON for one screenshot.
+
+### 26 December: all inputs work
+- [ ] Add text and audio intake
+- [ ] Finish regex and cue extraction
+- [ ] Cache every API response
+- [ ] Complete all 40 samples, fixtures and the answer key
+
+**Pass:** 40 samples in, 40 valid records out.
+
+### 27 December: linking works
+- [ ] Build the linking rules and campaign grouping
+- [ ] Write `score.py` with the baseline
+- [ ] Test the shortener and bank alert traps
+
+**Pass:** precision and recall print from one command.
+
+### 28 December: the agent hunts
+- [ ] Build the hunt loop and trace
+- [ ] Add live RDAP and certificate lookups
+- [ ] Run the prompt injection test
+
+**Pass:** from one message, the agent finds the rest of Campaign A within 8 steps.
+
+### 29 December: make it visible
+- [ ] Build the page: graph, evidence panel, hunt trace
+- [ ] Deploy, then test it on a phone using mobile data
+- [ ] Add Hindi and Tamil warnings
+- [ ] Record the demo and finish the README
+- [ ] **8 pm: freeze. Bug fixes only.**
+
+**Pass:** a friend understands it without you explaining.
+
+### 30 December: submit
+- [ ] Test the live link and video in a private window
+- [ ] Submit in the morning
+
+### If you fall behind
+**Cut in this order:** Bulbul, audio, live lookups, extra languages.
+
+**Never cut:** linking, evidence, the test score.
+
+**Emergency version, if linking isn't working by the night of the 27th:** text and screenshots only, strong evidence only, a static graph. It's still a complete project.
+
+## 11. Scoring points
+
+The leaderboard is 10% of the final score, and judges' review is 90%. Build for the judges and collect the easy points on the way.
+
+- [ ] Commit every day to the public repo
+- [ ] Use several Sarvam products, visibly, in the code
+- [ ] Send the first update early, because it breaks ties
+- [ ] Submit the product feedback form (+10, counted once)
+- [ ] Post progress tagging @SarvamAI and @SarvamForDevs with #SarvamYearEndHackathon
+- [ ] Provide a live link, demo and README, and support several languages
+
+Keep a list of every Sarvam bug or awkward error you hit. That becomes your feedback form.
+
+## 12. Demo script (90 seconds)
+
+| Time | Show |
+|---|---|
+| 0–10s | "Everyone in India gets these. Everyone deletes them. Nobody connects them." |
+| 10–25s | Drop in one Hindi screenshot and watch the clues appear |
+| 25–45s | The agent hunts, step by step |
+| 45–60s | 14 messages collapse into one campaign. Click a link to see its evidence |
+| 60–72s | A scam message tries to hijack the agent and fails |
+| 72–82s | The test score, including what it missed |
+| 82–90s | Tagline and live link |
+
+Say on screen that the demo data is synthetic.
+
+## 13. Risks
+
+| Risk | Plan |
+|---|---|
+| ₹100 signup credit runs out | Cache everything, develop on 5 samples, run all 40 only when needed, and ask on Discord about hackathon credits |
+| Certificate search is slow or down | Cached results and a timeout. The hunt continues without it |
+| Model returns broken JSON | Validate, retry once, fall back to regex |
+| Screenshot text is misread | Show the extracted text next to the image so errors are visible |
+| Everything merges into one campaign | Check the ignored list, then require stronger evidence |
+| New idea on the 29th | No |
+
+## 14. Questions judges will ask
+
+**"Isn't this just a scam checker?"**
+A checker says whether one message is bad. ClueHunter finds the other messages from the same operation.
+
+**"Couldn't this expose an innocent person?"**
+It never names anyone. Identifiers are masked, campaigns get neutral IDs, and the suggested next step is reporting to 1930 or cybercrime.gov.in.
+
+**"Why does it need Sarvam?"**
+The evidence is in Hindi, Tamil and Hinglish, inside screenshots and phone calls. Without Indian-language speech and document reading, there is nothing to hunt.
+
+**"Your data is synthetic. Does it work on real scams?"**
+Not proven yet. The synthetic set gives a known answer key to measure against. Testing on consented, real reports is the next step.
+
+## 15. Confirm on Discord
+
+- [ ] Exact submission time and format
+- [ ] Whether participants get extra API credits
+- [ ] Whether a demo video is required, and its maximum length
+
+---
+
+**Sources checked 25 December 2026:** [hackathon page](https://www.sarvam.ai/year-end-hackathon), [Sarvam-105B](https://docs.sarvam.ai/api/getting-started/models/sarvam-105b.md), [Speech to Text](https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/overview), [Document AI](https://docs.sarvam.ai/api/api-guides-tutorials/document-intelligence/overview.md), [Document AI pricing](https://docs.sarvam.ai/doc-ai/resources/pricing.md)
