@@ -1,4 +1,4 @@
-"""Supported Indian languages registry for ClueHunter intake, extraction, translation, and TTS."""
+"""Supported Indian languages registry and Unicode script helpers for ClueHunter."""
 
 from __future__ import annotations
 
@@ -15,9 +15,9 @@ class LanguageSpec:
     indian_language: bool = True
 
 
-# 10 Indian languages supported across Sarvam Document AI, Saaras v4, Sarvam-105B,
-# Sarvam Translate (sarvam-translate:v1 / mayura:v1), and Bulbul TTS.
-# Note: Sarvam APIs use "od-IN" for Odia.
+# 10 Indian languages supported across Sarvam Document AI, Saaras v4 REST, Sarvam-105B,
+# Sarvam Translate (sarvam-translate:v1 / mayura:v1), and Bulbul v3 TTS.
+# Note: All four REST endpoints expect "od-IN" for Odia.
 INDIAN_LANGUAGES: dict[str, LanguageSpec] = {
     "hi-IN": LanguageSpec("hi-IN", "Hindi", "हिन्दी", "Devanagari", "Noto Sans Devanagari"),
     "ta-IN": LanguageSpec("ta-IN", "Tamil", "தமிழ்", "Tamil", "Noto Sans Tamil"),
@@ -40,39 +40,97 @@ SUPPORTED_LANGUAGES: dict[str, LanguageSpec] = {
     "en-IN": ENGLISH_INDIA,
 }
 
-# Accept standard ISO 639-1 alias "or-IN" and normalize to Sarvam's "od-IN".
+# Accept ISO 639-1, ISO 639-2, underscore locales (hi_IN), and common language names.
 LANGUAGE_ALIASES: dict[str, str] = {
-    "or-IN": "od-IN",
+    "or-in": "od-IN",
     "or": "od-IN",
     "od": "od-IN",
+    "ori": "od-IN",
+    "ory": "od-IN",
+    "odia": "od-IN",
+    "oriya": "od-IN",
     "hi": "hi-IN",
+    "hin": "hi-IN",
+    "hindi": "hi-IN",
+    "hinglish": "hi-IN",
     "ta": "ta-IN",
+    "tam": "ta-IN",
+    "tamil": "ta-IN",
     "te": "te-IN",
+    "tel": "te-IN",
+    "telugu": "te-IN",
     "bn": "bn-IN",
+    "ben": "bn-IN",
+    "bengali": "bn-IN",
+    "bangla": "bn-IN",
     "mr": "mr-IN",
+    "mar": "mr-IN",
+    "marathi": "mr-IN",
     "kn": "kn-IN",
+    "kan": "kn-IN",
+    "kannada": "kn-IN",
     "ml": "ml-IN",
+    "mal": "ml-IN",
+    "malayalam": "ml-IN",
     "gu": "gu-IN",
+    "guj": "gu-IN",
+    "gujarati": "gu-IN",
     "pa": "pa-IN",
+    "pan": "pa-IN",
+    "punjabi": "pa-IN",
     "en": "en-IN",
+    "eng": "en-IN",
+    "english": "en-IN",
+    "en-us": "en-IN",
+    "en-gb": "en-IN",
 }
+
+# Unicode codepoint blocks for lightweight offline script detection.
+_SCRIPT_RANGES: list[tuple[int, int, str]] = [
+    (0x0900, 0x097F, "hi-IN"),  # Devanagari (Hindi / Marathi; defaults to hi-IN)
+    (0x0980, 0x09FF, "bn-IN"),  # Bengali
+    (0x0A00, 0x0A7F, "pa-IN"),  # Gurmukhi (Punjabi)
+    (0x0A80, 0x0AFF, "gu-IN"),  # Gujarati
+    (0x0B00, 0x0B7F, "od-IN"),  # Odia
+    (0x0B80, 0x0BFF, "ta-IN"),  # Tamil
+    (0x0C00, 0x0C7F, "te-IN"),  # Telugu
+    (0x0C80, 0x0CFF, "kn-IN"),  # Kannada
+    (0x0D00, 0x0D7F, "ml-IN"),  # Malayalam
+]
 
 
 def normalize_language_code(code: str) -> str:
-    """Normalize a BCP-47 language code or short alias to Sarvam's expected code."""
-    cleaned = code.strip()
+    """Normalize a BCP-47 code, underscore locale, ISO-639-2 code, or language name to Sarvam's code."""
+    cleaned = code.strip().replace("_", "-")
     if cleaned in SUPPORTED_LANGUAGES:
         return cleaned
     lower = cleaned.lower()
-    for alias, target in LANGUAGE_ALIASES.items():
-        if lower == alias.lower():
-            return target
+    if lower in LANGUAGE_ALIASES:
+        return LANGUAGE_ALIASES[lower]
     for canonical in SUPPORTED_LANGUAGES:
         if lower == canonical.lower():
             return canonical
     raise ValueError(
         f"Unsupported language code '{code}'. Supported codes: {', '.join(SUPPORTED_LANGUAGES)}"
     )
+
+
+def detect_script_language(text: str, *, default: str = "en-IN") -> str:
+    """Lightweight offline script detector returning the dominant Indian language code in ``text``.
+
+    Note: Hindi and Marathi both use Devanagari, so Devanagari text defaults to ``hi-IN``
+    unless the caller supplies ``mr-IN`` explicitly.
+    """
+    counts: dict[str, int] = {}
+    for ch in text:
+        cp = ord(ch)
+        for lo, hi, lang in _SCRIPT_RANGES:
+            if lo <= cp <= hi:
+                counts[lang] = counts.get(lang, 0) + 1
+                break
+    if not counts:
+        return default
+    return max(counts.items(), key=lambda item: item[1])[0]
 
 
 def list_indian_language_codes() -> list[str]:

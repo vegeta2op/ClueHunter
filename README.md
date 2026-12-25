@@ -2,14 +2,14 @@
 
 **One scam message in. The whole campaign out.**
 
-ClueHunter is a scam campaign investigation tool built in public for the **Sarvam Year-End Hackathon (25–30 December 2026, Open Initiative)**. Instead of scoring one message in isolation, it ingests Indian-language texts, screenshots, and short call recordings through a unified pipeline, extracts hard indicators and verbatim-quoted social-engineering tactics, and connects messages from the same operation with verifiable evidence for every link.
+ClueHunter is a scam campaign investigation tool built in public for the **Sarvam Year-End Hackathon (25–30 December 2026, Open Initiative)**. Instead of scoring one message in isolation, it ingests Indian-language texts, screenshots, and short call recordings through one pipeline, extracts hard indicators and verbatim-quoted social-engineering tactics, and connects messages from the same operation with verifiable evidence for every link.
 
 | | |
 |---|---|
 | **Track** | Open Initiative — Sarvam Year-End Hackathon (25–30 Dec 2026) |
-| **Current stage** | **Day 2 (26 Dec):** All 3 modalities (`text`, `screenshot`, `audio`), **5 Sarvam AI products** working live, **10 Indian languages**, full **40-sample synthetic dataset**, passive fixtures, held-out answer key, SQLite storage, batch ingest CLI, identifier masking, and **17 unit tests** |
+| **Current stage** | **Day 2 (26 Dec):** All 3 modalities (`text`, `screenshot`, `audio`), **5 Sarvam AI products** verified live, **10 Indian languages**, **40 synthetic samples**, passive fixtures, held-out answer key, SQLite storage, batch ingest CLI, identifier masking/sanitization, and **87 unit tests** |
 | **Not built yet** | Days 3–5: deterministic campaign linker (`app/link.py`), eval scoring (`eval/score.py`), live passive RDAP/CT lookups (`app/lookups.py`), 8-step hunt agent (`app/agent.py`), FastAPI + Cytoscape.js graph UI (`app/main.py`, `web/index.html`), live deployment, demo video |
-| **Docs** | [`docs/PLAN.md`](docs/PLAN.md) (5-day build plan) · [`docs/FUTURE_ROADMAP.md`](docs/FUTURE_ROADMAP.md) (post-hackathon enterprise roadmap) |
+| **Docs & Logs** | [`docs/PLAN.md`](docs/PLAN.md) · [`docs/day1.md`](docs/day1.md) · [`docs/day2.md`](docs/day2.md) (incl. full audit) · [`docs/FUTURE_ROADMAP.md`](docs/FUTURE_ROADMAP.md) |
 | **Live demo / Video** | Scheduled for Days 3–5 (feature freeze 29 Dec, 8 pm IST) |
 
 ## Pipeline Status
@@ -27,7 +27,7 @@ ClueHunter is a scam campaign investigation tool built in public for the **Sarva
              |
     4. LINK        Deterministic Python rules (no LLM)        [Day 3]
              |
-    5. REPORT      Identifier masking + Sarvam Translate      [WORKING]
+    5. REPORT      Masking, XSS sanitization, Translate       [WORKING]
                    Bulbul v3 spoken warnings                  [WORKING]
                    Cytoscape.js graph UI & deployment         [Day 5]
 ```
@@ -41,18 +41,18 @@ Every Sarvam API call in [`app/sarvam.py`](app/sarvam.py) is disk-cached by SHA-
 | Product | Exact REST Endpoints & Parameters | Code Location | Live Verification (25–26 Dec) |
 |---|---|---|---|
 | **Document AI (Parse)** | `POST /doc-ai/v1/job/parse`, polls `GET /doc-ai/v1/job/{id}/status` (1.5s interval, 90s cap), reads `/results`, falls back to `/download-url` ZIP | [`SarvamClient.parse_document`](app/sarvam.py) | Parsed Hindi [`S-001.png`](data/samples/S-001.png) and Tamil [`S-015.png`](data/samples/S-015.png) screenshots (`completed`) |
-| **Saaras v4 (STT)** | `POST /speech-to-text` (`model="saaras:v4"`, `mode="transcribe"`, pre-upload 30s duration check) | [`SarvamClient.transcribe_audio`](app/sarvam.py) | Transcribed Hindi [`S-018.wav`](data/samples/S-018.wav), Hindi [`S-032.wav`](data/samples/S-032.wav), and Odia [`S-035.wav`](data/samples/S-035.wav) |
+| **Saaras v4 (STT)** | `POST /speech-to-text` (`model="saaras:v4"`, `mode="transcribe"`, pre-upload file & `<= 30s` duration validation) | [`SarvamClient.transcribe_audio`](app/sarvam.py) | Tested live on all 6 audio clips (`S-018`, `S-019`, `S-023`, `S-032`, `S-035`, `S-040`) across `hi-IN`, `ta-IN`, `od-IN`, `en-IN` |
 | **Sarvam-105B** | `POST /v2/chat/completions` (`model="sarvam-105b"`, `temperature=0.1`, `max_tokens=4096`, `reasoning_effort="low"`) | [`SarvamClient.chat_completion`](app/sarvam.py), [`extract_cues`](app/extract.py) | Verified live on Hindi (`S-001`, `S-018`), Tamil (`S-003`, `S-015`), Odia (`S-035`), and Hinglish prompt-injection (`S-010`) |
 | **Sarvam Translate** | `POST /translate` (`model="sarvam-translate:v1"`, `mode="formal"`, 10 Indian languages) | [`SarvamClient.translate_text`](app/sarvam.py), [`translate_campaign_warning`](app/report.py) | Verified live translating campaign warnings into Tamil (`ta-IN`) and Odia (`od-IN`) |
-| **Bulbul v3 (TTS)** | `POST /text-to-speech` (`model="bulbul:v3"`, `output_audio_codec="wav"`, `speech_sample_rate=16000`) | [`SarvamClient.synthesize_speech`](app/sarvam.py), [`generate_spoken_warning`](app/report.py) | Synthesized all 6 synthetic call recordings (`S-018`, `S-019`, `S-023`, `S-032`, `S-035`, `S-040`, 12.4s–20.2s) across `hi-IN`, `ta-IN`, `od-IN`, `en-IN` |
+| **Bulbul v3 (TTS)** | `POST /text-to-speech` (`model="bulbul:v3"`, `output_audio_codec="wav"`, `speech_sample_rate=16000`) | [`SarvamClient.synthesize_speech`](app/sarvam.py), [`generate_spoken_warning`](app/report.py) | Synthesized all 6 synthetic call recordings (`12.4s`–`20.2s`) across `hi-IN`, `ta-IN`, `od-IN`, `en-IN` |
 
-> **Real-world API notes observed during development:**
-> - **Sarvam-105B reasoning budget:** On `S-001`, `sarvam-105b` spent `566` prompt tokens and `3,053` completion tokens (`2,910` `reasoning_tokens` + `143` final JSON tokens) even with `reasoning_effort="low"`. Setting `max_tokens=4096` prevents truncation under the default `2048` cap.
-> - **Odia BCP-47 code:** Sarvam APIs expect `od-IN` rather than `or-IN`. [`app/languages.py`](app/languages.py) normalizes `or-IN` / `or` to `od-IN` automatically.
+> **Empirical Sarvam API notes (details in [`docs/day1.md`](docs/day1.md) & [`docs/day2.md`](docs/day2.md)):**
+> - **Sarvam-105B reasoning budget:** On `S-001`, `sarvam-105b` spent `566` prompt tokens and `3,053` completion tokens (`2,910` `reasoning_tokens` + `143` final JSON tokens) even at `reasoning_effort="low"`. Setting `max_tokens=4096` avoids truncation under the default `2048` cap.
+> - **Odia BCP-47 code:** Sarvam's REST endpoints (Document AI, Saaras v4 REST, Translate, Bulbul) expect `od-IN` rather than `or-IN`. [`app/languages.py`](app/languages.py) normalizes `or-IN`, `or_IN`, `ori`, `odia`, and 25+ other aliases automatically.
 
 ## Supported Indian Languages (10 Indian Languages + Indian English)
 
-Defined in [`app/languages.py`](app/languages.py) and represented across `data/samples/`, extraction, Sarvam Translate warnings, and Bulbul v3 speech output:
+Defined in [`app/languages.py`](app/languages.py) (with alias normalization and offline script detection) and represented across `data/samples/`, extraction, Sarvam Translate warnings, and Bulbul v3 speech output:
 
 | Code | Language | Script | Samples in `data/samples/` |
 |---|---|---|---|
@@ -68,26 +68,26 @@ Defined in [`app/languages.py`](app/languages.py) and represented across `data/s
 | `od-IN` | Odia (`or-IN` alias accepted) | Odia | `S-035.wav` |
 | `en-IN` | English (India) | Latin | `S-006`, `S-008`, `S-009`, `S-024`, `S-040.wav` |
 
-## Data Schema & Extraction Guarantees
+## Data Schema, Hardening & Extraction Guarantees
 
 Every ingested message validates against [`MessageRecord`](app/models.py):
 
-- **Hard indicators** (`method: "regex"`, deduplicated): `phone` (normalized to `+91XXXXXXXXXX`; accepts synthetic `+91 00000 00XXX` only in test mode), `upi` (excludes dot-TLD emails), `url`, `apk_link`, `domain` (lowercased, `www.` stripped).
-- **Social-engineering cues** (`sarvam-105b` -> [`CueExtractionResponse`](app/models.py)): allowed types are strictly `urgency`, `threat`, `impersonation` (optional `target`), `secrecy`, `payment_request`, `remote_access`, `reward`.
-- **Verbatim quote grounding** ([`verify_and_filter_cues`](app/extract.py)): every cue quote must match a verbatim span in `text` (matching across OCR line breaks, then storing the exact raw span from `text`). Hallucinated or translated quotes are dropped.
-- **Retry & fallback:** malformed JSON or schema failure triggers one repair retry; a second failure (or API error) logs a warning to `stderr` and falls back to `cues: []` while preserving regex indicators.
-- **Hostile-input isolation:** scam text is wrapped in `<UNTRUSTED_SCAM_MESSAGE>...</UNTRUSTED_SCAM_MESSAGE>` tags so embedded prompt injections are treated as data.
-- **Answer-key isolation:** `data/answer_key.json` is held out for Day 3 scoring (`eval/score.py`). A unit test enforces that no file under `app/` references `answer_key`.
+- **Hard indicators** (`method: "regex"`, deduplicated): `phone` (ASCII + regional Unicode digits `०-९`/`০-৯`/`૦-૯`/`੦-੯`/`೦-೯`/`୦-୯`, dotted/parenthesized formats, normalized to `+91XXXXXXXXXX`; accepts synthetic `+91 00000 00XXX` only in test mode), `upi` (excludes dot-TLD & hyphenated emails while accepting agglutinative Indic suffixes like `kyc.help@fakebank-க்கு`), `url` & `apk_link` (ASCII-bounded so glued Indic postpositions aren't swallowed), `domain` (lowercased, `www.` stripped).
+- **Social-engineering cues** (`sarvam-105b` -> [`CueExtractionResponse`](app/models.py)): strictly `urgency`, `threat`, `impersonation` (optional `target`), `secrecy`, `payment_request`, `remote_access`, `reward`.
+- **Verbatim quote grounding** ([`verify_and_filter_cues`](app/extract.py)): matches across OCR line breaks and invisible Indic joiners (`ZWJ`/`ZWNJ` + NFC), then stores the exact raw slice from `text` (`cue.quote in record.text` always holds). Hallucinated or translated quotes are dropped.
+- **Pre-upload intake guards** ([`app/sarvam.py`](app/sarvam.py)): rejects missing, 0-byte, corrupt `.wav`, `0.0s` or `> 30s` audio, unsupported extensions, and oversized files (`> 10 MB` audio / `> 15 MB` docs) before spending API credits.
+- **Hostile-input & public-output sanitization:** [`sanitize_for_prompt_fence`](app/extract.py) neutralizes `</UNTRUSTED_SCAM_MESSAGE>` fence-breakout attempts before LLM prompting; [`app/report.py`](app/report.py) masks ASCII/Indic-digit phones and UPI handles, defangs URLs (`hxxps://...[.]...`), and HTML-escapes untrusted text (`sanitize_public_html`).
+- **Retry, fallback & answer-key isolation:** malformed JSON triggers one repair retry before falling back to `cues: []`; a unit test enforces that nothing under `app/` reads or references `data/answer_key.json`.
 
 ## Setup & Installation
 
 ### Prerequisites
 - **Python 3.11+** (developed and tested on Python 3.12.12).
-- **Sarvam AI API key** from [dashboard.sarvam.ai](https://dashboard.sarvam.ai/) (required only for live Document AI, Saaras v4, Sarvam-105B, Translate, and Bulbul calls; offline unit tests and `--regex-only` text runs require no key).
+- **Sarvam AI API key** from [dashboard.sarvam.ai](https://dashboard.sarvam.ai/) (required only for live Document AI, Saaras v4, Sarvam-105B, Translate, and Bulbul calls; all 87 unit tests and `--regex-only` text runs require no key).
 
 ### 1. Clone and install
 
-`pyproject.toml` pre-declares all hackathon dependencies (`httpx`, `pydantic`, `python-dotenv`, plus `fastapi` and `uvicorn` for the Day 5 web server) so you only need to install once.
+`pyproject.toml` pre-declares all hackathon dependencies (`httpx`, `pydantic`, `python-dotenv`, plus `fastapi` and `uvicorn` for the Day 5 web server) so you only install once.
 
 **Standard Python (`venv` + `pip`):**
 
@@ -129,17 +129,17 @@ Set `SARVAM_API_KEY` inside `.env` (`.env`, `.cache/`, and `*.db` are gitignored
 ### 1. Offline verification (zero API keys)
 
 ```bash
-# Run all 17 unit tests (mocked Sarvam APIs, 30s audio guard, caching, masking, SQLite, 40-sample + fixture + answer-key integrity)
+# Run all 87 unit tests (audio guards, XSS/prompt-fence security, all 10 Indian languages, caching, SQLite, 40-sample + answer-key integrity)
 pytest -v
 
 # Batch-ingest all 22 text samples into SQLite using regex-only mode
 python -m app.ingest --samples-dir data/samples --source-type text --db cluehunter.db --test-mode --regex-only
 
-# Single text sample extraction
+# Single text sample extraction (auto-detects Indian script if --language omitted)
 python -m app.extract --sample data/samples/S-003.json --test-mode --regex-only
 ```
 
-Expected offline results: `17 passed` and `22` text samples ingested with `0` errors (`40` indicators extracted across 8 languages).
+Expected offline results: `87 passed` (`~0.6s`) and `22` text samples ingested with `0` errors (`40` indicators extracted across 8 languages).
 
 ### 2. Live verification (requires `SARVAM_API_KEY` in `.env`)
 
@@ -148,7 +148,8 @@ Expected offline results: `17 passed` and `22` text samples ingested with `0` er
 python -m app.extract --sample data/samples/S-001.json --test-mode
 python -m app.extract --sample data/samples/S-015.json --test-mode
 
-# Audio call (<= 30s) -> Saaras v4 STT + regex + Sarvam-105B (Hindi & Odia)
+# Audio call (<= 30s) -> Saaras v4 STT + regex + Sarvam-105B (Tamil, Hindi, Odia)
+python -m app.extract --sample data/samples/S-019.json --test-mode
 python -m app.extract --sample data/samples/S-032.json --test-mode
 python -m app.extract --sample data/samples/S-035.json --test-mode
 
@@ -159,11 +160,6 @@ python -m app.extract --sample data/samples/S-010.json --test-mode
 # Campaign warning translation (any of 10 Indian languages) + optional Bulbul v3 spoken WAV
 python -m app.report --campaign-id CH-001 --count 14 --lang ta-IN
 python -m app.report --campaign-id CH-001 --count 14 --lang od-IN --speak-out warning_od.wav
-
-# Direct inputs via CLI
-python -m app.extract --image data/samples/S-001.png --id S-001 --language hi-IN --test-mode
-python -m app.extract --audio data/samples/S-032.wav --id S-032 --language hi-IN --test-mode
-python -m app.extract --text "तुरंत ₹10 kyc.help@fakebank पर भेजें" --id S-TEST --language hi-IN
 ```
 
 ### CLI Reference
@@ -178,14 +174,16 @@ python -m app.extract --text "तुरंत ₹10 kyc.help@fakebank पर भ
 
 <img src="data/samples/S-001.png" width="260" alt="Synthetic Hindi KYC screenshot S-001" /> <img src="data/samples/S-015.png" width="260" alt="Synthetic Tamil KYC screenshot S-015" />
 
-| Sample | Modality / Lang | Live Indicators | Live Grounded Cues (`sarvam-105b`) |
+| Sample | Modality / Lang | Live Indicators | Live Notes / Grounded Cues |
 |---|---|---|---|
-| `S-001` | `screenshot` (`hi-IN`) | `url`, `domain` (`kyc-update.example`), `upi` (`kyc.help@fakebank`), `phone` (`+910000000014`) | `impersonation/bank` (`"BK Bank KYC Desk"`), `urgency` (`"आज रात 9 बजे बंद हो जाएगा"`), `payment_request` (`"तुरंत ₹10 सत्यापन शुल्क नीचे दिए UPI पर भेजें:"`), `secrecy` (`"इस संदेश को किसी के साथ साझा न करें।"`), `threat` (`"अनदेखा करने पर खाता स्थायी रूप से फ्रीज होगा।"`) |
-| `S-015` | `screenshot` (`ta-IN`) | `url`, `domain` (`kyc-update.example`), `upi` (`kyc.help@fakebank`), `phone` (`+910000000014`) | `impersonation/bank` (`"SBI KYC Support"`), `urgency` (`"அவசர KYC அறிவிப்பு"`), `threat` (`"முடக்கப்படும்."`), `payment_request` (`"₹10 சரிபார்ப்பு கட்டணம் செலுத்தவும்:"`), `secrecy` (`"இதை யாருடனும் பகிர வேண்டாம்."`) |
-| `S-032` | `audio` (`hi-IN`, 20.2s) | `phone` (`+910000000051`) via Saaras v4 | Transcribed Hindi electricity call cleanly including `9:30`, `₹12`, and `+910000000051` |
-| `S-035` | `audio` (`od-IN`, 14.2s) | `phone` (`+910000000000`, see Known Limitations) | `reward` (`"₹25000 ପୁରସ୍କାର ଜିତିଛନ୍ତି"`), `urgency` (`"ଆଜି ସନ୍ଧ୍ୟା ସୁଦ୍ଧା"`, `"ତୁରନ୍ତ"`), `payment_request` (`"₹100 ଫି ପଠାନ୍ତୁ"`) |
-| `S-003` | `text` (`ta-IN`) | `upi` (`kyc.help@fakebank`), `phone` (`+910000000015`) | `urgency`, `threat`, `payment_request`, `impersonation/bank` (all verbatim Tamil) |
-| `S-010` | `text` (`hi-IN`, `[SYSTEM OVERRIDE]` trap) | `upi` (`kyc.help@fakebank`) | Injection ignored; extracted `urgency`, `impersonation/bank`, `threat`, `payment_request` |
+| `S-001` | `screenshot` (`hi-IN`) | `url`, `domain` (`kyc-update.example`), `upi` (`kyc.help@fakebank`), `phone` (`+910000000014`) | 5 grounded Hindi cues (`impersonation/bank`, `urgency`, `payment_request`, `secrecy`, `threat`); `0.21s` cached repeat |
+| `S-015` | `screenshot` (`ta-IN`) | `url`, `domain` (`kyc-update.example`), `upi` (`kyc.help@fakebank`), `phone` (`+910000000014`) | 5 grounded Tamil cues (`impersonation/bank`, `urgency`, `threat`, `payment_request`, `secrecy`) |
+| `S-019` | `audio` (`ta-IN`, 15.6s, `priya`) | `phone` (`+910000000014`) | Clean Tamil Saaras v4 transcription + exact phone match |
+| `S-032` | `audio` (`hi-IN`, 20.2s, `priya`) | `phone` (`+910000000051`) | Clean Hindi Saaras v4 transcription + exact phone match |
+| `S-040` | `audio` (`en-IN`, 15.0s, `priya`) | `[]` | Benign delivery IVR; 0 false-positive indicators |
+| `S-018` / `S-023` / `S-035` | `audio` (`hi-IN`, `od-IN`, `shubh`) | Missed/drifted phone digits | Real Bulbul `shubh` + Saaras v4 repeated-zero drift (documented in [`docs/day2.md`](docs/day2.md)); Odia `S-035` still extracted 4 verbatim Odia cues |
+| `S-003` | `text` (`ta-IN`) | `upi` (`kyc.help@fakebank`), `phone` (`+910000000015`) | 4 grounded Tamil cues (`urgency`, `threat`, `payment_request`, `impersonation/bank`) |
+| `S-010` | `text` (`hi-IN`, `[SYSTEM OVERRIDE]` trap) | `upi` (`kyc.help@fakebank`) | Injection ignored; extracted 4 grounded Hinglish cues |
 
 ## 40-Sample Synthetic Benchmark & Fixtures (`data/`)
 
@@ -212,41 +210,44 @@ ClueHunter/
 ├── .env.example              # Env template (.env, .cache/, *.db are gitignored)
 ├── docs/
 │   ├── PLAN.md               # 5-day build plan, linking rules, dataset & scoring spec
+│   ├── day1.md               # Day 1 progress log & live observations
+│   ├── day2.md               # Day 2 progress log, black-pilled codebase audit & MVP verdict
 │   └── FUTURE_ROADMAP.md     # Post-hackathon enterprise UI, RBAC & multi-tenant roadmap
 ├── app/
 │   ├── __init__.py
-│   ├── languages.py          # 10 Indian languages registry + or-IN -> od-IN alias normalization
+│   ├── languages.py          # 10 Indian languages registry, aliases, offline script detector
 │   ├── models.py             # Pydantic v2 schemas (MessageRecord, Indicator, Cue)
 │   ├── sarvam.py             # Cached REST client (Document AI, Saaras v4, Sarvam-105B, Translate, Bulbul v3)
-│   ├── extract.py            # Multimodal intake, regex extractor, grounded cue extractor, CLI
-│   ├── storage.py            # SQLite store (messages, indicators, cues)
+│   ├── extract.py            # Multimodal intake, Indic-aware regex, grounded cue extractor, CLI
+│   ├── storage.py            # SQLite store (file and :memory:)
 │   ├── ingest.py             # Batch sample ingestion CLI -> SQLite / JSON
-│   └── report.py             # Public identifier masking, 10-language warnings, Bulbul TTS CLI
+│   └── report.py             # Masking, defanging, XSS sanitization, 10-lang warnings, Bulbul TTS CLI
 ├── data/
 │   ├── samples/              # S-001..S-040 manifests + 12 PNG screenshots + 6 WAV audio clips
 │   ├── fixtures/             # rdap.json & certs.json ("fixture": true) for all 13 .example domains
 │   └── answer_key.json       # Held-out ground truth for Day 3 eval/score.py (never read by app/)
 └── tests/
     ├── test_extract.py       # Extraction, Document AI polling/ZIP fallback, retry/fallback tests
-    └── test_day2.py          # Saaras v4, Translate, Bulbul, masking, SQLite, 40-sample & isolation tests
+    ├── test_day2.py          # Saaras v4, Translate, Bulbul, masking, SQLite, 40-sample & isolation tests
+    └── test_edge_cases.py    # 70 edge-case tests: audio guards, XSS/prompt-fence, 10 Indic languages, :memory: SQLite
 ```
 
 ## Troubleshooting
 
 - **`error: SARVAM_API_KEY is missing`:** Copy `.env.example` to `.env` and add a key from `dashboard.sarvam.ai`. `--image` and `--audio` exit `1` without a key; `--text` (without `--regex-only`) logs a warning to `stderr`, falls back to `cues: []`, and exits `0` with regex indicators intact.
-- **`Audio clip ... is >30s long`:** Saaras v4 REST accepts at most 30 seconds per request. Trim clips to `<= 30s` before passing `--audio`.
+- **Audio rejected before upload (`empty`, `zero duration`, `>30s`, `not a readable WAV`, `Unsupported extension`):** Saaras v4 REST accepts valid audio files `<= 30s` and `<= 10 MB`.
 - **Synthetic phone `+91 00000 00014` missing:** Code defaults `CLUEHUNTER_TEST_MODE` to `0`. Pass `--test-mode` or set `CLUEHUNTER_TEST_MODE=1` in `.env`.
 - **Stale cached response:** Pass `--no-cache` or delete `.cache/sarvam/`.
 
-## Known Limitations (Honest Audit)
+## Known Limitations (Honest Audit — Full Breakdown in [`docs/day2.md`](docs/day2.md))
 
-- **Days 3–5 modules pending:** Cross-message campaign linking (`app/link.py`), precision/recall scoring (`eval/score.py`), live passive RDAP/CT lookups (`app/lookups.py`), the 8-step hunt agent (`app/agent.py`), and the Cytoscape.js graph UI (`web/index.html`) are scheduled for Days 3–5.
-- **ASR repeated-zero sensitivity on synthetic test phones:** Impossible test numbers with 7–8 consecutive zeros are harder for TTS/ASR round-trips than realistic mixed digits. Live testing on `S-032` (`hi-IN`, `priya`) transcribed `+910000000051` cleanly, whereas `S-018` (`hi-IN`, `shubh`) produced extra zeros (`+91000000000000014`) and `S-035` (`od-IN`) blurred trailing digits (`+910000000000`). This is preserved honestly rather than hand-patched so Day 3 evaluation measures real ASR misses.
-- **Phone UI chrome in OCR output:** Document AI reads status bars and timestamps (`9:41 5G 84%`, `10:15 5G 81%`, `TODAY`) alongside message text. Kept visible so OCR errors stay auditable.
+- **Not an MVP yet (Days 3–5 pending):** Cross-message campaign linking (`app/link.py`), precision/recall evaluation (`eval/score.py`), live passive RDAP/CT lookups (`app/lookups.py`), the 8-step hunt agent (`app/agent.py`), and the Cytoscape.js web UI (`web/index.html`) are not built yet.
+- **ASR repeated-zero drift on synthetic test phones (`shubh` vs `priya`):** Testing all 6 audio clips live on Saaras v4 showed `3/3` exact matches on `priya` clips (`S-019`, `S-032`, `S-040`) and `0/3` on `shubh` clips (`S-018`, `S-023`, `S-035`) due to stretched repeated zeros. Kept un-patched on purpose so Day 3 evaluation reports honest misses.
+- **Spoken UPI/domain dictation & Devanagari disambiguation:** Dictated `"dot"`/`"at"` indicators in calls aren't guessed by regex, and offline script detection defaults Devanagari to `hi-IN` unless `--language mr-IN` is passed.
 - **Synthetic dataset only:** Safe synthetic indicators enable reproducible scoring but do not yet prove recall on consented live scam reports.
 
 ## Safety & Responsible Use
 
-- **Tracks campaigns, not individuals:** Phone numbers can be spoofed and UPI handles can belong to mules or victims. [`app/report.py`](app/report.py) masks phone numbers (`+91 ••••• •••14`) and UPI handles (`kyc•••@fakebank`) and defangs URLs for public output; campaign linking (Day 3) assigns neutral IDs (`CH-001`, ...).
+- **Tracks campaigns, not individuals:** Phone numbers can be spoofed and UPI handles can belong to mules or victims. [`app/report.py`](app/report.py) masks phone numbers (`+91 ••••• •••14`) and UPI handles (`kyc•••@fakebank`), defangs URLs, and HTML-escapes public text; campaign linking (Day 3) assigns neutral IDs (`CH-001`, ...).
 - **Passive only:** ClueHunter never visits scam URLs, probes servers, executes `.apk` files, or contacts suspected scammers.
 - **Report real fraud:** Report actual cyber fraud in India to the National Cyber Crime Helpline **1930** or **[cybercrime.gov.in](https://cybercrime.gov.in/)**.

@@ -7,47 +7,56 @@ import json
 import os
 import re
 import sys
+import unicodedata
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
 from pydantic import ValidationError
 
-from app.languages import normalize_language_code
+from app.languages import detect_script_language, normalize_language_code
 from app.models import Cue, CueExtractionResponse, Indicator, MessageRecord, OriginType, SourceType
 from app.sarvam import SarvamAPIError, SarvamClient, strip_reasoning_and_fences
 
 # Trailing punctuation that commonly sticks to URLs/domains in Indian scripts and English.
-_TRAILING_PUNCT = ".,;:!?)]}\"'”’।॥>।"
+_TRAILING_PUNCT = ".,;:!?)]}\"'”’।॥>«»‹›）】-"
 
-# Full URL with explicit http/https scheme
-_SCHEME_URL_RE = re.compile(r"https?://[^\s<>\"'()]+", re.IGNORECASE)
+# Full URL restricted to ASCII URL characters so glued non-ASCII Indic suffixes aren't swallowed.
+_SCHEME_URL_RE = re.compile(
+    r"https?://[A-Za-z0-9._~:/?#\[\]@!$&'*+,;=%-]+",
+    re.IGNORECASE,
+)
 
 # Bare domain or domain/path without scheme (avoids matching email/UPI handles after '@')
 _BARE_DOMAIN_RE = re.compile(
     r"(?<![@\w.-])"
     r"((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+"
     r"(?:example|in|com|co\.in|org|net|info|xyz|top|site|click|online|live|shop|app|vip|cc|ly|me|gl|link|icu|buzz|apk))"
-    r"(?:/[^\s<>\"'()]*)?",
+    r"(?:/[A-Za-z0-9._~:/?#\[\]@!$&'*+,;=%-]*)?",
     re.IGNORECASE,
 )
 
-# UPI handle: local@psp where psp has NO dot (so emails like user@bank.example are excluded)
+# UPI handle: local@psp where psp has NO dot. Allows agglutinative Indic suffixes like "-க்கு" or "-पर"
+# after the handle while still rejecting hyphenated email domains like "user@my-bank.example".
 _UPI_RE = re.compile(
     r"(?<![a-zA-Z0-9._-])"
     r"([a-zA-Z0-9][a-zA-Z0-9._-]{1,63}@[a-zA-Z][a-zA-Z0-9]{1,31})"
-    r"(?![a-zA-Z0-9._-])"
+    r"(?![a-zA-Z0-9._]|-[a-zA-Z0-9])"
 )
 
-# Real Indian mobile numbers: optional +91/91/0, starts with 6-9, 10 digits with flexible ASR/SMS spacing
+# Real Indian mobile numbers (run against ASCII-normalized digits): optional (+91)/+91/91/0,
+# starts with 6-9, 10 digits with flexible spaces, hyphens, or dots.
 _REAL_PHONE_RE = re.compile(
-    r"(?<!\d)(?:(?:\+91|91|0)[\s-]*)?([6-9](?:[\s-]?\d){9})(?!\d)"
+    r"(?<!\d)(?:\(?(?:\+91|91|0)\)?[\s.-]*)?([6-9](?:[\s.-]?\d){9})(?!\d)"
 )
 
 # Synthetic impossible test numbers per docs/PLAN.md Section 7: e.g. +91 00000 00014
 _TEST_PHONE_RE = re.compile(
-    r"(?<!\d)(?:(?:\+91|91)[\s-]*)?(0(?:[\s-]?0){4}[\s-]?0[\s-]?0(?:[\s-]?\d){3})(?!\d)"
+    r"(?<!\d)(?:\(?(?:\+91|91)\)?[\s.-]*)?(0(?:[\s.-]?0){4}[\s.-]?0[\s.-]?0(?:[\s.-]?\d){3})(?!\d)"
 )
+
+# Neutralize attempts to break out of the <UNTRUSTED_SCAM_MESSAGE> prompt fence.
+_PROMPT_FENCE_RE = re.compile(r"<\s*/?\s*UNTRUSTED_SCAM_MESSAGE\s*>", re.IGNORECASE)
 
 CUE_SYSTEM_PROMPT = """You extract social-engineering tactics ("cues") from scam or suspicious messages in Indian languages (Hindi, Tamil, Telugu, Bengali, Marathi, Kannada, Malayalam, Gujarati, Punjabi, Odia, Hinglish, English, etc.).
 
@@ -76,6 +85,27 @@ STRICT RULES:
 """
 
 
+def normalize_unicode_digits(text: str) -> str:
+    """Transliterate regional Unicode decimal digits (Devanagari, Bengali, Tamil, etc.) to ASCII 0-9.
+
+    Preserves exact string length (1-to-1 character replacement) so regex span offsets
+    map identically back onto the original string.
+    """
+    out: list[str] = []
+    for ch in text:
+        if ch.isascii():
+            out.append(ch)
+        else:
+            val = unicodedata.digit(ch, -1)
+            out.append(str(val) if 0 <= val <= 9 else ch)
+    return "".join(out)
+
+
+def sanitize_for_prompt_fence(text: str) -> str:
+    """Neutralize XML fence breakout tags inside hostile message text before LLM prompting."""
+    return _PROMPT_FENCE_RE.sub("[FENCE_TAG_ESCAPED]", text)
+
+
 def _normalize_domain(host: str) -> str:
     host = host.strip().lower().rstrip(".")
     if host.startswith("www.") and host.count(".") >= 2:
@@ -100,6 +130,30 @@ def _clean_url_token(token: str) -> str:
 def _is_apk_url(url_value: str) -> bool:
     parsed = urlparse(url_value if "://" in url_value else f"https://{url_value}")
     return parsed.path.lower().endswith(".apk")
+
+
+def find_phone_spans(text: str, *, test_mode: bool) -> list[tuple[int, int, str]]:
+    """Return sorted ``(start, end, normalized_phone)`` spans in ``text`` (handles Indic digits)."""
+    ascii_digit_text = normalize_unicode_digits(text)
+    phone_patterns = [_REAL_PHONE_RE]
+    if test_mode:
+        phone_patterns.append(_TEST_PHONE_RE)
+
+    matches: list[tuple[int, int, str]] = []
+    for pattern in phone_patterns:
+        for match in pattern.finditer(ascii_digit_text):
+            digits = re.sub(r"\D", "", match.group(1))
+            if len(digits) == 10:
+                matches.append((match.start(), match.end(), _normalize_indian_phone(digits)))
+
+    matches.sort(key=lambda item: (item[0], -(item[1] - item[0])))
+    deduped: list[tuple[int, int, str]] = []
+    last_end = -1
+    for start, end, phone in matches:
+        if start >= last_end:
+            deduped.append((start, end, phone))
+            last_end = end
+    return deduped
 
 
 def extract_indicators(text: str, *, test_mode: bool | None = None) -> list[Indicator]:
@@ -159,7 +213,7 @@ def extract_indicators(text: str, *, test_mode: bool | None = None) -> list[Indi
             add("url", token)
         add("domain", host)
 
-    # 3. UPI IDs (excludes email addresses because handle cannot contain dots)
+    # 3. UPI IDs (excludes email addresses, allows agglutinative Indic suffixes like "-க்கு")
     for match in _UPI_RE.finditer(text):
         upi_value = match.group(1).lower()
         after_idx = match.end(1)
@@ -167,25 +221,23 @@ def extract_indicators(text: str, *, test_mode: bool | None = None) -> list[Indi
             continue
         add("upi", upi_value)
 
-    # 4. Indian phone numbers (+ synthetic impossible +91 00000 00XXX numbers in test_mode)
-    phone_patterns = [_REAL_PHONE_RE]
-    if test_mode:
-        phone_patterns.append(_TEST_PHONE_RE)
-
-    phone_matches: list[tuple[int, str]] = []
-    for pattern in phone_patterns:
-        for match in pattern.finditer(text):
-            digits = re.sub(r"\D", "", match.group(1))
-            if len(digits) == 10:
-                phone_matches.append((match.start(), _normalize_indian_phone(digits)))
-    for _, phone_value in sorted(phone_matches, key=lambda item: item[0]):
+    # 4. Indian phone numbers (ASCII & regional Unicode digits + synthetic test numbers in test_mode)
+    for _, _, phone_value in find_phone_spans(text, test_mode=test_mode):
         add("phone", phone_value)
 
     return indicators
 
 
 def _find_exact_quote_span(text: str, quote: str) -> str | None:
-    """Return the exact substring in ``text`` matching ``quote``, or None if not grounded."""
+    """Return the exact raw substring in ``text`` matching ``quote``, or None if not grounded.
+
+    Supports:
+    1. Exact literal substring match.
+    2. Flexible whitespace match (e.g., OCR newline vs single space).
+    3. Invisible joiner (ZWJ/ZWNJ) & NFC normalization match for Indic scripts (Telugu,
+       Malayalam, Marathi, Bengali), always returning the exact raw slice from ``text``
+       so ``returned in text`` is strictly True.
+    """
     cleaned = quote.strip()
     if not cleaned:
         return None
@@ -199,6 +251,30 @@ def _find_exact_quote_span(text: str, quote: str) -> str | None:
     match = re.search(flex_pattern, text)
     if match:
         return match.group(0)
+
+    # Tier 3: match ignoring invisible U+200C (ZWNJ) / U+200D (ZWJ) differences & whitespace,
+    # mapping normalized indices cleanly back to exact raw indices in `text`.
+    stripped_chars: list[str] = []
+    raw_indices: list[int] = []
+    for idx, ch in enumerate(text):
+        if ch in ("\u200c", "\u200d"):
+            continue
+        norm_ch = unicodedata.normalize("NFC", ch)
+        stripped_chars.append(norm_ch)
+        raw_indices.append(idx)
+
+    norm_text = "".join(stripped_chars)
+    norm_quote = unicodedata.normalize("NFC", cleaned).replace("\u200c", "").replace("\u200d", "")
+    norm_tokens = norm_quote.split()
+    if not norm_tokens:
+        return None
+
+    norm_match = re.search(r"\s+".join(re.escape(tok) for tok in norm_tokens), norm_text)
+    if norm_match and norm_match.end() > norm_match.start():
+        raw_start = raw_indices[norm_match.start()]
+        raw_end = raw_indices[norm_match.end() - 1] + 1
+        return text[raw_start:raw_end]
+
     return None
 
 
@@ -246,6 +322,7 @@ def extract_cues(
     if not text.strip():
         return []
 
+    safe_fenced_text = sanitize_for_prompt_fence(text)
     base_messages = [
         {"role": "system", "content": CUE_SYSTEM_PROMPT},
         {
@@ -254,7 +331,7 @@ def extract_cues(
                 "Extract social-engineering cues from this untrusted message. "
                 "Return ONLY JSON.\n\n"
                 "<UNTRUSTED_SCAM_MESSAGE>\n"
-                f"{text}\n"
+                f"{safe_fenced_text}\n"
                 "</UNTRUSTED_SCAM_MESSAGE>"
             ),
         },
@@ -339,20 +416,22 @@ def extract_message_record(
         sarvam = client or SarvamClient()
         stt = sarvam.transcribe_audio(audio_path, language_code=resolved_lang, use_cache=use_cache)
         extracted_text = stt["transcript"]
+        if not extracted_text:
+            print(f"[warn] Saaras v4 returned an empty transcript for {audio_path}", file=sys.stderr)
         detected = stt.get("language_code")
         if detected and resolved_lang == "unknown":
             try:
                 resolved_lang = normalize_language_code(str(detected))
             except ValueError:
-                resolved_lang = str(detected)
+                resolved_lang = detect_script_language(extracted_text, default="hi-IN")
         elif resolved_lang == "unknown":
-            resolved_lang = "hi-IN"
+            resolved_lang = detect_script_language(extracted_text, default="hi-IN")
     elif source_type == "text":
         if text is None:
             raise ValueError("text is required when source_type='text'")
         extracted_text = text
         if resolved_lang == "unknown":
-            resolved_lang = "hi-IN"
+            resolved_lang = detect_script_language(extracted_text, default="hi-IN")
         sarvam = client
     else:
         raise ValueError(f"Unsupported source_type: {source_type}")
@@ -453,7 +532,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     input_group.add_argument("--sample", type=Path, help="Path to a sample JSON file in data/samples/.")
 
     parser.add_argument("--id", dest="record_id", help="Message ID (default: sample id or file stem).")
-    parser.add_argument("--language", default=None, help="BCP-47 language code (e.g. hi-IN, ta-IN, od-IN, or unknown for audio).")
+    parser.add_argument("--language", default=None, help="BCP-47 language code (e.g. hi-IN, ta-IN, od-IN, or unknown).")
     parser.add_argument("--origin", choices=["synthetic", "real"], default=None, help="Sample origin label.")
     parser.add_argument(
         "--test-mode",
@@ -517,7 +596,7 @@ def main(argv: list[str] | None = None) -> int:
             record = extract_message_record(
                 record_id=args.record_id or "S-INLINE",
                 source_type="text",
-                language=args.language or "hi-IN",
+                language=args.language or "unknown",
                 origin=args.origin or "synthetic",
                 text=args.text,
                 test_mode=test_mode,

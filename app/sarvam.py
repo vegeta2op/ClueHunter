@@ -37,6 +37,10 @@ DEFAULT_CACHE_DIR = ".cache/sarvam"
 DOC_AI_TERMINAL_STATES = {"completed", "partially_completed", "failed", "rejected"}
 DOC_AI_SUCCESS_STATES = {"completed", "partially_completed"}
 SAARAS_MAX_DURATION_SECONDS = 30.0
+SAARAS_MAX_FILE_BYTES = 10 * 1024 * 1024  # 10 MB safety cap
+DOC_AI_MAX_FILE_BYTES = 15 * 1024 * 1024  # 15 MB safety cap
+SUPPORTED_DOC_EXTENSIONS = {".png", ".jpg", ".jpeg", ".pdf"}
+SUPPORTED_AUDIO_EXTENSIONS = {".wav", ".mp3", ".ogg", ".flac", ".m4a", ".aac", ".opus", ".webm"}
 
 
 class SarvamAPIError(RuntimeError):
@@ -112,6 +116,35 @@ def probe_audio_duration_seconds(file_path: Path) -> float | None:
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
     return None
+
+
+def _validate_upload_file(
+    path: Path,
+    *,
+    kind: str,
+    allowed_extensions: set[str],
+    max_bytes: int,
+) -> bytes:
+    """Validate file existence, extension, non-emptiness, and max size before paid API upload."""
+    if not path.is_file():
+        raise FileNotFoundError(f"{kind} file not found: {path}")
+
+    ext = path.suffix.lower()
+    if ext not in allowed_extensions:
+        raise ValueError(
+            f"Unsupported {kind.lower()} extension '{ext or '(none)'}' for {path.name}. "
+            f"Supported: {', '.join(sorted(allowed_extensions))}"
+        )
+
+    size = path.stat().st_size
+    if size <= 0:
+        raise ValueError(f"{kind} file is empty (0 bytes): {path.name}")
+    if size > max_bytes:
+        raise ValueError(
+            f"{kind} file {path.name} is {size / (1024 * 1024):.1f} MB; "
+            f"maximum allowed is {max_bytes / (1024 * 1024):.0f} MB."
+        )
+    return path.read_bytes()
 
 
 def _extract_text_from_doc_ai_results(results: dict[str, Any]) -> str:
@@ -330,11 +363,14 @@ class SarvamClient:
     ) -> dict[str, Any]:
         """Parse an image or PDF with Sarvam Document AI (POST /doc-ai/v1/job/parse)."""
         path = Path(file_path)
-        if not path.is_file():
-            raise FileNotFoundError(f"Document file not found: {path}")
+        file_bytes = _validate_upload_file(
+            path,
+            kind="Document",
+            allowed_extensions=SUPPORTED_DOC_EXTENSIONS,
+            max_bytes=DOC_AI_MAX_FILE_BYTES,
+        )
 
         norm_lang = normalize_language_code(language)
-        file_bytes = path.read_bytes()
         content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
         cache_key = _sha256_json(
             {
@@ -472,18 +508,30 @@ class SarvamClient:
     ) -> dict[str, Any]:
         """Transcribe a short call recording (<= 30s) via Sarvam Saaras v4 (POST /speech-to-text)."""
         path = Path(file_path)
-        if not path.is_file():
-            raise FileNotFoundError(f"Audio file not found: {path}")
+        file_bytes = _validate_upload_file(
+            path,
+            kind="Audio",
+            allowed_extensions=SUPPORTED_AUDIO_EXTENSIONS,
+            max_bytes=SAARAS_MAX_FILE_BYTES,
+        )
 
         duration = probe_audio_duration_seconds(path)
-        if duration is not None and duration > max_duration_seconds:
-            raise ValueError(
-                f"Audio clip {path.name} is {duration:.1f}s long; Saaras REST accepts at most "
-                f"{max_duration_seconds:.0f}s per request."
-            )
+        if path.suffix.lower() == ".wav" and duration is None:
+            raise ValueError(f"Audio file {path.name} is not a readable WAV stream.")
+        if duration is not None:
+            if duration <= 0.0:
+                raise ValueError(f"Audio clip {path.name} has zero duration (0.0s).")
+            if duration > max_duration_seconds:
+                raise ValueError(
+                    f"Audio clip {path.name} is {duration:.1f}s long; Saaras REST accepts at most "
+                    f"{max_duration_seconds:.0f}s per request."
+                )
 
-        norm_lang = "unknown" if language_code.strip().lower() in {"", "unknown", "auto"} else normalize_language_code(language_code)
-        file_bytes = path.read_bytes()
+        norm_lang = (
+            "unknown"
+            if language_code.strip().lower() in {"", "unknown", "auto"}
+            else normalize_language_code(language_code)
+        )
         content_type = mimetypes.guess_type(path.name)[0] or "audio/wav"
 
         cache_key = _sha256_json(
@@ -501,11 +549,11 @@ class SarvamClient:
                 return {**cached, "cached": True}
 
         headers = self._headers()
-        form_data: dict[str, str] = {"model": model, "mode": mode}
-        if norm_lang != "unknown":
-            form_data["language_code"] = norm_lang
-        else:
-            form_data["language_code"] = "unknown"
+        form_data: dict[str, str] = {
+            "model": model,
+            "mode": mode,
+            "language_code": norm_lang,
+        }
 
         own_client = self._external_client is None
         client = self._client_context()
@@ -527,6 +575,7 @@ class SarvamClient:
         result = {
             "request_id": raw.get("request_id"),
             "transcript": transcript,
+            "empty_transcript": not bool(transcript),
             "language_code": detected_lang,
             "language_probability": raw.get("language_probability"),
             "duration_seconds": duration,

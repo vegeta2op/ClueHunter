@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Iterator
 
 from app.models import Cue, Indicator, MessageRecord
 
@@ -48,19 +50,41 @@ CREATE INDEX IF NOT EXISTS idx_cues_message_id
 
 
 class ClueStore:
-    """Thin SQLite store for extracted ClueHunter records."""
+    """Thin SQLite store for extracted ClueHunter records (supports file paths and ':memory:')."""
 
     def __init__(self, db_path: str | Path = DEFAULT_DB_PATH) -> None:
+        self._is_memory = str(db_path) == ":memory:"
         self.db_path = Path(db_path)
-        if str(self.db_path) != ":memory:":
+        self._memory_conn: sqlite3.Connection | None = None
+        if self._is_memory:
+            self._memory_conn = self._open_connection()
+        else:
             self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_schema()
 
-    def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(str(self.db_path))
+    def _open_connection(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(":memory:" if self._is_memory else str(self.db_path))
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON;")
         return conn
+
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        if self._memory_conn is not None:
+            with self._memory_conn:
+                yield self._memory_conn
+            return
+        conn = self._open_connection()
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
+    def close(self) -> None:
+        if self._memory_conn is not None:
+            self._memory_conn.close()
+            self._memory_conn = None
 
     def _init_schema(self) -> None:
         with self._connect() as conn:

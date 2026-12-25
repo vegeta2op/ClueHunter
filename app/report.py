@@ -1,15 +1,17 @@
-"""Public identifier masking, multi-language campaign warnings (Sarvam Translate), and Bulbul TTS."""
+"""Public identifier masking, sanitization, multi-language warnings (Sarvam Translate), and Bulbul TTS."""
 
 from __future__ import annotations
 
 import argparse
+import html
 import json
+import os
 import re
 import sys
 from pathlib import Path
 from typing import Any
 
-from app.extract import extract_indicators
+from app.extract import extract_indicators, find_phone_spans, normalize_unicode_digits
 from app.languages import INDIAN_LANGUAGES, normalize_language_code
 from app.models import Indicator
 from app.sarvam import SarvamAPIError, SarvamClient
@@ -18,8 +20,9 @@ _URL_SCHEME_RE = re.compile(r"\bhttps?://", re.IGNORECASE)
 
 
 def mask_phone(phone: str) -> str:
-    """Mask an Indian phone number so public outputs never expose an individual."""
-    digits = re.sub(r"\D", "", phone)
+    """Mask an Indian phone number (ASCII or Indic digits) so public outputs never expose an individual."""
+    ascii_phone = normalize_unicode_digits(phone)
+    digits = re.sub(r"\D", "", ascii_phone)
     if len(digits) >= 10:
         last2 = digits[-2:]
         return f"+91 ••••• •••{last2}"
@@ -28,15 +31,18 @@ def mask_phone(phone: str) -> str:
 
 def mask_upi(upi: str) -> str:
     """Mask the local part of a UPI handle while keeping the PSP suffix for campaign clarity."""
-    if "@" not in upi:
+    cleaned = upi.strip()
+    if "@" not in cleaned:
         return "•••"
-    local, psp = upi.split("@", 1)
+    local, psp = cleaned.split("@", 1)
+    if not local or not psp:
+        return "•••"
     prefix = local[:3] if len(local) > 3 else local[:1]
     return f"{prefix}•••@{psp}"
 
 
 def defang_url(url_or_domain: str) -> str:
-    """Render a URL non-clickable as plain text (hxxp/hxxps + [.])."""
+    """Render a URL or domain non-clickable as plain text (hxxp/hxxps + [.])."""
     defanged = _URL_SCHEME_RE.sub(lambda m: m.group(0).lower().replace("http", "hxxp"), url_or_domain)
     return defanged.replace(".", "[.]")
 
@@ -54,18 +60,48 @@ def mask_indicator(indicator: Indicator, *, defang: bool = False) -> dict[str, s
     return {"type": indicator.type, "value": value, "method": indicator.method}
 
 
-def mask_text_identifiers(text: str, *, test_mode: bool | None = None) -> str:
-    """Mask phone numbers and UPI IDs inside a text snippet for public display."""
+def mask_text_identifiers(
+    text: str,
+    *,
+    test_mode: bool | None = None,
+    defang_urls: bool = False,
+) -> str:
+    """Mask phone numbers (including Indic-digit/dotted/parenthesized formats), UPIs, and optionally URLs."""
+    if test_mode is None:
+        test_mode = os.getenv("CLUEHUNTER_TEST_MODE", "0").strip().lower() in {"1", "true", "yes"}
+
+    # 1. Replace exact phone spans from right to left so offsets stay valid (works on Indic digits too).
     masked = text
-    indicators = extract_indicators(text, test_mode=test_mode)
+    for start, end, norm_phone in reversed(find_phone_spans(masked, test_mode=test_mode)):
+        masked = masked[:start] + mask_phone(norm_phone) + masked[end:]
+
+    # 2. Mask UPI handles and optionally defang URLs/APKs/domains (longest tokens first).
+    indicators = extract_indicators(masked, test_mode=test_mode)
     for ind in indicators:
         if ind.type == "upi":
             masked = re.sub(re.escape(ind.value), mask_upi(ind.value), masked, flags=re.IGNORECASE)
-        elif ind.type == "phone":
-            last10 = ind.value[-10:]
-            spaced = r"[\s-]*".join(re.escape(ch) for ch in last10)
-            masked = re.sub(rf"(?:\+91|91|0)?[\s-]*{spaced}", mask_phone(ind.value), masked)
+
+    if defang_urls:
+        url_like = sorted(
+            (i.value for i in indicators if i.type in {"apk_link", "url", "domain"}),
+            key=len,
+            reverse=True,
+        )
+        for token in url_like:
+            masked = re.sub(re.escape(token), defang_url(token), masked, flags=re.IGNORECASE)
+
     return masked
+
+
+def sanitize_public_html(
+    text: str,
+    *,
+    test_mode: bool | None = None,
+    defang_urls: bool = True,
+) -> str:
+    """Mask sensitive identifiers, defang scam URLs, and HTML-escape untrusted text for web display."""
+    masked = mask_text_identifiers(text, test_mode=test_mode, defang_urls=defang_urls)
+    return html.escape(masked, quote=True)
 
 
 def build_campaign_warning(
