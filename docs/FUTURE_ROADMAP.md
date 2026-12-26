@@ -1,6 +1,10 @@
 # ClueHunter: Future & Enterprise Roadmap
 
-This document outlines how ClueHunter evolves **after the Sarvam Year-End Hackathon (25–30 December 2026)** from a single-user hackathon prototype into a multi-tenant enterprise fraud-intelligence workbench for banks, UPI payment service providers (PSPs), telecom risk teams, fintechs, and state cyber cells (1930 / I4C).
+This document outlines how ClueHunter evolves **after the Sarvam Year-End Hackathon (25–30 December 2026)** across three clear user surfaces—while the hackathon ships a **public, mobile-friendly web app** so anyone can try it immediately:
+
+1. **Consumer Mobile App (Android & iOS):** 1-tap share-sheet ingestion, instant campaign lookup, and 10-language family warnings for everyday Indian citizens.
+2. **Native BYOK Desktop App (Rust Rune):** local-first investigation app where researchers, journalists, and cyber volunteers bring their own `SARVAM_API_KEY`.
+3. **Enterprise Fraud-Ops Workbench:** multi-tenant isolation, RBAC, and passive feeds for banks, UPI PSPs, telecom risk teams, and state cyber cells (1930 / I4C).
 
 > **Scope boundary:** Nothing in this document is claimed as shipped in the hackathon build. The 5-day hackathon scope remains strictly defined in [`docs/PLAN.md`](PLAN.md) (no user accounts, multi-tenant auth, or live customer integrations before the 29 December 8 pm IST freeze).
 
@@ -85,10 +89,29 @@ In addition to a hosted web app, ClueHunter is well-suited to a **Bring-Your-Own
 4. **Offline-first cache & export:** Re-opening past investigations hits local SQLite and SHA-256 caches (zero repeat Sarvam spend); one-click export of masked 1930 / `cybercrime.gov.in` evidence packets.
 5. **Release packaging:** Cross-platform installers (`.AppImage`/`.deb` on Linux, `.dmg` on macOS, `.msi` on Windows) built cleanly once the core HTTP API contract (`app/main.py`) freezes.
 
-## 6. Clean Handoff From the Hackathon MVP
+## 6. Consumer Mobile App (Android & iOS — Everyday User Ingestion)
 
-To avoid over-engineering during the 5-day hackathon while keeping both the enterprise and Rune desktop paths clean:
+For normal Indian users, scams arrive directly on the phone (WhatsApp screenshots, SMS alerts, spam call recordings). A browser upload form works for trying the public demo today, whereas a dedicated mobile app removes friction completely for everyday citizens and families.
+
+### Core Mobile Experience
+- **1-Tap Share-Sheet Ingestion (Zero Folder Hunting):** Take a screenshot of a suspicious WhatsApp or SMS message → tap Android/iOS **Share → ClueHunter** (or share a short `<= 30s` recorded scam clip) to ingest directly into ClueHunter's API without leaving the messaging app.
+- **Instant Campaign Check ("Is This Part of a Known Wave?"):** Immediately shows whether the message matches an active campaign (`CH-001`, …), how many languages/reports it spans, its `High`/`Medium`/`Low` confidence, and click-to-inspect passive evidence—never naming or blaming any individual.
+- **1-Tap Family Warning Share (10 Indian Languages + Audio):** Generate a concise warning card via **Sarvam Translate** and an optional spoken voice note via **Bulbul v3** in a parent's or grandparent's preferred Indian language, ready to forward straight to family WhatsApp groups.
+- **1-Tap Cybercrime Escalation:** Copy a pre-formatted, masked incident summary (with defanged links and campaign ID) and launch **Call 1930** or **`cybercrime.gov.in`** directly from the campaign card.
+- **Privacy & Trust Controls Built In:**
+  - Explicit consent prompt before any screenshot or audio leaves the phone for Sarvam OCR/ASR.
+  - On-device crop/redact step (optional quick blur for personal account numbers or victim names before upload).
+  - Immediate media deletion after extraction (raw screenshots/audio are never published publicly).
+  - Supports both a rate-limited **free public backend** and a **BYOK `SARVAM_API_KEY` mode** (stored in Android Keystore / iOS Keychain) for power users.
+
+### Implementation Path
+- **Phase A (Hackathon — 27 Dec):** Responsive mobile-friendly public **Web App** (`web/index.html`) so anyone can open the live URL on their phone over mobile data and try ClueHunter right away.
+- **Phase B (Post-Hackathon Mobile Build):** Shared **Rust Rune** mobile target (Rune targets iOS and Android alongside desktop with GPU-accelerated `Parley`/`HarfRust` Indic text rendering) paired with native Android `ACTION_SEND` Intent / iOS Share Extension bridges talking to the exact same ClueHunter JSON API (`app/main.py`).
+
+## 7. Clean Handoff From the Hackathon MVP
+
+To avoid over-engineering during the 5-day hackathon while keeping the mobile, Rust Rune desktop, and enterprise paths clean:
 - **Separate policy from storage:** `app/extract.py`, `app/link.py`, `app/agent.py`, `app/lookups.py`, and `app/report.py` operate on plain Pydantic models rather than coupling directly to SQLite or HTTP request objects.
-- **Stable local JSON API contract:** Building `app/main.py` with clean JSON endpoints (`/api/samples`, `/api/campaigns`, `/api/hunt`, `/api/analyze`, `/api/report`) lets both the Day-3 browser UI (`web/index.html`) and a future Rune desktop client talk to the exact same backend without rewriting business logic.
+- **Stable JSON API contract:** Building `app/main.py` with clean JSON endpoints (`/api/samples`, `/api/campaigns`, `/api/hunt`, `/api/analyze`, `/api/report`) lets tomorrow's public web UI, a post-hackathon consumer mobile app, and a local Rust Rune desktop client all share the exact same backend without rewriting core logic.
 - **Deterministic core:** Keeping linking rules in pure Python (`app/link.py`) means multi-tenant rule versioning, replay audits, and analyst overrides layer cleanly on top later.
-- **Built-in masking & audit traces:** Full agent hunt traces and masked public reporting are already part of the hackathon MVP, forming the exact foundation needed for both local BYOK exports and enterprise compliance logs.
+- **Built-in masking & audit traces:** Full agent hunt traces and masked public reporting are already part of the hackathon MVP, forming the exact foundation needed for public mobile warnings, local BYOK exports, and enterprise compliance logs.

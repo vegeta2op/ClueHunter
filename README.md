@@ -9,7 +9,7 @@ ClueHunter is a scam campaign investigation tool built in public for the **Sarva
 | **Track** | Open Initiative — Sarvam Year-End Hackathon (25–30 Dec 2026) |
 | **Current stage** | **Day 2 Accelerated (26 Dec):** Full backend engine complete, QA-hardened & verified live — all 3 modalities, **5 Sarvam AI products**, **10 Indian languages**, **40 synthetic samples**, passive RDAP/CT lookups, deterministic linker, `eval/score.py` vs. baseline, 8-step Hunt Agent, SQLite store, masking/sanitization, and **127 unit tests** |
 | **Next (Days 3–5)** | FastAPI + Cytoscape.js interactive web UI (`app/main.py`, `web/index.html`), standard `Dockerfile` + live HTTPS URL (27 Dec), 40-sample live cache + 1930 export + Product Feedback (28 Dec), 90s demo video & 8 pm IST freeze (29 Dec) |
-| **Docs & Logs** | [`docs/PLAN.md`](docs/PLAN.md) · [`docs/day1.md`](docs/day1.md) · [`docs/day2.md`](docs/day2.md) (full audit & live eval) · [`docs/FUTURE_ROADMAP.md`](docs/FUTURE_ROADMAP.md) (enterprise & Rust Rune desktop plan) |
+| **Docs & Logs** | [`docs/PLAN.md`](docs/PLAN.md) · [`docs/day1.md`](docs/day1.md) · [`docs/day2.md`](docs/day2.md) (full audit & live eval) · [`docs/FUTURE_ROADMAP.md`](docs/FUTURE_ROADMAP.md) (mobile app, Rust Rune desktop & enterprise plan) |
 | **Live demo / Video** | Live web app scheduled for 27 Dec; 90s demo video scheduled for 29 Dec |
 
 ## Pipeline Status
@@ -231,6 +231,6 @@ ClueHunter/
 
 ## Known Limitations & Safety
 
-- **Web UI & Docker pending (27 Dec):** `app/main.py`, `web/index.html`, and standard `Dockerfile` land tomorrow (27 Dec); desktop BYOK builds using **Rust Rune** are planned post-hackathon in [`docs/FUTURE_ROADMAP.md`](docs/FUTURE_ROADMAP.md).
+- **Web UI & Docker pending (27 Dec):** A public, mobile-friendly web app (`app/main.py`, `web/index.html`) and standard `Dockerfile` land tomorrow (27 Dec) so anyone can try ClueHunter live; a consumer mobile app (1-tap share-sheet ingestion) and a BYOK **Rust Rune** desktop app are planned post-hackathon in [`docs/FUTURE_ROADMAP.md`](docs/FUTURE_ROADMAP.md).
 - **ASR repeated-zero drift on synthetic test phones:** Live Saaras v4 tests passed 3/3 on `priya` clips (`S-019`, `S-032`, `S-040`) and drifted on 3/3 `shubh` clips (`S-018`, `S-023`, `S-035`) due to long consecutive zero strings—preserved honestly in `eval/score.py` misses.
 - **Tracks campaigns, not individuals; passive only:** ClueHunter never visits scam URLs, probes servers, runs `.apk` files, or attributes campaigns to people. Report real cyber fraud in India to **1930** or **[cybercrime.gov.in](https://cybercrime.gov.in/)**.

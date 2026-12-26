@@ -39,7 +39,7 @@ It is done when:
 
 **Lookups are passive only.** ClueHunter never opens a scam link, contacts a scammer, probes their server or runs an APK.
 
-Not being built: user accounts, a mobile app, a WhatsApp bot, real-time call monitoring, model training.
+Not being built during the 5-day hackathon: user accounts, native mobile app, WhatsApp bot, real-time call monitoring, model training. *(The hackathon ships a public, mobile-friendly **web app** anyone can try immediately; native mobile and Rust Rune desktop builds are planned post-hackathon in [`docs/FUTURE_ROADMAP.md`](FUTURE_ROADMAP.md).)*
 
 ## 3. How it works
 
@@ -238,8 +238,8 @@ cluehunter/
 - [x] Build passive lookups (`app/lookups.py`: fixtures + live cached RDAP & `crt.sh`), deterministic campaign linking (`app/link.py`), and `eval/score.py` with exact-match baseline
 - [x] Build 8-step read-only Hunt Agent (`app/agent.py`) with strict argument allowlist, trace, and prompt-injection defense
 
-### 27 December (Day 3): make it visible & live
-- [ ] Build `app/main.py` (FastAPI JSON API + passcode-gated upload) and `web/index.html` (Cytoscape.js campaign graph, click-to-inspect evidence panel, step-by-step Hunt Trace playback, 10-language Translate + Bulbul audio warning panel)
+### 27 December (Day 3): make it visible & live (Public Web App)
+- [ ] Build `app/main.py` (FastAPI JSON API + passcode/BYOK-gated upload) and `web/index.html` (mobile-friendly public web app: Cytoscape.js campaign graph, click-to-inspect evidence panel, step-by-step Hunt Trace playback, 10-language Translate + Bulbul audio warning panel)
 - [ ] Add standard `Dockerfile` + `docker-compose.yml` for one-command deployment
 - [ ] Deploy the live URL and verify it on a phone over mobile data (unlocks `Building +20` & `Live link +10`)
 
@@ -257,7 +257,7 @@ cluehunter/
 - [ ] Test the live link and video in a private window
 - [ ] Submit in the morning
 
-*(Post-hackathon: enterprise multi-tenant workbench and a native BYOK **Rust Rune** desktop app are planned in [`docs/FUTURE_ROADMAP.md`](FUTURE_ROADMAP.md).)*
+*(Post-hackathon: a consumer **mobile app** for 1-tap screenshot/call ingestion, a native BYOK **Rust Rune** desktop app, and the multi-tenant enterprise workbench are planned in [`docs/FUTURE_ROADMAP.md`](FUTURE_ROADMAP.md).)*
 
 ### If you fall behind
 **Cut in this order:** Bulbul, audio, live lookups, extra languages.
