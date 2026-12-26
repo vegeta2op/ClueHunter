@@ -1,0 +1,369 @@
+"""Passive domain enrichment lookups (local fixtures + live cached RDAP and Certificate Transparency).
+
+Strictly passive: never visits scam URLs, probes scammer servers, or executes APKs.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+DEFAULT_FIXTURES_DIR = Path("data/fixtures")
+DEFAULT_LOOKUP_CACHE_DIR = Path(".cache/lookups")
+LOOKUP_TIMEOUT_SECONDS = 10.0
+
+# Per docs/PLAN.md Section 5: URL shorteners have no linking effect.
+IGNORED_URL_SHORTENERS: frozenset[str] = frozenset(
+    {
+        "bit.ly",
+        "tinyurl.com",
+        "t.co",
+        "rb.gy",
+        "shorturl.at",
+        "goo.gl",
+        "ow.ly",
+        "is.gd",
+        "buff.ly",
+        "cutt.ly",
+        "rebrand.ly",
+        "tiny.cc",
+    }
+)
+
+_DOMAIN_RE = re.compile(
+    r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$"
+)
+_BLOCKED_INTERNAL_SUFFIXES = (".local", ".internal", ".localhost", ".lan", ".home", ".arpa")
+
+
+def normalize_lookup_domain(domain: str) -> str:
+    cleaned = domain.strip().lower().rstrip(".")
+    if cleaned.startswith("www.") and cleaned.count(".") >= 2:
+        cleaned = cleaned[4:]
+    return cleaned
+
+
+def is_ignored_shortener(domain: str) -> bool:
+    return normalize_lookup_domain(domain) in IGNORED_URL_SHORTENERS
+
+
+def validate_domain_for_lookup(domain: str) -> str:
+    """Validate that ``domain`` is a safe public/synthetic hostname (blocks IPs, paths, localhost)."""
+    norm = normalize_lookup_domain(domain)
+    if not norm or len(norm) > 253:
+        raise ValueError(f"Invalid domain for passive lookup: '{domain}'")
+    if not _DOMAIN_RE.match(norm):
+        raise ValueError(f"Invalid hostname format for passive lookup: '{domain}'")
+    if norm == "localhost" or any(norm.endswith(sfx) for sfx in _BLOCKED_INTERNAL_SUFFIXES):
+        raise ValueError(f"Internal/localhost domain rejected: '{domain}'")
+    return norm
+
+
+def _parse_rdap_payload(domain: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """Extract registrar name and registration timestamp from a standard RDAP JSON object."""
+    registrar: str | None = None
+    for entity in payload.get("entities") or []:
+        if not isinstance(entity, dict):
+            continue
+        roles = [str(r).lower() for r in (entity.get("roles") or [])]
+        if "registrar" not in roles:
+            continue
+        vcard = entity.get("vcardArray")
+        if isinstance(vcard, list) and len(vcard) >= 2 and isinstance(vcard[1], list):
+            for prop in vcard[1]:
+                if isinstance(prop, list) and len(prop) >= 4 and str(prop[0]).lower() == "fn":
+                    registrar = str(prop[3]).strip()
+                    break
+        if not registrar and entity.get("handle"):
+            registrar = str(entity["handle"]).strip()
+        if registrar:
+            break
+
+    registered_at: str | None = None
+    for event in payload.get("events") or []:
+        if not isinstance(event, dict):
+            continue
+        action = str(event.get("eventAction", "")).lower()
+        if action in {"registration", "registered"} and event.get("eventDate"):
+            registered_at = str(event["eventDate"]).strip()
+            break
+
+    return {
+        "domain": domain,
+        "registrar": registrar,
+        "registered_at": registered_at,
+        "status": list(payload.get("status") or []),
+        "available": bool(registrar or registered_at),
+        "fixture": False,
+        "source": "rdap.org",
+    }
+
+
+def _parse_crtsh_payload(domain: str, rows: list[Any]) -> dict[str, Any]:
+    """Normalize crt.sh JSON entries into deduplicated certificate metadata."""
+    certs_by_key: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        cert_id = str(row.get("id") or row.get("serial_number") or "").strip()
+        issuer = str(row.get("issuer_name") or "").strip()
+        not_before = str(row.get("not_before") or "").strip()
+        raw_names = str(row.get("name_value") or row.get("common_name") or "")
+        sans = sorted(
+            {
+                normalize_lookup_domain(n.lstrip("*."))
+                for n in raw_names.splitlines()
+                if n.strip() and "." in n
+            }
+        )
+        key = cert_id or hashlib.sha256(f"{issuer}|{not_before}|{','.join(sans)}".encode()).hexdigest()[:24]
+        if key not in certs_by_key:
+            certs_by_key[key] = {
+                "fingerprint": f"crtsh:{key}",
+                "issuer": issuer or "unknown",
+                "not_before": not_before or None,
+                "san_domains": sans or [domain],
+            }
+        else:
+            merged = sorted(set(certs_by_key[key]["san_domains"]) | set(sans))
+            certs_by_key[key]["san_domains"] = merged
+
+    certs = list(certs_by_key.values())[:25]
+    return {
+        "domain": domain,
+        "certificates": certs,
+        "available": bool(certs),
+        "fixture": False,
+        "source": "crt.sh",
+    }
+
+
+class LookupService:
+    """Passive RDAP, Certificate Transparency, and feed lookup service with fixtures & disk cache."""
+
+    def __init__(
+        self,
+        *,
+        fixtures_dir: str | Path = DEFAULT_FIXTURES_DIR,
+        cache_dir: str | Path | None = None,
+        allow_live: bool = True,
+        timeout: float = LOOKUP_TIMEOUT_SECONDS,
+        http_client: httpx.Client | None = None,
+    ) -> None:
+        self.fixtures_dir = Path(fixtures_dir)
+        self.cache_dir = Path(
+            cache_dir or os.getenv("CLUEHUNTER_LOOKUP_CACHE_DIR") or DEFAULT_LOOKUP_CACHE_DIR
+        )
+        self.allow_live = allow_live
+        self.timeout = timeout
+        self._external_client = http_client
+
+        self._rdap_fixtures = self._load_fixture_file("rdap.json")
+        self._cert_fixtures = self._load_fixture_file("certs.json")
+        self._feed_fixtures = self._load_fixture_file("feeds.json")
+
+    def _load_fixture_file(self, filename: str) -> dict[str, Any]:
+        path = self.fixtures_dir / filename
+        if not path.is_file():
+            return {}
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return {normalize_lookup_domain(k): v for k, v in data.items()}
+        except (OSError, json.JSONDecodeError):
+            return {}
+        return {}
+
+    def _cache_path(self, kind: str, key: str) -> Path:
+        digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
+        return self.cache_dir / kind / f"{digest}.json"
+
+    def _read_cache(self, kind: str, key: str) -> dict[str, Any] | None:
+        path = self._cache_path(kind, key)
+        if not path.is_file():
+            return None
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and isinstance(data.get("result"), dict):
+                return {**data["result"], "cached": True}
+        except (OSError, json.JSONDecodeError):
+            return None
+        return None
+
+    def _write_cache(self, kind: str, key: str, result: dict[str, Any]) -> None:
+        path = self._cache_path(kind, key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "cached_at": datetime.now(timezone.utc).isoformat(),
+            "kind": kind,
+            "key": key,
+            "result": result,
+        }
+        path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    def _get_client(self) -> tuple[httpx.Client, bool]:
+        if self._external_client is not None:
+            return self._external_client, False
+        return httpx.Client(timeout=self.timeout, follow_redirects=True), True
+
+    def rdap_lookup(self, domain: str, *, use_cache: bool = True) -> dict[str, Any]:
+        """Passive RDAP registration date and registrar lookup (fixture -> cache -> live rdap.org)."""
+        norm = validate_domain_for_lookup(domain)
+        if is_ignored_shortener(norm):
+            return {
+                "domain": norm,
+                "available": False,
+                "ignored_shortener": True,
+                "fixture": False,
+                "note": "URL shortener domain ignored for campaign linking.",
+            }
+
+        if norm in self._rdap_fixtures:
+            entry = self._rdap_fixtures[norm]
+            return {**entry, "domain": norm, "available": True, "fixture": True, "cached": True}
+
+        if norm.endswith(".example"):
+            return {
+                "domain": norm,
+                "registrar": None,
+                "registered_at": None,
+                "available": False,
+                "fixture": True,
+                "note": "No fixture found for synthetic .example domain.",
+            }
+
+        if use_cache:
+            cached = self._read_cache("rdap", norm)
+            if cached is not None:
+                return cached
+
+        if not self.allow_live:
+            return {
+                "domain": norm,
+                "registrar": None,
+                "registered_at": None,
+                "available": False,
+                "fixture": False,
+                "note": "Live lookups disabled.",
+            }
+
+        client, own = self._get_client()
+        try:
+            resp = client.get(
+                f"https://rdap.org/domain/{norm}",
+                headers={"Accept": "application/rdap+json, application/json"},
+            )
+            if resp.status_code >= 400:
+                return {
+                    "domain": norm,
+                    "available": False,
+                    "fixture": False,
+                    "error": f"RDAP returned HTTP {resp.status_code}",
+                }
+            parsed = _parse_rdap_payload(norm, resp.json())
+            if use_cache:
+                self._write_cache("rdap", norm, parsed)
+            return {**parsed, "cached": False}
+        except (httpx.HTTPError, ValueError) as exc:
+            return {
+                "domain": norm,
+                "available": False,
+                "fixture": False,
+                "error": f"RDAP lookup failed: {exc}",
+            }
+        finally:
+            if own:
+                client.close()
+
+    def cert_lookup(self, domain: str, *, use_cache: bool = True) -> dict[str, Any]:
+        """Passive Certificate Transparency lookup (fixture -> cache -> live crt.sh)."""
+        norm = validate_domain_for_lookup(domain)
+        if is_ignored_shortener(norm):
+            return {
+                "domain": norm,
+                "certificates": [],
+                "available": False,
+                "ignored_shortener": True,
+                "fixture": False,
+                "note": "URL shortener domain ignored for campaign linking.",
+            }
+
+        if norm in self._cert_fixtures:
+            entry = self._cert_fixtures[norm]
+            return {**entry, "domain": norm, "available": True, "fixture": True, "cached": True}
+
+        if norm.endswith(".example"):
+            return {
+                "domain": norm,
+                "certificates": [],
+                "available": False,
+                "fixture": True,
+                "note": "No certificate fixture found for synthetic .example domain.",
+            }
+
+        if use_cache:
+            cached = self._read_cache("certs", norm)
+            if cached is not None:
+                return cached
+
+        if not self.allow_live:
+            return {
+                "domain": norm,
+                "certificates": [],
+                "available": False,
+                "fixture": False,
+                "note": "Live lookups disabled.",
+            }
+
+        client, own = self._get_client()
+        try:
+            resp = client.get(
+                "https://crt.sh/",
+                params={"q": norm, "output": "json"},
+                headers={"User-Agent": "ClueHunter/0.1 (passive CT lookup)"},
+            )
+            if resp.status_code >= 400:
+                return {
+                    "domain": norm,
+                    "certificates": [],
+                    "available": False,
+                    "fixture": False,
+                    "error": f"crt.sh returned HTTP {resp.status_code}",
+                }
+            rows = resp.json()
+            if not isinstance(rows, list):
+                rows = []
+            parsed = _parse_crtsh_payload(norm, rows)
+            if use_cache:
+                self._write_cache("certs", norm, parsed)
+            return {**parsed, "cached": False}
+        except (httpx.HTTPError, ValueError) as exc:
+            return {
+                "domain": norm,
+                "certificates": [],
+                "available": False,
+                "fixture": False,
+                "error": f"Certificate lookup failed: {exc}",
+            }
+        finally:
+            if own:
+                client.close()
+
+    def feed_check(self, domain_or_indicator: str) -> dict[str, Any]:
+        """Passive local/cached phishing feed check (never probes target host)."""
+        key = domain_or_indicator.strip().lower()
+        if key in self._feed_fixtures:
+            return {**self._feed_fixtures[key], "query": key, "fixture": True}
+        return {
+            "query": key,
+            "listed": False,
+            "feeds_checked": ["local_passive_fixture"],
+            "fixture": key.endswith(".example"),
+        }

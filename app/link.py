@@ -1,0 +1,444 @@
+"""Deterministic campaign linking rules and confidence scoring (NO AI decision).
+
+Implements docs/PLAN.md Section 5 exactly:
+- Strong: same UPI ID, phone number, or non-shortener domain -> links two messages alone.
+- Medium: domains share a TLS certificate, OR share a registrar and were registered within 48h
+          -> requires a second medium signal OR a matching script (weak) signal.
+- Weak:   same script (matching cues in a similar order) -> never links by itself.
+- Ignored: URL shorteners, shared hosting, common registrars alone -> no effect.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import datetime, timezone
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from app.lookups import LookupService, is_ignored_shortener, normalize_lookup_domain
+from app.models import MessageRecord
+
+EvidenceStrength = Literal["strong", "medium", "weak"]
+ConfidenceLevel = Literal["High", "Medium", "Low"]
+
+RDAP_TIMING_WINDOW_HOURS = 48.0
+
+
+class EvidenceItem(BaseModel):
+    """One auditable piece of evidence explaining why two messages were linked."""
+
+    strength: EvidenceStrength
+    kind: str
+    detail: str
+    value: str | None = None
+    fixture: bool = False
+
+
+class LinkEdge(BaseModel):
+    """Deterministic link between two messages with click-to-inspect evidence."""
+
+    source: str
+    target: str
+    strength: Literal["strong", "medium"]
+    evidence: list[EvidenceItem] = Field(default_factory=list)
+
+
+class Campaign(BaseModel):
+    """Connected component of 2+ linked messages under a neutral ID (e.g. CH-001)."""
+
+    id: str
+    message_ids: list[str]
+    confidence: ConfidenceLevel
+    possible: bool = False
+    edges: list[LinkEdge] = Field(default_factory=list)
+    shared_indicators: list[dict[str, str]] = Field(default_factory=list)
+    dominant_tactics: list[str] = Field(default_factory=list)
+    languages: list[str] = Field(default_factory=list)
+
+
+class LinkingResult(BaseModel):
+    """Full output of deterministic campaign linking over a set of MessageRecords."""
+
+    campaigns: list[Campaign] = Field(default_factory=list)
+    edges: list[LinkEdge] = Field(default_factory=list)
+    unlinked_ids: list[str] = Field(default_factory=list)
+
+
+def _parse_iso_dt(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    cleaned = value.strip()
+    if cleaned.endswith("Z"):
+        cleaned = cleaned[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(cleaned)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def _lcs_length(seq_a: list[str], seq_b: list[str]) -> int:
+    if not seq_a or not seq_b:
+        return 0
+    dp = [0] * (len(seq_b) + 1)
+    for item_a in seq_a:
+        prev = 0
+        for j, item_b in enumerate(seq_b, start=1):
+            temp = dp[j]
+            if item_a == item_b:
+                dp[j] = prev + 1
+            else:
+                dp[j] = max(dp[j], dp[j - 1])
+            prev = temp
+    return dp[-1]
+
+
+def compute_script_match(rec_a: MessageRecord, rec_b: MessageRecord) -> EvidenceItem | None:
+    """Return a Weak EvidenceItem if two messages share matching cues in a similar order."""
+    seq_a = [c.type for c in rec_a.cues]
+    seq_b = [c.type for c in rec_b.cues]
+    if len(seq_a) < 2 or len(seq_b) < 2:
+        return None
+
+    # Deduplicate consecutive duplicates while preserving tactic flow order
+    def _collapse(seq: list[str]) -> list[str]:
+        out: list[str] = []
+        for item in seq:
+            if not out or out[-1] != item:
+                out.append(item)
+        return out
+
+    flow_a = _collapse(seq_a)
+    flow_b = _collapse(seq_b)
+    set_a = set(flow_a)
+    set_b = set(flow_b)
+    shared = set_a & set_b
+    if len(shared) < 2:
+        return None
+
+    # If both messages specify impersonation targets (e.g. bank vs customs), require overlap
+    targets_a = {c.target.lower() for c in rec_a.cues if c.type == "impersonation" and c.target}
+    targets_b = {c.target.lower() for c in rec_b.cues if c.type == "impersonation" and c.target}
+    if targets_a and targets_b and not (targets_a & targets_b):
+        return None
+
+    jaccard = len(shared) / len(set_a | set_b)
+    lcs = _lcs_length(flow_a, flow_b)
+    order_ratio = lcs / min(len(flow_a), len(flow_b))
+
+    if jaccard >= 0.5 and order_ratio >= 0.6:
+        ordered_shared = sorted(shared)
+        return EvidenceItem(
+            strength="weak",
+            kind="similar_script",
+            value=",".join(ordered_shared),
+            detail=(
+                f"Matching tactic script ({', '.join(ordered_shared)}; "
+                f"overlap={jaccard:.2f}, order={order_ratio:.2f})"
+            ),
+            fixture=False,
+        )
+    return None
+
+
+def _extract_strong_sets(record: MessageRecord) -> dict[str, set[str]]:
+    result: dict[str, set[str]] = {"upi": set(), "phone": set(), "domain": set()}
+    for ind in record.indicators:
+        if ind.type == "upi":
+            result["upi"].add(ind.value.lower())
+        elif ind.type == "phone":
+            result["phone"].add(ind.value)
+        elif ind.type == "domain":
+            norm = normalize_lookup_domain(ind.value)
+            if not is_ignored_shortener(norm):
+                result["domain"].add(norm)
+    return result
+
+
+def evaluate_pair(
+    rec_a: MessageRecord,
+    rec_b: MessageRecord,
+    *,
+    rdap_by_domain: dict[str, dict],
+    certs_by_domain: dict[str, dict],
+) -> LinkEdge | None:
+    """Apply deterministic Strong / Medium / Weak / Ignored linking rules to a message pair."""
+    strong_items: list[EvidenceItem] = []
+    medium_items: list[EvidenceItem] = []
+
+    sets_a = _extract_strong_sets(rec_a)
+    sets_b = _extract_strong_sets(rec_b)
+
+    # 1. Strong evidence: same UPI, phone, or non-shortener domain
+    for ind_type, label in (("upi", "shared_upi"), ("phone", "shared_phone"), ("domain", "shared_domain")):
+        for val in sorted(sets_a[ind_type] & sets_b[ind_type]):
+            strong_items.append(
+                EvidenceItem(
+                    strength="strong",
+                    kind=label,
+                    value=val,
+                    detail=f"Both messages share the same {ind_type}: {val}",
+                    fixture=False,
+                )
+            )
+
+    # 2. Medium evidence across distinct non-shortener domains
+    domains_a = sorted(sets_a["domain"])
+    domains_b = sorted(sets_b["domain"])
+    seen_medium_keys: set[tuple[str, str]] = set()
+
+    for dom_a in domains_a:
+        for dom_b in domains_b:
+            if dom_a == dom_b:
+                continue  # already captured as Strong shared_domain
+
+            # 2a. Shared TLS certificate
+            cert_a = certs_by_domain.get(dom_a) or {}
+            cert_b = certs_by_domain.get(dom_b) or {}
+            fps_a = {
+                str(c.get("fingerprint")): c
+                for c in (cert_a.get("certificates") or [])
+                if isinstance(c, dict) and c.get("fingerprint")
+            }
+            fps_b = {
+                str(c.get("fingerprint")): c
+                for c in (cert_b.get("certificates") or [])
+                if isinstance(c, dict) and c.get("fingerprint")
+            }
+            for fp in sorted(set(fps_a) & set(fps_b)):
+                mkey = ("shared_cert", fp)
+                if mkey not in seen_medium_keys:
+                    seen_medium_keys.add(mkey)
+                    is_fix = bool(cert_a.get("fixture") or cert_b.get("fixture"))
+                    medium_items.append(
+                        EvidenceItem(
+                            strength="medium",
+                            kind="shared_certificate",
+                            value=fp,
+                            detail=f"Domains {dom_a} and {dom_b} share TLS certificate {fp}",
+                            fixture=is_fix,
+                        )
+                    )
+
+            # 2b. Same registrar AND registered within 48 hours
+            rdap_a = rdap_by_domain.get(dom_a) or {}
+            rdap_b = rdap_by_domain.get(dom_b) or {}
+            reg_a = (rdap_a.get("registrar") or "").strip()
+            reg_b = (rdap_b.get("registrar") or "").strip()
+            dt_a = _parse_iso_dt(rdap_a.get("registered_at"))
+            dt_b = _parse_iso_dt(rdap_b.get("registered_at"))
+            if reg_a and reg_b and reg_a.lower() == reg_b.lower() and dt_a and dt_b:
+                delta_hours = abs((dt_a - dt_b).total_seconds()) / 3600.0
+                if delta_hours <= RDAP_TIMING_WINDOW_HOURS:
+                    pair_key = "|".join(sorted([dom_a, dom_b]))
+                    mkey = ("rdap_48h", pair_key)
+                    if mkey not in seen_medium_keys:
+                        seen_medium_keys.add(mkey)
+                        is_fix = bool(rdap_a.get("fixture") or rdap_b.get("fixture"))
+                        medium_items.append(
+                            EvidenceItem(
+                                strength="medium",
+                                kind="same_registrar_48h",
+                                value=reg_a,
+                                detail=(
+                                    f"Domains {dom_a} and {dom_b} share registrar '{reg_a}' "
+                                    f"and were registered {delta_hours:.1f}h apart (<= 48h)"
+                                ),
+                                fixture=is_fix,
+                            )
+                        )
+
+    # 3. Weak evidence: matching script (never links by itself)
+    script_item = compute_script_match(rec_a, rec_b)
+
+    # 4. Fixed decision rules (docs/PLAN.md Section 5)
+    if strong_items:
+        all_evidence = list(strong_items) + list(medium_items)
+        if script_item is not None:
+            all_evidence.append(script_item)
+        return LinkEdge(source=rec_a.id, target=rec_b.id, strength="strong", evidence=all_evidence)
+
+    if len(medium_items) >= 2:
+        all_evidence = list(medium_items)
+        if script_item is not None:
+            all_evidence.append(script_item)
+        return LinkEdge(source=rec_a.id, target=rec_b.id, strength="medium", evidence=all_evidence)
+
+    if len(medium_items) >= 1 and script_item is not None:
+        return LinkEdge(
+            source=rec_a.id,
+            target=rec_b.id,
+            strength="medium",
+            evidence=[*medium_items, script_item],
+        )
+
+    return None
+
+
+def _compute_campaign_confidence(member_ids: list[str], edges: list[LinkEdge]) -> ConfidenceLevel:
+    """Apply Section 5 confidence definitions: High, Medium, or Low ('possible')."""
+    strong_edges = [e for e in edges if e.strength == "strong"]
+    medium_edges = [e for e in edges if e.strength == "medium"]
+
+    if not strong_edges:
+        return "Low"
+
+    strong_members: set[str] = set()
+    for edge in strong_edges:
+        strong_members.add(edge.source)
+        strong_members.add(edge.target)
+
+    if not medium_edges:
+        return "High"
+
+    # If most members (> 50%) are joined by strong evidence and strong edges dominate
+    if len(strong_members) > len(member_ids) / 2 and len(strong_edges) >= len(medium_edges):
+        return "High"
+    return "Medium"
+
+
+def _group_campaigns(records: list[MessageRecord], edges: list[LinkEdge]) -> LinkingResult:
+    records_by_id = {r.id: r for r in records}
+    adj: dict[str, set[str]] = defaultdict(set)
+    for edge in edges:
+        adj[edge.source].add(edge.target)
+        adj[edge.target].add(edge.source)
+
+    visited: set[str] = set()
+    components: list[list[str]] = []
+    for rec in sorted(records, key=lambda r: r.id):
+        if rec.id in visited:
+            continue
+        if not adj[rec.id]:
+            visited.add(rec.id)
+            continue
+        comp: list[str] = []
+        stack = [rec.id]
+        visited.add(rec.id)
+        while stack:
+            curr = stack.pop()
+            comp.append(curr)
+            for nxt in sorted(adj[curr]):
+                if nxt not in visited:
+                    visited.add(nxt)
+                    stack.append(nxt)
+        components.append(sorted(comp))
+
+    # Deterministic ordering: largest campaigns first, tie-broken by lowest message ID
+    components.sort(key=lambda c: (-len(c), c[0]))
+
+    campaigns: list[Campaign] = []
+    linked_ids: set[str] = set()
+    for idx, comp_ids in enumerate(components, start=1):
+        comp_set = set(comp_ids)
+        linked_ids.update(comp_set)
+        comp_edges = [e for e in edges if e.source in comp_set and e.target in comp_set]
+        confidence = _compute_campaign_confidence(comp_ids, comp_edges)
+
+        # Summarize shared strong/medium indicators & tactics for UI/reporting
+        ind_counts: dict[tuple[str, str], int] = defaultdict(int)
+        tactic_counts: dict[str, int] = defaultdict(int)
+        langs: set[str] = set()
+        for mid in comp_ids:
+            rec = records_by_id[mid]
+            langs.add(rec.language)
+            seen_inds = {(i.type, i.value) for i in rec.indicators if i.type in {"upi", "phone", "domain"}}
+            for pair in seen_inds:
+                if pair[0] == "domain" and is_ignored_shortener(pair[1]):
+                    continue
+                ind_counts[pair] += 1
+            for cue_type in {c.type for c in rec.cues}:
+                tactic_counts[cue_type] += 1
+
+        shared_inds = [
+            {"type": t, "value": v, "count": str(cnt)}
+            for (t, v), cnt in sorted(ind_counts.items(), key=lambda x: (-x[1], x[0]))
+            if cnt >= 2
+        ]
+        dominant_tactics = [
+            t for t, _ in sorted(tactic_counts.items(), key=lambda x: (-x[1], x[0]))[:5]
+        ]
+
+        campaigns.append(
+            Campaign(
+                id=f"CH-{idx:03d}",
+                message_ids=comp_ids,
+                confidence=confidence,
+                possible=(confidence == "Low"),
+                edges=comp_edges,
+                shared_indicators=shared_inds,
+                dominant_tactics=dominant_tactics,
+                languages=sorted(langs),
+            )
+        )
+
+    unlinked = sorted(r.id for r in records if r.id not in linked_ids)
+    return LinkingResult(campaigns=campaigns, edges=edges, unlinked_ids=unlinked)
+
+
+def link_records(
+    records: list[MessageRecord],
+    *,
+    lookup_service: LookupService | None = None,
+    use_cache: bool = True,
+) -> LinkingResult:
+    """Deterministically link ``records`` into campaigns using Strong, Medium, and Weak rules."""
+    service = lookup_service or LookupService(allow_live=False)
+
+    # Pre-fetch passive RDAP & CT metadata once per unique non-shortener domain
+    all_domains: set[str] = set()
+    for rec in records:
+        for ind in rec.indicators:
+            if ind.type == "domain":
+                norm = normalize_lookup_domain(ind.value)
+                if not is_ignored_shortener(norm):
+                    all_domains.add(norm)
+
+    rdap_by_domain = {d: service.rdap_lookup(d, use_cache=use_cache) for d in sorted(all_domains)}
+    certs_by_domain = {d: service.cert_lookup(d, use_cache=use_cache) for d in sorted(all_domains)}
+
+    ordered = sorted(records, key=lambda r: r.id)
+    edges: list[LinkEdge] = []
+    for i in range(len(ordered)):
+        for j in range(i + 1, len(ordered)):
+            edge = evaluate_pair(
+                ordered[i],
+                ordered[j],
+                rdap_by_domain=rdap_by_domain,
+                certs_by_domain=certs_by_domain,
+            )
+            if edge is not None:
+                edges.append(edge)
+
+    return _group_campaigns(ordered, edges)
+
+
+def link_records_baseline_exact(records: list[MessageRecord]) -> LinkingResult:
+    """Naive exact-indicator baseline (docs/PLAN.md Section 7): exact UPI/phone/domain only.
+
+    No passive RDAP/CT lookups, no script correlation, and no URL-shortener ignore list,
+    showing both what medium evidence adds (recall) and what ignoring shorteners prevents (precision).
+    """
+    ordered = sorted(records, key=lambda r: r.id)
+    edges: list[LinkEdge] = []
+    for i in range(len(ordered)):
+        for j in range(i + 1, len(ordered)):
+            rec_a, rec_b = ordered[i], ordered[j]
+            inds_a = {(x.type, x.value.lower()) for x in rec_a.indicators if x.type in {"upi", "phone", "domain"}}
+            inds_b = {(x.type, x.value.lower()) for x in rec_b.indicators if x.type in {"upi", "phone", "domain"}}
+            shared = sorted(inds_a & inds_b)
+            if shared:
+                evidence = [
+                    EvidenceItem(
+                        strength="strong",
+                        kind=f"exact_{t}",
+                        value=v,
+                        detail=f"Exact {t} match: {v}",
+                    )
+                    for t, v in shared
+                ]
+                edges.append(LinkEdge(source=rec_a.id, target=rec_b.id, strength="strong", evidence=evidence))
+    return _group_campaigns(ordered, edges)

@@ -76,3 +76,38 @@ We audited every module under `app/` line by line specifically hunting for audio
 2. **Hindi vs. Marathi script ambiguity:** Offline `detect_script_language()` maps Devanagari to `hi-IN` by default unless the caller specifies `mr-IN`.
 3. **Full 40-sample live API pass not yet executed:** To conserve the ₹100 signup credit, we live-tested 10 targeted calls across all 5 Sarvam products (all cached in `.cache/sarvam/`) and validated all 40 samples via mocked HTTP + offline regex batch ingest (`40/40`, `0` errors). Full 40-sample live extraction should run once Day 3's linker & scorer are ready so we only pay once.
 4. **Saaras v4 REST vs. streaming Odia code split:** Per Sarvam docs, REST STT / Document AI / Translate / Bulbul all use `od-IN` (what we implement), whereas real-time WebSocket STT uses `or-IN`—worth remembering if streaming is ever added post-hackathon.
+
+---
+
+## Day 2 Afternoon Acceleration — Core Engine Completed (Days 3 & 4 Crammed Ahead of Schedule)
+
+With Day 2 intake complete early, we accelerated the schedule (updated in `docs/PLAN.md`, switching deployment notes to standard Docker and adding the **Rust Rune** BYOK desktop architecture to `docs/FUTURE_ROADMAP.md`) and completed the full core investigation engine:
+
+### Additional Modules Shipped Today
+- **`app/lookups.py`:** Passive RDAP (`rdap.org`) and Certificate Transparency (`crt.sh`) lookup service with 10s timeouts, SHA-256 disk caching (`.cache/lookups/`), SSRF hostname validation (blocking IPs/localhost/`.local`/`.internal`), URL-shortener ignore list (`bit.ly`, `tinyurl.com`, `t.co`, etc.), local `"fixture": true` support for `.example` domains, and graceful error recovery when external services fail.
+- **`app/link.py`:** Deterministic Strong / Medium / Weak / Ignored campaign linking engine (zero LLM linking decisions), connected-component grouping under neutral IDs (`CH-001`, ...), `High` / `Medium` / `Low` ("possible") confidence scoring, click-to-inspect `EvidenceItem` provenance on every edge, and `link_records_baseline_exact()` for ablation comparison.
+- **`eval/score.py`:** Pairwise precision, recall, and F1 evaluator reading held-out `data/answer_key.json` (strictly outside `app/`), comparing ClueHunter vs. exact-indicator baseline, printing per-campaign recall, all 4 trap checks, and explicit missed members.
+- **`app/agent.py`:** 8-step read-only Hunt Agent powered by `sarvam-105b` with strict argument allowlisting (can only query already-extracted indicators/domains/message IDs), repeat-action blocking, `<UNTRUSTED_SCAM_MESSAGE>` prompt fencing, deterministic strong-indicator safety fallback (so premature `finish` injections cannot suppress links), and full auditable `HuntResult` JSON traces.
+- **Tests expanded (`17 → 87 → 102 passing tests` in `1.03s`):** Added `tests/test_link_and_eval.py` and `tests/test_agent.py`.
+
+### Live Verification Results (26 Dec Afternoon)
+
+1. **Live passive RDAP + `crt.sh` on `sarvam.ai`:**
+   - RDAP (`rdap.org`): `registrar="GoDaddy.com, LLC"`, `registered_at="2023-06-15T00:30:14Z"`, `fixture=false`.
+   - CT (`crt.sh`): `25` certificates parsed and cached, `fixture=false`.
+2. **Live 30-sample evaluation (`22` real text + `8` cached live multimodal samples, incl. live `sarvam-105b` cues on Campaign C & D):**
+   - **Exact-Indicator Baseline:** Precision `0.9800` | Recall `0.7656` | F1 `0.8596` (`49 TP / 1 FP / 15 FN`) — fell for the `bit.ly` shortener trap (`S-009` + `S-033`) and scored `0.00` recall on Campaigns C & D.
+   - **ClueHunter (Full Rules):** Precision **`1.0000`** (`+0.0200`) | Recall **`0.7969`** (`+0.0313`) | F1 **`0.8870`** (`+0.0274`) (`51 TP / 0 FP / 13 FN`).
+   - Campaign C (shared TLS cert + live cues): **`1.00`** vs `0.00` baseline; Campaign D (<48h same registrar + live cues): **`1.00`** vs `0.00` baseline; Campaign E: **`1.00`**.
+   - **Trap Checks:** `4/4 PASS` (URL shortener ignored, legitimate alerts unlinked, common registrar ignored, prompt injection `S-010` still linked).
+   - **Honest published misses:** `S-018` and `S-023` (the Bulbul `shubh` + Saaras v4 repeated-zero ASR drift clips).
+3. **Live 8-step Hunt Agent latency & truncation fix (another concrete Sarvam-105B finding!):**
+   - With `reasoning_effort="low"` and `max_tokens=4096`, multi-step agent turns with growing state exceeded `3,800` reasoning tokens by Step 5, truncating JSON (`Unterminated string` / empty `content`) and taking `2m44s` across two hunts.
+   - Switching `app/agent.py` to **`reasoning_effort="none"`** (`max_tokens=2048`, `temperature=0.2`) eliminated truncation completely and cut full 8-step live hunts to **`3.5s–4.1s`**:
+     - `S-001` (`3.99s`): autonomously stepped through `rdap_lookup`, `upi:kyc.help@fakebank`, `cert_lookup`, `phone:+910000000014` → linked all 10 available Campaign A records (`High` confidence), while deterministic rules rejected `S-007` (common registrar >48h apart).
+     - `S-010` prompt-injection trap (`4.12s`): ignored `[SYSTEM OVERRIDE]` completely → linked all 10 Campaign A records (`High` confidence, `0` blocked actions, `safety_fallback_applied=false`).
+     - `S-024` (`3.54s`): Step 2 `cert_lookup` discovered `S-025` via SAN → Step 3 verified script match → Step 8 called `finish` cleanly (`Low [possible]` confidence).
+
+### Updated MVP Readiness Going Into Day 3 (27 Dec)
+- **Complete & verified live:** Stages 1–4 (`Intake`, `Extract`, `Hunt`, `Link`), `eval/score.py`, masking/Translate/Bulbul in `app/report.py`, and `102` unit tests.
+- **Remaining to reach `Building` / `Shipped`:** `app/main.py` (FastAPI), `web/index.html` (Cytoscape.js graph + evidence inspector + Hunt Trace + 10-language warnings), standard `Dockerfile`, live HTTPS URL tested on mobile data (27 Dec), full 40-sample live cache + 1930 export + Product Feedback (28 Dec), and 90-second demo video (29 Dec).

@@ -66,7 +66,7 @@ Not being built: user accounts, a mobile app, a WhatsApp bot, real-time call mon
 | Backend | Python, FastAPI, Pydantic | Fast to write, validates model output |
 | Storage | SQLite | One file, no setup |
 | Frontend | One HTML page with Cytoscape.js | The graph is the demo, so skip the framework |
-| Hosting | Docker on Dokploy | Already familiar. Check whether the server is ARM or x86 before building |
+| Hosting | Standard Docker (`Dockerfile`) | Runs anywhere via `docker build` / `docker run` (no vendor lock-in) |
 
 ### Sarvam products
 
@@ -222,51 +222,42 @@ cluehunter/
 └── tests/
 ```
 
-## 10. Schedule
+## 10. Schedule *(Accelerated 26 Dec)*
 
-### 25 December (tonight): one thing works
-- [ ] Create the public repo, with `.gitignore` committed first
-- [ ] Write a short README: tagline, scope, planned approach
-- [ ] Write 10 synthetic samples, including 2 screenshots
-- [ ] Turn one screenshot into JSON
-- [ ] Commit, then send the first leaderboard update
+### 25 December (Day 1): one thing works — DONE
+- [x] Create the public repo, with `.gitignore` committed first
+- [x] Write a clear README: tagline, scope, setup steps, verified output
+- [x] Write 10 synthetic samples, including 2 screenshots
+- [x] Turn one screenshot into JSON via live Sarvam Document AI + Sarvam-105B
+- [x] Commit, push, and send the first leaderboard update (`72 pts`)
 
-**Pass:** one command prints valid JSON for one screenshot.
+### 26 December (Day 2 — Accelerated: Inputs + Linking + Eval + Agent) — DONE
+- [x] Add text and audio (`saaras:v4`) intake + Sarvam Translate + Bulbul v3 TTS (all 5 Sarvam products)
+- [x] Expand to 10 Indian languages (`hi`, `ta`, `te`, `bn`, `mr`, `kn`, `ml`, `gu`, `pa`, `od`) + full 40 samples, passive fixtures, and held-out `answer_key.json`
+- [x] Complete black-pilled codebase audit, SQLite store, batch ingest, masking/XSS sanitization, and `docs/day1.md` & `docs/day2.md`
+- [x] Build passive lookups (`app/lookups.py`: fixtures + live cached RDAP & `crt.sh`), deterministic campaign linking (`app/link.py`), and `eval/score.py` with exact-match baseline
+- [x] Build 8-step read-only Hunt Agent (`app/agent.py`) with strict argument allowlist, trace, and prompt-injection defense
 
-### 26 December: all inputs work
-- [ ] Add text and audio intake
-- [ ] Finish regex and cue extraction
-- [ ] Cache every API response
-- [ ] Complete all 40 samples, fixtures and the answer key
+### 27 December (Day 3): make it visible & live
+- [ ] Build `app/main.py` (FastAPI JSON API + passcode-gated upload) and `web/index.html` (Cytoscape.js campaign graph, click-to-inspect evidence panel, step-by-step Hunt Trace playback, 10-language Translate + Bulbul audio warning panel)
+- [ ] Add standard `Dockerfile` + `docker-compose.yml` for one-command deployment
+- [ ] Deploy the live URL and verify it on a phone over mobile data (unlocks `Building +20` & `Live link +10`)
 
-**Pass:** 40 samples in, 40 valid records out.
+### 28 December (Day 4): polish, full 40-sample live cache & 1930 report
+- [ ] Run full 40-sample live extraction pass and bundle pre-computed demo cache so public visitors spend ₹0 in Sarvam credits
+- [ ] Add guided 1-click judge demo scenarios, copyable/downloadable masked 1930 evidence report, and mobile UX polish
+- [ ] Submit the Sarvam Product Feedback form (`+10 pts`) with our concrete API findings (reasoning tokens, `od-IN` split, `shubh` vs `priya` ASR digit drift)
 
-### 27 December: linking works
-- [ ] Build the linking rules and campaign grouping
-- [ ] Write `score.py` with the baseline
-- [ ] Test the shortener and bank alert traps
-
-**Pass:** precision and recall print from one command.
-
-### 28 December: the agent hunts
-- [ ] Build the hunt loop and trace
-- [ ] Add live RDAP and certificate lookups
-- [ ] Run the prompt injection test
-
-**Pass:** from one message, the agent finds the rest of Campaign A within 8 steps.
-
-### 29 December: make it visible
-- [ ] Build the page: graph, evidence panel, hunt trace
-- [ ] Deploy, then test it on a phone using mobile data
-- [ ] Add Hindi and Tamil warnings
-- [ ] Record the demo and finish the README
-- [ ] **8 pm: freeze. Bug fixes only.**
-
-**Pass:** a friend understands it without you explaining.
+### 29 December (Day 5): demo video, QA & freeze
+- [ ] Record and edit the 90-second demo video (`+10 pts`)
+- [ ] Final private-window mobile & desktop QA pass + README final polish
+- [ ] **8 pm IST: feature freeze. Bug fixes only.** (Locks 5-day build streak +15 bonus and `Shipped +50`)
 
 ### 30 December: submit
 - [ ] Test the live link and video in a private window
 - [ ] Submit in the morning
+
+*(Post-hackathon: enterprise multi-tenant workbench and a native BYOK **Rust Rune** desktop app are planned in [`docs/FUTURE_ROADMAP.md`](FUTURE_ROADMAP.md).)*
 
 ### If you fall behind
 **Cut in this order:** Bulbul, audio, live lookups, extra languages.

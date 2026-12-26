@@ -57,9 +57,38 @@ Scam reports contain sensitive victim and mule data, so enterprise controls focu
 
 All integrations preserve ClueHunter's non-negotiable safety boundary: **passive lookups only** (never visit scam URLs, probe servers, or run APKs) and **campaigns, not individuals** (identifiers remain campaign evidence, never attribution of a person).
 
-## 5. Clean Handoff From the Hackathon MVP
+## 5. Native BYOK Desktop Builds (Rune)
 
-To avoid over-engineering during the 5-day hackathon while keeping the enterprise path clean:
-- **Separate policy from storage:** `app/extract.py`, `app/link.py`, `app/agent.py`, and `app/report.py` operate on plain Pydantic models rather than coupling directly to SQLite or HTTP request objects.
+In addition to a hosted web app, ClueHunter is well-suited to a **Bring-Your-Own-Key (BYOK) native desktop build** powered by **Rune** (Anomaly's Rust GPU-rendered UI framework built on `wgpu`, `Taffy`, `AccessKit`, and `Parley`/`HarfRust`) so individual researchers, journalists, and small cyber-helpdesk teams can run investigations completely locally without hosting infrastructure or sharing API keys.
+
+### Why Rune Fits ClueHunter
+- **Zero browser/Electron bloat:** Compiles to a lightweight native binary for Linux, macOS, and Windows without shipping Chromium.
+- **Native Indic script shaping on GPU:** Rune renders text via `Parley` + `HarfRust`, giving crisp shaping for Devanagari, Tamil, Telugu, Bengali, Kannada, Malayalam, Gujarati, Gurmukhi, and Odia quotes alongside screenshots.
+- **Headless visual verification:** Rune apps can run headless to drive inputs, inspect the element tree, and render PNG snapshots—matching ClueHunter's automated test culture.
+
+### Local-First Desktop Architecture
+
+```text
+  Rune Desktop UI (Rust / wgpu / Parley+HarfRust)
+       |  (HTTP over 127.0.0.1 — never exposed to LAN)
+  Local ClueHunter Engine (bundled Python FastAPI sidecar or native Rust client)
+       ├── OS Keyring (macOS Keychain / Windows Credential Manager / Linux Secret Service) -> SARVAM_API_KEY
+       ├── Local SQLite DB (user's machine only)
+       ├── Local SHA-256 disk cache (.cache/sarvam + .cache/lookups)
+       └── Outbound HTTPS ONLY to api.sarvam.ai, rdap.org, and crt.sh
+```
+
+### Desktop User Flow & Safety Controls
+1. **First-run BYOK onboarding:** Prompt user to paste their own `SARVAM_API_KEY` (validated via a lightweight test call, stored strictly in the OS keychain—never plaintext `.env` or uploaded to any third-party backend).
+2. **Drag-and-drop local intake:** Drop WhatsApp/SMS screenshots, text files, or `<= 30s` call recordings straight into the window; raw media stays on local disk and is only sent to Sarvam APIs after an explicit consent toggle.
+3. **Interactive campaign graph & evidence inspector:** Native pan/zoom graph view, click-to-inspect edge provenance, step-by-step 8-step Hunt Trace replay, 10-language Sarvam Translate warnings, and local Bulbul v3 audio playback.
+4. **Offline-first cache & export:** Re-opening past investigations hits local SQLite and SHA-256 caches (zero repeat Sarvam spend); one-click export of masked 1930 / `cybercrime.gov.in` evidence packets.
+5. **Release packaging:** Cross-platform installers (`.AppImage`/`.deb` on Linux, `.dmg` on macOS, `.msi` on Windows) built cleanly once the core HTTP API contract (`app/main.py`) freezes.
+
+## 6. Clean Handoff From the Hackathon MVP
+
+To avoid over-engineering during the 5-day hackathon while keeping both the enterprise and Rune desktop paths clean:
+- **Separate policy from storage:** `app/extract.py`, `app/link.py`, `app/agent.py`, `app/lookups.py`, and `app/report.py` operate on plain Pydantic models rather than coupling directly to SQLite or HTTP request objects.
+- **Stable local JSON API contract:** Building `app/main.py` with clean JSON endpoints (`/api/samples`, `/api/campaigns`, `/api/hunt`, `/api/analyze`, `/api/report`) lets both the Day-3 browser UI (`web/index.html`) and a future Rune desktop client talk to the exact same backend without rewriting business logic.
 - **Deterministic core:** Keeping linking rules in pure Python (`app/link.py`) means multi-tenant rule versioning, replay audits, and analyst overrides layer cleanly on top later.
-- **Built-in masking & audit traces:** Full agent hunt traces and masked public reporting are already part of the hackathon MVP, forming the exact foundation needed for enterprise compliance logs.
+- **Built-in masking & audit traces:** Full agent hunt traces and masked public reporting are already part of the hackathon MVP, forming the exact foundation needed for both local BYOK exports and enterprise compliance logs.
