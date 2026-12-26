@@ -111,3 +111,19 @@ With Day 2 intake complete early, we accelerated the schedule (updated in `docs/
 ### Updated MVP Readiness Going Into Day 3 (27 Dec)
 - **Complete & verified live:** Stages 1–4 (`Intake`, `Extract`, `Hunt`, `Link`), `eval/score.py`, masking/Translate/Bulbul in `app/report.py`, and `102` unit tests.
 - **Remaining to reach `Building` / `Shipped`:** `app/main.py` (FastAPI), `web/index.html` (Cytoscape.js graph + evidence inspector + Hunt Trace + 10-language warnings), standard `Dockerfile`, live HTTPS URL tested on mobile data (27 Dec), full 40-sample live cache + 1930 export + Product Feedback (28 Dec), and 90-second demo video (29 Dec).
+
+### Heavy Adversarial & End-to-End QA Pass (9 Additional Bugs Caught & Repaired)
+
+A dedicated adversarial & CLI end-to-end sweep (`tests/test_e2e_adversarial.py`, pushing total suite to **127 passing tests in `0.55s`**) caught and fixed 9 more functional bugs:
+
+1. **Bank UTR/RRN false-positive phone (`app/extract.py`):** 12-digit transaction references starting with `91` (e.g. `"UPI Ref 918765432100"`, `"UTR: 917654321099"`, `"RRN 919876543210"`) previously extracted as phones. Added transaction-prefix guard while keeping real `+91`/`91-` numbers intact.
+2. **Raw IP URL crash in linker (`app/extract.py`, `app/link.py`):** `http://192.168.1.50/kyc.apk` previously emitted `domain: 192.168.1.50`, crashing `validate_domain_for_lookup()` during `link_records()`. Filtered raw IPs/`localhost` from `domain` indicators (keeping `url`/`apk_link`) and added `ValueError` guards in `link_records()`.
+3. **Impersonation target synonyms (`app/link.py`):** `"SBI bank"` vs `"bank"` or `"Mumbai cyber police"` vs `"CBI"` previously failed exact target equality in `compute_script_match()`. Added canonical target groups while keeping cross-category mismatches (`bank` vs `police`) strictly rejected.
+4. **One-sided CT SAN resilience (`app/link.py`):** If domain B's `crt.sh` lookup failed (`502`/timeout) while domain A's cert already listed domain B in `san_domains`, `evaluate_pair()` previously missed the shared cert. Now matches both fingerprint intersection and cross-SAN membership.
+5. **Agent allowlist phone spacing + 48h RDAP filtering + medium safety fallback (`app/agent.py`):** `_normalize_indicator_arg()` now canonicalizes spaced/Indic phone strings (`"phone:+91 00000 00014"`), `rdap_lookup` filters candidate discoveries to `<= 48h` (ignoring older common-registrar noise like `S-007`), and premature-`finish` deterministic safety fallback now covers passive medium campaigns (C & D) as well as strong links.
+6. **URL + embedded UPI defanging bug (`app/report.py`):** Masking a UPI inside a URL query string (`https://.../pay?upi=kyc.help@fakebank`) previously left `https://` undefanged. Fixed so both the UPI is masked AND `https://` → `hxxps://` + `[.]` are defanged.
+7. **Batch ingest manifest resilience (`app/ingest.py`):** Malformed JSON or missing `"source_type"`/`"id"` keys in one manifest previously aborted the whole batch; now caught and recorded in `errors` cleanly.
+8. **Empty evaluation F1 (`eval/score.py`):** Empty or 1-record inputs previously reported `F1 = 1.0000`; now report `0.0000` when `total_pairs == 0`.
+9. **Single-member subset `missed_members` bug (`eval/score.py`):** Evaluating a text-only subset where Campaign E had only 1 member (`S-007`) previously flagged `S-007` as missed despite `recall = 1.00`; fixed when `len(members) < 2`.
+
+Also verified via automated tests: 120-record linking scale (`<0.5s`), 50 KB padded text extraction, exact `48h 00m` vs `48h 01m` IST/UTC RDAP boundary, reversed cue-order rejection, SQL injection payloads in SQLite, corrupted disk cache recovery, and HTTP `429`/HTML `200` Sarvam error handling.

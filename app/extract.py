@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import os
 import re
@@ -57,6 +58,12 @@ _TEST_PHONE_RE = re.compile(
 
 # Neutralize attempts to break out of the <UNTRUSTED_SCAM_MESSAGE> prompt fence.
 _PROMPT_FENCE_RE = re.compile(r"<\s*/?\s*UNTRUSTED_SCAM_MESSAGE\s*>", re.IGNORECASE)
+
+# Transaction / reference prefixes that frequently precede 12-digit Indian UTR/RRN numbers starting with '91'
+_TXN_REF_PREFIX_RE = re.compile(
+    r"(?:upi\s+ref|ref(?:\s*no\.?|\s*#)?|utr|rrn|txn(?:\s*id)?|arn|imps|neft|rtgs|order(?:\s*id)?|a/c)\s*[:#-]?\s*$",
+    re.IGNORECASE,
+)
 
 CUE_SYSTEM_PROMPT = """You extract social-engineering tactics ("cues") from scam or suspicious messages in Indian languages (Hindi, Tamil, Telugu, Bengali, Marathi, Kannada, Malayalam, Gujarati, Punjabi, Odia, Hinglish, English, etc.).
 
@@ -113,6 +120,16 @@ def _normalize_domain(host: str) -> str:
     return host
 
 
+def _is_valid_domain_host(host: str) -> bool:
+    if not host or "." not in host or host == "localhost":
+        return False
+    try:
+        ipaddress.ip_address(host)
+        return False
+    except ValueError:
+        return True
+
+
 def _normalize_indian_phone(digits_only: str) -> str:
     if len(digits_only) == 10:
         return f"+91{digits_only}"
@@ -142,9 +159,16 @@ def find_phone_spans(text: str, *, test_mode: bool) -> list[tuple[int, int, str]
     matches: list[tuple[int, int, str]] = []
     for pattern in phone_patterns:
         for match in pattern.finditer(ascii_digit_text):
+            raw_token = match.group(0)
             digits = re.sub(r"\D", "", match.group(1))
-            if len(digits) == 10:
-                matches.append((match.start(), match.end(), _normalize_indian_phone(digits)))
+            if len(digits) != 10:
+                continue
+            # Avoid false-positive 12-digit bank UTR/RRN numbers (e.g. "UPI Ref 918765432100")
+            if raw_token.startswith("91") and not raw_token.startswith("+"):
+                prefix_window = ascii_digit_text[max(0, match.start() - 24) : match.start()]
+                if _TXN_REF_PREFIX_RE.search(prefix_window):
+                    continue
+            matches.append((match.start(), match.end(), _normalize_indian_phone(digits)))
 
     matches.sort(key=lambda item: (item[0], -(item[1] - item[0])))
     deduped: list[tuple[int, int, str]] = []
@@ -183,7 +207,7 @@ def extract_indicators(text: str, *, test_mode: bool | None = None) -> list[Indi
             add("apk_link", raw_url)
         else:
             add("url", raw_url)
-        if host and "." in host:
+        if _is_valid_domain_host(host):
             add("domain", host)
 
     def _inside_occupied(start: int, end: int) -> bool:
@@ -205,7 +229,7 @@ def extract_indicators(text: str, *, test_mode: bool | None = None) -> list[Indi
 
         parsed = urlparse(f"https://{token}")
         host = _normalize_domain(parsed.hostname or "")
-        if not host or "." not in host:
+        if not _is_valid_domain_host(host):
             continue
         if _is_apk_url(token):
             add("apk_link", token)

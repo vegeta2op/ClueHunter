@@ -7,7 +7,7 @@ ClueHunter is a scam campaign investigation tool built in public for the **Sarva
 | | |
 |---|---|
 | **Track** | Open Initiative — Sarvam Year-End Hackathon (25–30 Dec 2026) |
-| **Current stage** | **Day 2 Accelerated (26 Dec):** Full backend engine complete & verified live — all 3 modalities, **5 Sarvam AI products**, **10 Indian languages**, **40 synthetic samples**, passive RDAP/CT lookups, deterministic linker, `eval/score.py` vs. baseline, 8-step Hunt Agent, SQLite store, masking/sanitization, and **102 unit tests** |
+| **Current stage** | **Day 2 Accelerated (26 Dec):** Full backend engine complete, QA-hardened & verified live — all 3 modalities, **5 Sarvam AI products**, **10 Indian languages**, **40 synthetic samples**, passive RDAP/CT lookups, deterministic linker, `eval/score.py` vs. baseline, 8-step Hunt Agent, SQLite store, masking/sanitization, and **127 unit tests** |
 | **Next (Days 3–5)** | FastAPI + Cytoscape.js interactive web UI (`app/main.py`, `web/index.html`), standard `Dockerfile` + live HTTPS URL (27 Dec), 40-sample live cache + 1930 export + Product Feedback (28 Dec), 90s demo video & 8 pm IST freeze (29 Dec) |
 | **Docs & Logs** | [`docs/PLAN.md`](docs/PLAN.md) · [`docs/day1.md`](docs/day1.md) · [`docs/day2.md`](docs/day2.md) (full audit & live eval) · [`docs/FUTURE_ROADMAP.md`](docs/FUTURE_ROADMAP.md) (enterprise & Rust Rune desktop plan) |
 | **Live demo / Video** | Live web app scheduled for 27 Dec; 90s demo video scheduled for 29 Dec |
@@ -98,7 +98,7 @@ Ran against held-out `data/answer_key.json` using real extracted text samples + 
 
 ## Extraction, Sanitization & Security Guarantees
 
-- **Indic-aware regex extraction** ([`app/extract.py`](app/extract.py)): supports regional Unicode digits (`०-९`, `০-৯`, `૦-૯`, `੦-੯`, `೦-೯`, `୦-୯`), dotted/parenthesized phones, agglutinative Indic UPI suffixes (`kyc.help@fakebank-க்கு`), and ASCII-bounded URLs so glued Indic postpositions aren't swallowed.
+- **Indic-aware regex extraction** ([`app/extract.py`](app/extract.py)): supports regional Unicode digits (`०-९`, `০-৯`, `૦-૯`, `੦-੯`, `೦-೯`, `୦-୯`), dotted/parenthesized phones (while filtering 12-digit Indian bank UTR/RRN refs like `UPI Ref 918765432100`), agglutinative Indic UPI suffixes (`kyc.help@fakebank-க்கு`), ASCII-bounded URLs, and raw-IP exclusion from `domain` lookups.
 - **Verbatim quote grounding:** matches across OCR line breaks and invisible Indic joiners (`ZWJ`/`ZWNJ` + NFC), storing the exact raw span (`cue.quote in record.text`).
 - **Pre-upload guards** ([`app/sarvam.py`](app/sarvam.py)): blocks 0-byte files, corrupt `.wav` headers, `0.0s` or `> 30s` audio, unsupported extensions, and oversized files before spending API credits.
 - **Hostile-input & public-output defense:** [`sanitize_for_prompt_fence`](app/extract.py) neutralizes `</UNTRUSTED_SCAM_MESSAGE>` breakout tags; [`app/agent.py`](app/agent.py) enforces a strict allowlist of already-extracted indicators/domains/IDs (blocking injected lookup targets) plus a deterministic strong-indicator fallback; [`app/report.py`](app/report.py) masks phones/UPIs, defangs URLs, and HTML-escapes text (`sanitize_public_html`).
@@ -108,7 +108,7 @@ Ran against held-out `data/answer_key.json` using real extracted text samples + 
 
 ### Prerequisites
 - **Python 3.11+** (tested on Python 3.12.12).
-- **Sarvam AI API key** from [dashboard.sarvam.ai](https://dashboard.sarvam.ai/) (required only for live Sarvam API calls; all 102 unit tests, offline linking/eval, and `--regex-only` text runs require no key).
+- **Sarvam AI API key** from [dashboard.sarvam.ai](https://dashboard.sarvam.ai/) (required only for live Sarvam API calls; all 127 unit tests, offline linking/eval, and `--regex-only` text runs require no key).
 
 ### 1. Clone and install
 
@@ -152,7 +152,7 @@ Set `SARVAM_API_KEY` inside `.env` (`.env`, `.cache/`, and `*.db` are gitignored
 ### 1. Offline verification (zero API keys)
 
 ```bash
-# Run all 102 unit tests (~1.0s)
+# Run all 127 unit tests (~0.6s)
 pytest -v
 
 # Batch-ingest all 22 text samples into SQLite and score against data/answer_key.json
@@ -225,7 +225,8 @@ ClueHunter/
     ├── test_day2.py          # Saaras v4, Translate, Bulbul, masking, SQLite, 40-sample & isolation (8 tests)
     ├── test_edge_cases.py    # Audio guards, XSS/prompt-fence, 10 Indic languages, :memory: SQLite (70 tests)
     ├── test_link_and_eval.py # Passive lookups, deterministic linking rules, confidence & eval (10 tests)
-    └── test_agent.py         # 8-step Hunt Agent, allowlist/repeat blocks & prompt-injection defense (5 tests)
+    ├── test_agent.py         # 8-step Hunt Agent, allowlist/repeat blocks & prompt-injection defense (5 tests)
+    └── test_e2e_adversarial.py # Full CLI E2E, bank UTR/raw-IP/48h/SQLi/XSS/corrupt-cache/120-record scale (25 tests)
 ```
 
 ## Known Limitations & Safety

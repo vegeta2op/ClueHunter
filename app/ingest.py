@@ -34,7 +34,11 @@ def ingest_samples_directory(
     selected: list[Path] = []
     for path in manifest_paths:
         if source_types:
-            manifest = load_sample_manifest(path)
+            try:
+                manifest = load_sample_manifest(path)
+            except (OSError, ValueError) as exc:
+                errors.append({"sample": path.name, "error": str(exc)})
+                continue
             if manifest.get("source_type") not in source_types:
                 continue
         selected.append(path)
@@ -54,7 +58,7 @@ def ingest_samples_directory(
             if store is not None:
                 store.save_record(record)
             records.append(record)
-        except (FileNotFoundError, ValueError, SarvamAPIError) as exc:
+        except (FileNotFoundError, ValueError, KeyError, SarvamAPIError) as exc:
             errors.append({"sample": path.name, "error": str(exc)})
 
     return records, errors

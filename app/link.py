@@ -10,6 +10,7 @@ Implements docs/PLAN.md Section 5 exactly:
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Literal
@@ -96,6 +97,24 @@ def _lcs_length(seq_a: list[str], seq_b: list[str]) -> int:
     return dp[-1]
 
 
+_IMPERSONATION_CANONICAL_GROUPS: dict[str, set[str]] = {
+    "bank": {"bank", "sbi", "hdfc", "icici", "axis", "pnb", "bob", "kotak", "rbi", "kyc", "upi", "npci"},
+    "police": {"police", "cyber", "cbi", "crime", "narcotics", "court", "enforcement", "ed", "ncb", "inspector"},
+    "customs": {"customs", "post", "indiapost", "parcel", "courier", "speedpost", "dhl", "fedex"},
+    "electricity": {"electricity", "power", "bill", "discom", "bescom", "msedcl", "mahavitaran", "bijli"},
+    "employer": {"employer", "hr", "job", "recruiter", "company"},
+}
+
+
+def _canonical_impersonation_tokens(target: str) -> set[str]:
+    words = set(re.findall(r"[a-z0-9]+", target.lower()))
+    canonical = set(words)
+    for group_name, synonyms in _IMPERSONATION_CANONICAL_GROUPS.items():
+        if words & synonyms:
+            canonical.add(group_name)
+    return canonical
+
+
 def compute_script_match(rec_a: MessageRecord, rec_b: MessageRecord) -> EvidenceItem | None:
     """Return a Weak EvidenceItem if two messages share matching cues in a similar order."""
     seq_a = [c.type for c in rec_a.cues]
@@ -119,9 +138,15 @@ def compute_script_match(rec_a: MessageRecord, rec_b: MessageRecord) -> Evidence
     if len(shared) < 2:
         return None
 
-    # If both messages specify impersonation targets (e.g. bank vs customs), require overlap
-    targets_a = {c.target.lower() for c in rec_a.cues if c.type == "impersonation" and c.target}
-    targets_b = {c.target.lower() for c in rec_b.cues if c.type == "impersonation" and c.target}
+    # If both messages specify impersonation targets (e.g. "SBI bank" vs "bank"), check canonical overlap
+    targets_a: set[str] = set()
+    for c in rec_a.cues:
+        if c.type == "impersonation" and c.target:
+            targets_a.update(_canonical_impersonation_tokens(c.target))
+    targets_b: set[str] = set()
+    for c in rec_b.cues:
+        if c.type == "impersonation" and c.target:
+            targets_b.update(_canonical_impersonation_tokens(c.target))
     if targets_a and targets_b and not (targets_a & targets_b):
         return None
 
@@ -195,20 +220,25 @@ def evaluate_pair(
             if dom_a == dom_b:
                 continue  # already captured as Strong shared_domain
 
-            # 2a. Shared TLS certificate
+            # 2a. Shared TLS certificate (fingerprint intersection OR one-sided SAN proof if one lookup timed out)
             cert_a = certs_by_domain.get(dom_a) or {}
             cert_b = certs_by_domain.get(dom_b) or {}
-            fps_a = {
-                str(c.get("fingerprint")): c
-                for c in (cert_a.get("certificates") or [])
-                if isinstance(c, dict) and c.get("fingerprint")
-            }
-            fps_b = {
-                str(c.get("fingerprint")): c
-                for c in (cert_b.get("certificates") or [])
-                if isinstance(c, dict) and c.get("fingerprint")
-            }
-            for fp in sorted(set(fps_a) & set(fps_b)):
+            certs_list_a = [c for c in (cert_a.get("certificates") or []) if isinstance(c, dict)]
+            certs_list_b = [c for c in (cert_b.get("certificates") or []) if isinstance(c, dict)]
+            fps_a = {str(c.get("fingerprint")): c for c in certs_list_a if c.get("fingerprint")}
+            fps_b = {str(c.get("fingerprint")): c for c in certs_list_b if c.get("fingerprint")}
+
+            matched_fps: set[str] = set(fps_a) & set(fps_b)
+            for c in certs_list_a:
+                sans = {normalize_lookup_domain(str(s)) for s in (c.get("san_domains") or [])}
+                if dom_b in sans and c.get("fingerprint"):
+                    matched_fps.add(str(c["fingerprint"]))
+            for c in certs_list_b:
+                sans = {normalize_lookup_domain(str(s)) for s in (c.get("san_domains") or [])}
+                if dom_a in sans and c.get("fingerprint"):
+                    matched_fps.add(str(c["fingerprint"]))
+
+            for fp in sorted(matched_fps):
                 mkey = ("shared_cert", fp)
                 if mkey not in seen_medium_keys:
                     seen_medium_keys.add(mkey)
@@ -397,8 +427,17 @@ def link_records(
                 if not is_ignored_shortener(norm):
                     all_domains.add(norm)
 
-    rdap_by_domain = {d: service.rdap_lookup(d, use_cache=use_cache) for d in sorted(all_domains)}
-    certs_by_domain = {d: service.cert_lookup(d, use_cache=use_cache) for d in sorted(all_domains)}
+    rdap_by_domain: dict[str, dict] = {}
+    certs_by_domain: dict[str, dict] = {}
+    for dom in sorted(all_domains):
+        try:
+            rdap_by_domain[dom] = service.rdap_lookup(dom, use_cache=use_cache)
+        except ValueError:
+            rdap_by_domain[dom] = {"domain": dom, "available": False, "fixture": False}
+        try:
+            certs_by_domain[dom] = service.cert_lookup(dom, use_cache=use_cache)
+        except ValueError:
+            certs_by_domain[dom] = {"domain": dom, "certificates": [], "available": False, "fixture": False}
 
     ordered = sorted(records, key=lambda r: r.id)
     edges: list[LinkEdge] = []

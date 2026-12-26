@@ -19,8 +19,15 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
-from app.extract import sanitize_for_prompt_fence
-from app.link import LinkEdge, compute_script_match, link_records
+from app.extract import normalize_unicode_digits, sanitize_for_prompt_fence
+from app.link import (
+    RDAP_TIMING_WINDOW_HOURS,
+    LinkEdge,
+    _parse_iso_dt,
+    compute_script_match,
+    evaluate_pair,
+    link_records,
+)
 from app.lookups import LookupService, is_ignored_shortener, normalize_lookup_domain
 from app.models import MessageRecord
 from app.sarvam import SarvamAPIError, SarvamClient, strip_reasoning_and_fences
@@ -154,25 +161,41 @@ def _allowed_arguments_from_records(records: list[MessageRecord]) -> dict[str, s
     }
 
 
+def _canonicalize_phone_candidate(raw: str) -> str:
+    digits = re.sub(r"\D", "", normalize_unicode_digits(raw))
+    if len(digits) == 10:
+        return f"+91{digits}"
+    if len(digits) == 11 and digits.startswith("0"):
+        return f"+91{digits[1:]}"
+    if len(digits) == 12 and digits.startswith("91"):
+        return f"+{digits}"
+    return raw.strip()
+
+
 def _normalize_indicator_arg(arg: str, allowed: dict[str, set[str]]) -> tuple[str, str] | None:
-    """Resolve ``'upi:kyc.help@fakebank'`` or bare ``'kyc.help@fakebank'`` against allowlist."""
+    """Resolve ``'upi:kyc.help@fakebank'``, spaced phones, or bare values against allowlist."""
     cleaned = arg.strip()
     if ":" in cleaned:
         ind_type, ind_val = cleaned.split(":", 1)
         ind_type = ind_type.strip().lower()
         ind_val = ind_val.strip()
-        if ind_type in {"upi", "domain"}:
-            ind_val = normalize_lookup_domain(ind_val) if ind_type == "domain" else ind_val.lower()
+        if ind_type == "domain":
+            ind_val = normalize_lookup_domain(ind_val)
+        elif ind_type == "upi":
+            ind_val = ind_val.lower()
+        elif ind_type == "phone":
+            ind_val = _canonicalize_phone_candidate(ind_val)
         key = f"{ind_type}:{ind_val}"
         if key in allowed["indicators"]:
             return ind_type, ind_val
         return None
 
-    # Allow bare value if it uniquely matches an extracted indicator
+    # Allow bare value if it uniquely matches an extracted indicator (including spaced phones)
     lower_cleaned = cleaned.lower()
+    phone_cleaned = _canonicalize_phone_candidate(cleaned)
     for candidate in sorted(allowed["indicators"]):
         ind_type, ind_val = candidate.split(":", 1)
-        if ind_val == cleaned or ind_val == lower_cleaned:
+        if ind_val == cleaned or ind_val == lower_cleaned or (ind_type == "phone" and ind_val == phone_cleaned):
             return ind_type, ind_val
     return None
 
@@ -414,23 +437,33 @@ def run_hunt(
                 else:
                     seen_actions.add(canon_key)
                     rdap = service.rdap_lookup(dom, use_cache=use_cache)
-                    # Check other corpus domains for same registrar within 48h
-                    related_domains: list[str] = []
+                    # Only promote corpus domains registered within <= 48h at the same registrar
+                    within_48h_domains: list[str] = []
+                    outside_48h_domains: list[str] = []
                     reg = (rdap.get("registrar") or "").strip().lower()
-                    if reg and rdap.get("registered_at"):
+                    dt_seed = _parse_iso_dt(rdap.get("registered_at"))
+                    if reg and dt_seed is not None:
                         for other_dom in sorted(corpus_by_domain):
                             if other_dom == dom:
                                 continue
                             other_rdap = service.rdap_lookup(other_dom, use_cache=use_cache)
-                            if (other_rdap.get("registrar") or "").strip().lower() == reg:
-                                related_domains.append(other_dom)
+                            if (other_rdap.get("registrar") or "").strip().lower() != reg:
+                                continue
+                            dt_other = _parse_iso_dt(other_rdap.get("registered_at"))
+                            if dt_other is not None:
+                                delta_h = abs((dt_seed - dt_other).total_seconds()) / 3600.0
+                                if delta_h <= RDAP_TIMING_WINDOW_HOURS:
+                                    within_48h_domains.append(other_dom)
+                                else:
+                                    outside_48h_domains.append(other_dom)
                     candidate_ids = sorted(
-                        {mid for d in related_domains for mid in corpus_by_domain.get(d, [])}
+                        {mid for d in within_48h_domains for mid in corpus_by_domain.get(d, [])}
                     )
                     newly_found = [m for m in candidate_ids if m not in discovered_set]
                     tool_observation = {
                         "rdap": rdap,
-                        "same_registrar_domains_in_corpus": related_domains,
+                        "same_registrar_within_48h_domains": within_48h_domains,
+                        "same_registrar_outside_48h_ignored": outside_48h_domains,
                         "candidate_ids": candidate_ids,
                     }
 
@@ -509,24 +542,25 @@ def run_hunt(
 
     # DETERMINISTIC LINKING GUARANTEE (Code decides links, NEVER the LLM):
     # Even if a prompt injection tricked the model into finishing early without querying a strong
-    # indicator, deterministic strong-indicator lookup ensures zero suppression of true links.
+    # or passive medium indicator, deterministic evaluation against the seed guarantees zero suppression.
     safety_fallback_applied = False
-    seed_strong = {
-        (i.type, normalize_lookup_domain(i.value) if i.type == "domain" else i.value.lower())
-        for i in seed.indicators
-        if i.type in {"upi", "phone", "domain"}
-        and not (i.type == "domain" and is_ignored_shortener(i.value))
-    }
+    all_corpus_domains = sorted(corpus_by_domain.keys())
+    rdap_map: dict[str, dict] = {}
+    cert_map: dict[str, dict] = {}
+    for dom in all_corpus_domains:
+        try:
+            rdap_map[dom] = service.rdap_lookup(dom, use_cache=use_cache)
+        except ValueError:
+            rdap_map[dom] = {"domain": dom, "available": False}
+        try:
+            cert_map[dom] = service.cert_lookup(dom, use_cache=use_cache)
+        except ValueError:
+            cert_map[dom] = {"domain": dom, "certificates": [], "available": False}
+
     for rec in corpus:
         if rec.id in discovered_set:
             continue
-        rec_strong = {
-            (i.type, normalize_lookup_domain(i.value) if i.type == "domain" else i.value.lower())
-            for i in rec.indicators
-            if i.type in {"upi", "phone", "domain"}
-            and not (i.type == "domain" and is_ignored_shortener(i.value))
-        }
-        if seed_strong & rec_strong:
+        if evaluate_pair(seed, rec, rdap_by_domain=rdap_map, certs_by_domain=cert_map) is not None:
             discovered_set.add(rec.id)
             discovered_ids.append(rec.id)
             safety_fallback_applied = True

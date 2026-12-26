@@ -45,9 +45,14 @@ def _compute_metrics(
     fn = len(fn_pairs)
     tn = max(0, total_pairs - tp - fp - fn)
 
-    precision = tp / (tp + fp) if (tp + fp) > 0 else 1.0
-    recall = tp / (tp + fn) if (tp + fn) > 0 else 1.0
-    f1 = (2 * precision * recall / (precision + recall)) if (precision + recall) > 0 else 0.0
+    if total_pairs == 0:
+        precision = 0.0
+        recall = 0.0
+        f1 = 0.0
+    else:
+        precision = tp / (tp + fp) if (tp + fp) > 0 else 1.0
+        recall = tp / (tp + fn) if (tp + fn) > 0 else 1.0
+        f1 = (2 * precision * recall / (precision + recall)) if (precision + recall) > 0 else 0.0
 
     return {
         "total_pairs": total_pairs,
@@ -101,13 +106,18 @@ def evaluate_predictions(
         total_camp = len(camp_true)
 
         # Find members not linked to any other member of their ground-truth campaign
-        missed_members = sorted(
-            m
-            for m in members
-            if not any(
-                (min(m, other), max(m, other)) in ch_pred_pairs
-                for other in members
-                if other != m
+        # (only meaningful when at least 2 members of the campaign are in the evaluated set)
+        missed_members = (
+            []
+            if len(members) < 2
+            else sorted(
+                m
+                for m in members
+                if not any(
+                    (min(m, other), max(m, other)) in ch_pred_pairs
+                    for other in members
+                    if other != m
+                )
             )
         )
         per_campaign[camp_name] = {

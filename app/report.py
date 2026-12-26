@@ -75,20 +75,28 @@ def mask_text_identifiers(
     for start, end, norm_phone in reversed(find_phone_spans(masked, test_mode=test_mode)):
         masked = masked[:start] + mask_phone(norm_phone) + masked[end:]
 
-    # 2. Mask UPI handles and optionally defang URLs/APKs/domains (longest tokens first).
+    # 2. Mask UPI handles and optionally defang URLs/APKs/domains cleanly
+    # (re-run URL scheme defanging after UPI masking so URLs containing UPI query params are also defanged).
     indicators = extract_indicators(masked, test_mode=test_mode)
     for ind in indicators:
         if ind.type == "upi":
             masked = re.sub(re.escape(ind.value), mask_upi(ind.value), masked, flags=re.IGNORECASE)
 
     if defang_urls:
+        masked = _URL_SCHEME_RE.sub(lambda m: m.group(0).lower().replace("http", "hxxp"), masked)
         url_like = sorted(
             (i.value for i in indicators if i.type in {"apk_link", "url", "domain"}),
             key=len,
             reverse=True,
         )
         for token in url_like:
-            masked = re.sub(re.escape(token), defang_url(token), masked, flags=re.IGNORECASE)
+            # Defang both raw token and scheme-defanged token (e.g. if UPI inside query string was masked)
+            scheme_defanged = _URL_SCHEME_RE.sub(
+                lambda m: m.group(0).lower().replace("http", "hxxp"), token
+            )
+            masked = re.sub(re.escape(scheme_defanged), defang_url(token), masked, flags=re.IGNORECASE)
+            if "." in token and "://" not in token:
+                masked = re.sub(re.escape(token), defang_url(token), masked, flags=re.IGNORECASE)
 
     return masked
 
