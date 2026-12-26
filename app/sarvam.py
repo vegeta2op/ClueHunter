@@ -718,6 +718,49 @@ class SarvamClient:
             )
         return {**result, "cached": False}
 
+    def _translate_cache_key(
+        self,
+        cleaned_text: str,
+        *,
+        norm_source: str,
+        norm_target: str,
+        model: str,
+        mode: str,
+    ) -> str:
+        payload = {
+            "input": cleaned_text,
+            "source_language_code": norm_source,
+            "target_language_code": norm_target,
+            "model": model,
+            "mode": mode,
+        }
+        return _sha256_json({"endpoint": "/translate", "payload": payload})
+
+    def has_cached_translation(
+        self,
+        text: str,
+        *,
+        target_language_code: str,
+        source_language_code: str = "en-IN",
+        model: str = "sarvam-translate:v1",
+        mode: str = "formal",
+    ) -> bool:
+        """Return True if a translation for ``text`` is already in the local disk cache."""
+        if not self.use_cache or not text.strip():
+            return False
+        norm_target = normalize_language_code(target_language_code)
+        norm_source = (
+            "auto"
+            if source_language_code.strip().lower() == "auto"
+            else normalize_language_code(source_language_code)
+        )
+        if norm_source == norm_target:
+            return True
+        key = self._translate_cache_key(
+            text.strip(), norm_source=norm_source, norm_target=norm_target, model=model, mode=mode
+        )
+        return self._read_cache("translate", key) is not None
+
     def translate_text(
         self,
         text: str,
@@ -755,7 +798,9 @@ class SarvamClient:
             "model": model,
             "mode": mode,
         }
-        cache_key = _sha256_json({"endpoint": "/translate", "payload": payload})
+        cache_key = self._translate_cache_key(
+            cleaned, norm_source=norm_source, norm_target=norm_target, model=model, mode=mode
+        )
         effective_cache = self.use_cache and use_cache
         if effective_cache:
             cached = self._read_cache("translate", cache_key)
@@ -794,6 +839,34 @@ class SarvamClient:
                 {"source_language_code": norm_source, "target_language_code": norm_target, "model": model},
             )
         return {**result, "cached": False}
+
+    def has_cached_speech(
+        self,
+        text: str,
+        *,
+        language_code: str = "hi-IN",
+        model: str = "bulbul:v3",
+        speaker: str = "shubh",
+        pace: float = 1.0,
+        speech_sample_rate: int = 16000,
+        output_audio_codec: str = "wav",
+    ) -> bool:
+        """Return True if a Bulbul TTS audio payload is already present in local disk cache."""
+        if not self.use_cache or not text.strip():
+            return False
+        norm_lang = normalize_language_code(language_code)
+        payload = {
+            "text": text.strip(),
+            "language_code": norm_lang,
+            "model": model,
+            "speaker": speaker,
+            "pace": pace,
+            "speech_sample_rate": speech_sample_rate,
+            "output_audio_codec": output_audio_codec,
+        }
+        cache_key = _sha256_json({"endpoint": "/text-to-speech", "payload": payload})
+        cached = self._read_cache("text_to_speech", cache_key)
+        return bool(cached and cached.get("audio_base64"))
 
     def synthesize_speech(
         self,
