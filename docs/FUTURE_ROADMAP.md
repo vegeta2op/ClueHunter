@@ -108,10 +108,30 @@ For normal Indian users, scams arrive directly on the phone (WhatsApp screenshot
 - **Phase A (Hackathon — 27 Dec):** Responsive mobile-friendly public **Web App** (`web/index.html`) so anyone can open the live URL on their phone over mobile data and try ClueHunter right away.
 - **Phase B (Post-Hackathon Mobile Build):** Shared **Rust Rune** mobile target (Rune targets iOS and Android alongside desktop with GPU-accelerated `Parley`/`HarfRust` Indic text rendering) paired with native Android `ACTION_SEND` Intent / iOS Share Extension bridges talking to the exact same ClueHunter JSON API (`app/main.py`).
 
-## 7. Clean Handoff From the Hackathon MVP
+## 7. Ecosystem Threat-Intel Sharing (Google, Microsoft, Telecoms & Messaging Apps)
 
-To avoid over-engineering during the 5-day hackathon while keeping the mobile, Rust Rune desktop, and enterprise paths clean:
+Uncovering a campaign only helps at population scale when its verified indicators flow into the spam filters, browsers, and telecom networks that everyday users already rely on. ClueHunter's deterministic, evidence-backed campaign model maps directly onto standard industry sharing mechanisms without leaking victim PII or accusing individuals:
+
+- **Standardized Threat-Intel Feeds (`STIX 2.1` / `TAXII 2.1` & `MISP`):**
+  - Export verified campaigns (`CH-xxx`) as structured STIX 2.1 bundles (`Campaign`, `Indicator` for phishing domains, `.apk` URLs, and TLS certificate fingerprints, `Attack Pattern` for tactic sequences) tagged with confidence (`High` / `Medium` / `Low`) and TLP sharing levels (`TLP:CLEAR` vs `TLP:AMBER`), consumable by **Google Threat Intelligence**, **Microsoft Sentinel / Defender TI**, bank SOCs, and **CERT-In**.
+  - Raw victim screenshots, audio, and unmasked personal PII are never emitted in shared feeds.
+- **Upstream Anti-Phishing Clearinghouses (Google Safe Browsing, Microsoft SmartScreen & Registrars):**
+  - Submit high-confidence phishing domains and `.apk` URLs to vetted clearinghouses (**APWG eCrime Exchange (eCX)**, **OpenPhish**, **PhishTank**, **VirusTotal**) and **Microsoft Security Intelligence / MISA**, which propagate warnings into **Chrome, Gmail, Android Messages, Google Play Protect, Outlook, and Edge SmartScreen**.
+  - Share passive RDAP + TLS certificate cluster evidence (e.g., domains registered within 48 hours on one SAN certificate) with registrars and abuse desks to support bulk takedowns.
+- **India-Specific Telecom & Cyber Channels:**
+  - **DoT Chakshu (`sancharsaathi.gov.in`) & TRAI DLT Scrubbing:** Share clustered scam SMS templates and spoofed sender headers so telecom operators (Jio, Airtel, Vi, BSNL) can filter templates network-wide.
+  - **I4C / 1930 (`cybercrime.gov.in`) & NPCI Fraud Monitoring:** Share neutral campaign clusters and authorized-escalation packages to speed up mule-account flagging.
+- **Privacy-Preserving Signals for Messaging Apps:**
+  - **Hash-Prefix Lookups (k-anonymity):** Publish SHA-256 hash prefixes of confirmed phishing URLs/domains so messaging clients (like on-device SMS/chat spam filters) check links locally without uploading private message text.
+  - **Multilingual Tactic / Script Fingerprints:** Share structural cue signatures (`impersonation(bank) -> urgency -> payment_request -> secrecy`) so spam classifiers flag newly rotated regional variants (Hindi → Tamil → Telugu → Bengali) before new domains appear on blocklists.
+- **Anti-Poisoning & Quality Controls:**
+  - **Confidence gating:** Only `High`-confidence deterministic links (never LLM guesses, never `Low` "possible" clusters) are eligible for automated blocklist feeds; `Low`-confidence clusters stay advisory/analyst-review only.
+  - **Allowlists & TTL expiry:** URL shorteners (`bit.ly`, etc.) and verified official bank/government domains are never exported as block indicators; phone and UPI indicators carry short automatic TTLs because phone numbers get recycled and mule accounts get frozen.
+
+## 8. Clean Handoff From the Hackathon MVP
+
+To avoid over-engineering during the 5-day hackathon while keeping the mobile, Rust Rune desktop, ecosystem-sharing, and enterprise paths clean:
 - **Separate policy from storage:** `app/extract.py`, `app/link.py`, `app/agent.py`, `app/lookups.py`, and `app/report.py` operate on plain Pydantic models rather than coupling directly to SQLite or HTTP request objects.
-- **Stable JSON API contract:** Building `app/main.py` with clean JSON endpoints (`/api/samples`, `/api/campaigns`, `/api/hunt`, `/api/analyze`, `/api/report`) lets tomorrow's public web UI, a post-hackathon consumer mobile app, and a local Rust Rune desktop client all share the exact same backend without rewriting core logic.
-- **Deterministic core:** Keeping linking rules in pure Python (`app/link.py`) means multi-tenant rule versioning, replay audits, and analyst overrides layer cleanly on top later.
+- **Stable JSON API contract:** Building `app/main.py` with clean JSON endpoints (`/api/samples`, `/api/campaigns`, `/api/hunt`, `/api/analyze`, `/api/report`, and an optional read-only `/api/feed/stix.json` export) lets tomorrow's public web UI, a post-hackathon consumer mobile app, a local Rust Rune desktop client, and downstream threat-intel consumers all share the exact same backend without rewriting core logic.
+- **Deterministic core:** Keeping linking rules in pure Python (`app/link.py`) means multi-tenant rule versioning, replay audits, confidence-gated STIX feeds, and analyst overrides layer cleanly on top later.
 - **Built-in masking & audit traces:** Full agent hunt traces and masked public reporting are already part of the hackathon MVP, forming the exact foundation needed for public mobile warnings, local BYOK exports, and enterprise compliance logs.
