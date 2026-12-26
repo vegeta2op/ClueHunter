@@ -7,6 +7,7 @@ import re
 import sqlite3
 import threading
 import unicodedata
+from collections import defaultdict
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -235,6 +236,27 @@ class ClueStore:
             ).fetchone()
         return dict(row) if row is not None else None
 
+    def list_record_metas(self) -> dict[str, dict[str, Any]]:
+        """Bulk-load dedup & clarity metadata for all messages in a single query (avoids N+1)."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, content_sha256, text_sha256, submission_count,
+                       created_at, last_seen_at, ocr_confidence
+                FROM messages
+                """
+            ).fetchall()
+        return {str(row["id"]): dict(row) for row in rows}
+
+    def ping(self) -> bool:
+        """Lightweight DB connectivity check for readiness probes."""
+        try:
+            with self._connect() as conn:
+                row = conn.execute("SELECT 1 AS ok").fetchone()
+            return bool(row and row["ok"] == 1)
+        except sqlite3.Error:
+            return False
+
     def find_by_content_sha256(self, digest: str) -> MessageRecord | None:
         cleaned = digest.strip().lower()
         if not cleaned:
@@ -279,14 +301,40 @@ class ClueStore:
         return int(row["submission_count"])
 
     def list_records(self) -> list[MessageRecord]:
+        """Bulk-load all MessageRecords, indicators, and cues in 3 queries on 1 connection (zero N+1)."""
         with self._connect() as conn:
-            ids = [r["id"] for r in conn.execute("SELECT id FROM messages ORDER BY id").fetchall()]
-        records: list[MessageRecord] = []
-        for record_id in ids:
-            rec = self.get_record(record_id)
-            if rec is not None:
-                records.append(rec)
-        return records
+            msg_rows = conn.execute("SELECT * FROM messages ORDER BY id").fetchall()
+            ind_rows = conn.execute(
+                "SELECT message_id, type, value, method FROM indicators ORDER BY id"
+            ).fetchall()
+            cue_rows = conn.execute(
+                "SELECT message_id, type, quote, target FROM cues ORDER BY id"
+            ).fetchall()
+
+        inds_by_msg: dict[str, list[Indicator]] = defaultdict(list)
+        for r in ind_rows:
+            inds_by_msg[str(r["message_id"])].append(
+                Indicator(type=r["type"], value=r["value"], method=r["method"])
+            )
+
+        cues_by_msg: dict[str, list[Cue]] = defaultdict(list)
+        for r in cue_rows:
+            cues_by_msg[str(r["message_id"])].append(
+                Cue(type=r["type"], quote=r["quote"], target=r["target"])
+            )
+
+        return [
+            MessageRecord(
+                id=str(row["id"]),
+                source_type=row["source_type"],
+                origin=row["origin"],
+                language=row["language"],
+                text=row["text"],
+                indicators=inds_by_msg.get(str(row["id"]), []),
+                cues=cues_by_msg.get(str(row["id"]), []),
+            )
+            for row in msg_rows
+        ]
 
     def find_by_indicator(self, ind_type: str, value: str) -> list[str]:
         with self._connect() as conn:

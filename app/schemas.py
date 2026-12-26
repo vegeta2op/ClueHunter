@@ -1,0 +1,291 @@
+"""Typed Pydantic v2 request, response, and error contracts for ClueHunter HTTP APIs."""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+# ── Standard Error Envelope ───────────────────────────────────────────────────
+
+
+class ErrorDetail(BaseModel):
+    """Machine-readable error object attached to all 4xx/5xx responses."""
+
+    code: str
+    message: str
+    request_id: str
+
+
+class ErrorResponse(BaseModel):
+    """Uniform API error payload preserving backwards-compatible ``detail`` plus structured ``error``."""
+
+    detail: str
+    error: ErrorDetail
+
+
+# ── Requests ──────────────────────────────────────────────────────────────────
+
+
+class HuntRequest(BaseModel):
+    seed_id: str = Field(..., min_length=1, max_length=64, examples=["S-001"])
+    live_lookups: bool = False
+    force_live: bool = False
+
+
+class WarningRequest(BaseModel):
+    campaign_id: str = Field(..., min_length=1, max_length=32, examples=["CH-001"])
+    language: str = Field(default="hi-IN", min_length=2, max_length=32, examples=["hi-IN", "ta-IN", "od-IN"])
+
+
+class SpeakRequest(BaseModel):
+    campaign_id: str = Field(..., min_length=1, max_length=32, examples=["CH-001"])
+    language: str = Field(default="hi-IN", min_length=2, max_length=32)
+    speaker: str = Field(default="shubh", min_length=2, max_length=32)
+
+
+class PassiveLookupRequest(BaseModel):
+    domain: str = Field(..., min_length=3, max_length=255, examples=["sarvam.ai"])
+
+
+# ── Shared Domain Output Models (Strictly Masked & Defanged) ──────────────────
+
+
+class MaskedIndicatorOut(BaseModel):
+    type: str
+    value: str
+    method: str = "regex"
+
+
+class SharedIndicatorOut(BaseModel):
+    type: str
+    value: str
+    count: str
+
+
+class CueOut(BaseModel):
+    type: str
+    quote: str
+    target: str | None = None
+
+
+class EvidenceOut(BaseModel):
+    strength: Literal["strong", "medium", "weak"]
+    kind: str
+    detail: str
+    value: str | None = None
+    fixture: bool = False
+
+
+class GraphEdgeOut(BaseModel):
+    id: str
+    source: str
+    target: str
+    strength: Literal["strong", "medium"]
+    evidence: list[EvidenceOut] = Field(default_factory=list)
+
+
+class CampaignSummaryOut(BaseModel):
+    id: str
+    size: int
+    visible_size: int
+    message_ids: list[str]
+    confidence: Literal["High", "Medium", "Low"]
+    possible: bool = False
+    shared_indicators: list[SharedIndicatorOut] = Field(default_factory=list)
+    dominant_tactics: list[str] = Field(default_factory=list)
+    languages: list[str] = Field(default_factory=list)
+
+
+class GraphNodeOut(BaseModel):
+    id: str
+    source_type: Literal["text", "screenshot", "audio"]
+    origin: Literal["synthetic", "real"]
+    language: str
+    campaign_id: str | None = None
+    campaign_confidence: Literal["High", "Medium", "Low"] | None = None
+    campaign_possible: bool = False
+    indicator_count: int
+    cue_count: int
+    indicators: list[MaskedIndicatorOut] = Field(default_factory=list)
+    tactics: list[str] = Field(default_factory=list)
+    text_preview: str
+    media_url: str | None = None
+    submission_count: int = 1
+    ocr_confidence: float | None = None
+
+
+class RecordMetaOut(BaseModel):
+    content_sha256: str | None = None
+    text_sha256: str | None = None
+    submission_count: int = 1
+    created_at: str | None = None
+    last_seen_at: str | None = None
+    ocr_confidence: float | None = None
+    duration_seconds: float | None = None
+
+
+# ── Endpoint Responses ────────────────────────────────────────────────────────
+
+
+class HealthResponse(BaseModel):
+    status: Literal["ok"]
+    version: str
+    records: int
+    campaigns: int
+    unlinked: int
+    byok_enabled: bool = True
+    passcode_enabled: bool = False
+
+
+class ReadinessResponse(BaseModel):
+    status: Literal["ready", "degraded"]
+    sqlite_ok: bool
+    sqlite_latency_ms: float
+    records_loaded: int
+    campaigns_loaded: int
+
+
+class MetricsResponse(BaseModel):
+    uptime_seconds: float
+    total_requests: int
+    status_counts: dict[str, int]
+    dedup_tier1_file_hits: int
+    dedup_tier2_text_hits: int
+    novel_analyses: int
+    graph_cache_hits: int
+    graph_cache_misses: int
+    active_rate_limit_ips: int
+    daily_server_quota_used: int
+    daily_server_quota_limit: int
+    daily_server_quota_remaining: int
+
+
+class LanguageInfoOut(BaseModel):
+    code: str
+    name: str
+    native_name: str
+    script: str
+    indian_language: bool
+
+
+class OverviewResponse(BaseModel):
+    app: str
+    version: str
+    tagline: str
+    synthetic_demo_notice: str
+    sarvam_products: list[dict[str, str]]
+    languages: list[LanguageInfoOut]
+    indian_language_count: int
+    counts: dict[str, Any]
+    hero_stories: list[dict[str, str]]
+    eval_summary: dict[str, Any] | None = None
+    benchmark_summary: dict[str, Any] | None = None
+    upload_policy: dict[str, Any]
+
+
+class GraphResponse(BaseModel):
+    campaigns: list[CampaignSummaryOut]
+    nodes: list[GraphNodeOut]
+    edges: list[GraphEdgeOut]
+    unlinked_ids: list[str]
+    total_nodes: int
+    total_edges: int
+    etag: str
+    filters_applied: dict[str, str | None]
+
+
+class MessageDetailResponse(BaseModel):
+    id: str
+    source_type: Literal["text", "screenshot", "audio"]
+    origin: Literal["synthetic", "real"]
+    language: str
+    language_name: str
+    campaign_id: str | None = None
+    campaign_confidence: Literal["High", "Medium", "Low"] | None = None
+    campaign_possible: bool = False
+    text_masked: str
+    text_html_safe: str
+    indicators: list[MaskedIndicatorOut]
+    cues: list[CueOut]
+    media_url: str | None = None
+    meta: RecordMetaOut
+    edges: list[GraphEdgeOut]
+
+
+class HashCheckResponse(BaseModel):
+    found: bool
+    sha256: str
+    tier: Literal["content_sha256", "text_sha256"] | None = None
+    message_id: str | None = None
+    source_type: Literal["text", "screenshot", "audio"] | None = None
+    language: str | None = None
+    campaign_id: str | None = None
+    campaign_confidence: Literal["High", "Medium", "Low"] | None = None
+    campaign_possible: bool = False
+    submission_count: int | None = None
+    last_seen_at: str | None = None
+
+
+class HuntStepOut(BaseModel):
+    step: int
+    hypothesis: str
+    action: str
+    argument: str
+    reason: str
+    blocked: bool = False
+    block_reason: str | None = None
+    observation: dict[str, Any] = Field(default_factory=dict)
+    newly_discovered_ids: list[str] = Field(default_factory=list)
+    elapsed_ms: int = 0
+
+
+class HuntResponse(BaseModel):
+    seed_id: str
+    total_steps: int
+    stopped_reason: str
+    blocked_actions: int = 0
+    safety_fallback_applied: bool = False
+    discovered_ids: list[str]
+    linked_campaign_id: str | None = None
+    linked_member_ids: list[str]
+    confidence: str | None = None
+    possible: bool = False
+    edges: list[GraphEdgeOut]
+    summary: str
+    steps: list[HuntStepOut]
+    cached_demo: bool = False
+
+
+class WarningResponse(BaseModel):
+    campaign_id: str
+    confidence: Literal["High", "Medium", "Low"]
+    possible: bool
+    message_count: int
+    language: str
+    language_name: str
+    native_name: str
+    warning_en: str
+    warning_translated: str
+    report_1930_packet: str
+    cached: bool
+
+
+class PassiveLookupResponse(BaseModel):
+    domain: str
+    domain_defanged: str
+    ignored_shortener: bool
+    passive_only: bool = True
+    note: str | None = None
+    rdap: dict[str, Any] | None = None
+    certs: dict[str, Any] | None = None
+
+
+class AnalyzeResponse(BaseModel):
+    dedup_hit: bool
+    dedup_tier: Literal["content_sha256", "text_sha256"] | None = None
+    submission_count: int
+    auth_mode: Literal["byok", "passcode"]
+    low_clarity_ocr: bool = False
+    ocr_warnings: list[str] = Field(default_factory=list)
+    record: MessageDetailResponse

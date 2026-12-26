@@ -1,0 +1,299 @@
+"""Security primitives, magic-byte validation, rate limiting, secret-safe JSON logging, and metrics."""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import threading
+import time
+from collections import Counter, defaultdict, deque
+from datetime import datetime, timezone
+from typing import Any
+
+from fastapi import Request
+
+CSP_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob:; "
+    "media-src 'self' blob:; "
+    "connect-src 'self'; "
+    "object-src 'none'; "
+    "frame-ancestors 'none'; "
+    "base-uri 'self'"
+)
+
+_SECRET_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"(api[-_ ]?subscription[-_ ]?key\s*[:=]\s*)[^\s,;\"']+", re.IGNORECASE), r"\1[REDACTED]"),
+    (re.compile(r"(x-sarvam-api-key\s*[:=]\s*)[^\s,;\"']+", re.IGNORECASE), r"\1[REDACTED]"),
+    (re.compile(r"(x-demo-passcode\s*[:=]\s*)[^\s,;\"']+", re.IGNORECASE), r"\1[REDACTED]"),
+    (re.compile(r"(authorization\s*[:=]\s*(?:bearer\s+)?)[^\s,;\"']+", re.IGNORECASE), r"\1[REDACTED]"),
+    (re.compile(r"\bsk_[A-Za-z0-9_-]{8,}\b"), "[REDACTED_KEY]"),
+]
+
+
+def redact_secrets(text: str, extra_secrets: tuple[str, ...] = ()) -> str:
+    """Scrub API keys, passcodes, and auth tokens before anything is emitted to logs."""
+    out = text
+    for secret in extra_secrets:
+        if secret and len(secret) >= 6:
+            out = out.replace(secret, "[REDACTED]")
+    for pattern, repl in _SECRET_PATTERNS:
+        out = pattern.sub(repl, out)
+    return out
+
+
+class JsonLogFormatter(logging.Formatter):
+    """Structured single-line JSON log formatter with automatic secret redaction."""
+
+    def __init__(self, extra_secrets: tuple[str, ...] = ()) -> None:
+        super().__init__()
+        self._extra_secrets = extra_secrets
+
+    def format(self, record: logging.LogRecord) -> str:
+        payload: dict[str, Any] = {
+            "ts": datetime.now(timezone.utc).isoformat(),
+            "level": record.levelname,
+            "logger": record.name,
+            "message": redact_secrets(record.getMessage(), self._extra_secrets),
+        }
+        for field in ("event", "request_id", "method", "path", "status", "duration_ms", "client_ip"):
+            val = getattr(record, field, None)
+            if val is not None:
+                payload[field] = redact_secrets(str(val), self._extra_secrets) if isinstance(val, str) else val
+        if record.exc_info and record.exc_info[0] is not None:
+            payload["exception"] = record.exc_info[0].__name__
+        return json.dumps(payload, ensure_ascii=False)
+
+
+def configure_logger(
+    name: str = "cluehunter.api",
+    *,
+    level: str = "INFO",
+    json_logs: bool = True,
+    extra_secrets: tuple[str, ...] = (),
+) -> logging.Logger:
+    """Create or configure a logger with secret-redacting structured formatting."""
+    logger = logging.getLogger(name)
+    logger.setLevel(getattr(logging, level.upper(), logging.INFO))
+    formatter: logging.Formatter = (
+        JsonLogFormatter(extra_secrets=extra_secrets)
+        if json_logs
+        else logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s")
+    )
+    if not logger.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(formatter)
+        logger.addHandler(handler)
+        logger.propagate = False
+    else:
+        logger.handlers[0].setFormatter(formatter)
+    return logger
+
+
+def validate_magic_bytes(data: bytes, extension: str) -> None:
+    """Verify uploaded file header signatures match the declared extension (blocks disguised files)."""
+    ext = extension.lower().strip()
+    if not data:
+        raise ValueError("Uploaded file is empty (0 bytes).")
+
+    if ext == ".png":
+        if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise ValueError("File content does not match PNG signature.")
+        return
+
+    if ext in {".jpg", ".jpeg"}:
+        if not data.startswith(b"\xff\xd8\xff"):
+            raise ValueError("File content does not match JPEG signature.")
+        return
+
+    if ext == ".pdf":
+        if not data.startswith(b"%PDF-"):
+            raise ValueError("File content does not match PDF signature.")
+        return
+
+    if ext == ".wav":
+        if len(data) < 12 or data[:4] != b"RIFF" or data[8:12] != b"WAVE":
+            raise ValueError("File content does not match RIFF/WAVE signature.")
+        return
+
+    if ext == ".mp3":
+        is_id3 = data.startswith(b"ID3")
+        is_mpeg_frame = len(data) >= 2 and data[0] == 0xFF and (data[1] & 0xE0) == 0xE0
+        if not (is_id3 or is_mpeg_frame):
+            raise ValueError("File content does not match MP3 signature.")
+        return
+
+    if ext in {".ogg", ".opus"}:
+        if not data.startswith(b"OggS"):
+            raise ValueError("File content does not match Ogg/Opus signature.")
+        return
+
+    if ext == ".flac":
+        if not data.startswith(b"fLaC"):
+            raise ValueError("File content does not match FLAC signature.")
+        return
+
+    if ext == ".m4a":
+        if len(data) < 12 or data[4:8] != b"ftyp":
+            raise ValueError("File content does not match M4A/ISO-BMFF signature.")
+        return
+
+    if ext == ".aac":
+        is_adts = len(data) >= 2 and data[0] == 0xFF and (data[1] & 0xF0) == 0xF0
+        if not (is_adts or data.startswith(b"ADIF") or data.startswith(b"ID3")):
+            raise ValueError("File content does not match AAC signature.")
+        return
+
+    if ext == ".webm":
+        if not data.startswith(b"\x1a\x45\xdf\xa3"):
+            raise ValueError("File content does not match WebM/EBML signature.")
+        return
+
+    raise ValueError(f"Unsupported extension '{ext}' for signature validation.")
+
+
+def extract_client_ip(request: Request, *, trust_proxy_headers: bool = True) -> str:
+    """Resolve client IP, optionally trusting the first hop of X-Forwarded-For behind a reverse proxy."""
+    if trust_proxy_headers:
+        xff = request.headers.get("x-forwarded-for", "").strip()
+        if xff:
+            first_hop = xff.split(",")[0].strip()
+            if first_hop:
+                return first_hop
+    if request.client and request.client.host:
+        return request.client.host
+    return "unknown"
+
+
+class RateLimiter:
+    """Thread-safe sliding-window per-IP rate limiter with stale-bucket eviction and daily server quota."""
+
+    def __init__(
+        self,
+        *,
+        max_requests: int = 15,
+        window_seconds: int = 60,
+        daily_server_cap: int = 100,
+        max_tracked_ips: int = 5_000,
+    ) -> None:
+        self.max_requests = max(1, int(max_requests))
+        self.window_seconds = max(1, int(window_seconds))
+        self.daily_server_cap = max(1, int(daily_server_cap))
+        self.max_tracked_ips = max(10, int(max_tracked_ips))
+        self._lock = threading.Lock()
+        self._hits: dict[str, deque[float]] = defaultdict(deque)
+        self._daily_server_calls: dict[str, int] = defaultdict(int)
+        self._ops_since_gc = 0
+
+    def _evict_stale_locked(self, now: float) -> None:
+        cutoff = now - self.window_seconds
+        stale_keys = [ip for ip, dq in self._hits.items() if not dq or dq[-1] <= cutoff]
+        for ip in stale_keys:
+            self._hits.pop(ip, None)
+        # Hard memory ceiling if flooded by unique spoofed IPs
+        if len(self._hits) > self.max_tracked_ips:
+            oldest = sorted(self._hits.items(), key=lambda kv: kv[1][-1] if kv[1] else 0.0)
+            for ip, _ in oldest[: len(self._hits) - self.max_tracked_ips]:
+                self._hits.pop(ip, None)
+
+    def check_ip(self, client_ip: str) -> int | None:
+        """Record a hit for ``client_ip``. Returns retry-after seconds if over limit, else None."""
+        now = time.monotonic()
+        cutoff = now - self.window_seconds
+        with self._lock:
+            self._ops_since_gc += 1
+            if self._ops_since_gc >= 128 or len(self._hits) > self.max_tracked_ips:
+                self._evict_stale_locked(now)
+                self._ops_since_gc = 0
+
+            bucket = self._hits[client_ip]
+            while bucket and bucket[0] <= cutoff:
+                bucket.popleft()
+            if len(bucket) >= self.max_requests:
+                return max(1, int(self.window_seconds - (now - bucket[0])) + 1)
+            bucket.append(now)
+            return None
+
+    def consume_server_quota(self) -> bool:
+        """Consume 1 unit of daily UTC server-key quota. Returns False when cap is exhausted."""
+        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        with self._lock:
+            # Drop prior days to keep dict size O(1)
+            for day in list(self._daily_server_calls.keys()):
+                if day != today:
+                    self._daily_server_calls.pop(day, None)
+            if self._daily_server_calls[today] >= self.daily_server_cap:
+                return False
+            self._daily_server_calls[today] += 1
+            return True
+
+    def stats(self) -> dict[str, int]:
+        """Return non-PII operational quota and active-bucket stats."""
+        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        now = time.monotonic()
+        with self._lock:
+            self._evict_stale_locked(now)
+            used = int(self._daily_server_calls.get(today, 0))
+            return {
+                "active_rate_limit_ips": len(self._hits),
+                "daily_server_quota_used": used,
+                "daily_server_quota_limit": self.daily_server_cap,
+                "daily_server_quota_remaining": max(0, self.daily_server_cap - used),
+            }
+
+
+class OperationalMetrics:
+    """Thread-safe in-memory non-PII operational telemetry counters."""
+
+    def __init__(self) -> None:
+        self._started_at = time.monotonic()
+        self._lock = threading.Lock()
+        self._total_requests = 0
+        self._status_counts: Counter[str] = Counter()
+        self._dedup_tier1 = 0
+        self._dedup_tier2 = 0
+        self._novel_analyses = 0
+        self._graph_cache_hits = 0
+        self._graph_cache_misses = 0
+
+    def record_http(self, status_code: int) -> None:
+        with self._lock:
+            self._total_requests += 1
+            self._status_counts[str(status_code)] += 1
+
+    def record_dedup_tier1(self) -> None:
+        with self._lock:
+            self._dedup_tier1 += 1
+
+    def record_dedup_tier2(self) -> None:
+        with self._lock:
+            self._dedup_tier2 += 1
+
+    def record_novel_analysis(self) -> None:
+        with self._lock:
+            self._novel_analyses += 1
+
+    def record_graph_cache(self, *, hit: bool) -> None:
+        with self._lock:
+            if hit:
+                self._graph_cache_hits += 1
+            else:
+                self._graph_cache_misses += 1
+
+    def snapshot(self, limiter: RateLimiter) -> dict[str, Any]:
+        lim = limiter.stats()
+        with self._lock:
+            return {
+                "uptime_seconds": round(time.monotonic() - self._started_at, 2),
+                "total_requests": self._total_requests,
+                "status_counts": dict(self._status_counts),
+                "dedup_tier1_file_hits": self._dedup_tier1,
+                "dedup_tier2_text_hits": self._dedup_tier2,
+                "novel_analyses": self._novel_analyses,
+                "graph_cache_hits": self._graph_cache_hits,
+                "graph_cache_misses": self._graph_cache_misses,
+                **lim,
+            }

@@ -1,0 +1,1280 @@
+"""Application service layer for ClueHunter (graph state, masking, dedup, hunts, reports, intake).
+
+Separates domain orchestration cleanly from FastAPI HTTP routing so every operation is
+strongly typed, thread-safe, auditable, and testable independent of HTTP transport.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import re
+import tempfile
+import threading
+import time
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable
+
+from app.agent import HuntResult, HuntStep, run_hunt
+from app.config import Settings
+from app.extract import extract_cues, extract_indicators
+from app.languages import INDIAN_LANGUAGES, SUPPORTED_LANGUAGES, detect_script_language, normalize_language_code
+from app.link import Campaign, EvidenceItem, LinkEdge, LinkingResult, link_records
+from app.lookups import LookupService, is_ignored_shortener, validate_domain_for_lookup
+from app.models import MessageRecord, SourceType
+from app.report import (
+    build_campaign_warning,
+    defang_url,
+    generate_spoken_warning,
+    mask_indicator,
+    mask_phone,
+    mask_text_identifiers,
+    mask_upi,
+    sanitize_public_html,
+    translate_campaign_warning,
+)
+from app.sarvam import (
+    DOC_AI_MAX_FILE_BYTES,
+    SAARAS_MAX_DURATION_SECONDS,
+    SAARAS_MAX_FILE_BYTES,
+    SUPPORTED_AUDIO_EXTENSIONS,
+    SUPPORTED_DOC_EXTENSIONS,
+    SarvamAPIError,
+    SarvamClient,
+)
+from app.schemas import (
+    AnalyzeResponse,
+    CampaignSummaryOut,
+    CueOut,
+    EvidenceOut,
+    GraphEdgeOut,
+    GraphNodeOut,
+    GraphResponse,
+    HashCheckResponse,
+    HealthResponse,
+    HuntResponse,
+    HuntStepOut,
+    LanguageInfoOut,
+    MaskedIndicatorOut,
+    MessageDetailResponse,
+    OverviewResponse,
+    PassiveLookupResponse,
+    ReadinessResponse,
+    RecordMetaOut,
+    SharedIndicatorOut,
+    WarningResponse,
+)
+from app.security import OperationalMetrics, RateLimiter, validate_magic_bytes
+from app.stix import build_stix_bundle
+from app.storage import ClueStore, compute_bytes_sha256, compute_text_sha256
+
+ALLOWED_MEDIA_FILENAME_RE = re.compile(r"^S-\d{3}\.(png|wav)$")
+SHA256_HEX_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+ALLOWED_BULBUL_SPEAKERS = frozenset({"shubh", "priya", "aditya", "ritu", "rohan", "neha", "rahul", "pooja"})
+
+HERO_STORIES: list[dict[str, str]] = [
+    {
+        "seed_id": "S-001",
+        "title": "Hindi Screenshot Hunt (Campaign A)",
+        "description": "One Hindi WhatsApp screenshot uncovers a 13-message cross-language fake KYC operation.",
+    },
+    {
+        "seed_id": "S-010",
+        "title": "Prompt-Injection Defense",
+        "description": "Hostile scam text tries to hijack the agent and suppress links; guardrails block it.",
+    },
+    {
+        "seed_id": "S-024",
+        "title": "Hidden TLS Cert Cluster (Campaign C)",
+        "description": "Four different customs-fee domains linked via shared TLS certificate plus matching script.",
+    },
+    {
+        "seed_id": "S-028",
+        "title": "48h Registrar + Script Cluster (Campaign D)",
+        "description": "Three job-scam domains registered within 48 hours at the same registrar plus shared script.",
+    },
+]
+
+SARVAM_PRODUCTS: list[dict[str, str]] = [
+    {"name": "Document AI Parse", "endpoint": "POST /doc-ai/v1/job/parse", "role": "Reads scam screenshots in 10 Indian languages"},
+    {"name": "Saaras v4", "endpoint": "POST /speech-to-text", "role": "Transcribes scam call clips (<= 30s)"},
+    {"name": "Sarvam-105B", "endpoint": "POST /v2/chat/completions", "role": "Extracts verbatim cues & proposes passive hunt lookups"},
+    {"name": "Sarvam Translate", "endpoint": "POST /translate", "role": "Translates campaign alerts into 10 Indian languages"},
+    {"name": "Bulbul v3", "endpoint": "POST /text-to-speech", "role": "Synthesizes spoken campaign warnings (WAV)"},
+]
+
+
+# ── Typed Domain Errors (cleanly translated to uniform ErrorResponse by HTTP layer) ──
+
+
+class ServiceError(Exception):
+    """Base domain error with HTTP status code and machine-readable code."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int = 400,
+        code: str = "BAD_REQUEST",
+        headers: dict[str, str] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+        self.code = code
+        self.headers = headers or {}
+
+
+class NotFoundError(ServiceError):
+    def __init__(self, message: str) -> None:
+        super().__init__(message, status_code=404, code="NOT_FOUND")
+
+
+class ValidationErrorAPI(ServiceError):
+    def __init__(self, message: str, *, code: str = "VALIDATION_ERROR") -> None:
+        super().__init__(message, status_code=400, code=code)
+
+
+class AuthError(ServiceError):
+    def __init__(self, message: str) -> None:
+        super().__init__(message, status_code=401, code="UNAUTHORIZED")
+
+
+class PayloadTooLargeError(ServiceError):
+    def __init__(self, message: str) -> None:
+        super().__init__(message, status_code=413, code="PAYLOAD_TOO_LARGE")
+
+
+class RateLimitError(ServiceError):
+    def __init__(self, message: str, *, retry_after: int | None = None) -> None:
+        headers = {"Retry-After": str(retry_after)} if retry_after is not None else {}
+        super().__init__(message, status_code=429, code="RATE_LIMITED", headers=headers)
+
+
+class UpstreamAPIError(ServiceError):
+    def __init__(self, message: str) -> None:
+        super().__init__(message, status_code=502, code="UPSTREAM_SARVAM_ERROR")
+
+
+# ── Public PII Masking & Formatting Helpers ───────────────────────────────────
+
+
+def _load_json_if_exists(path: Path) -> Any:
+    if not path.is_file():
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def _mask_indicator_value(ind_type: str, value: str, *, defang: bool = True) -> str:
+    if ind_type == "phone":
+        return mask_phone(value)
+    if ind_type == "upi":
+        return mask_upi(value)
+    if defang and ind_type in {"domain", "url", "apk_link"}:
+        return defang_url(value)
+    return value
+
+
+def mask_evidence_item(item: EvidenceItem) -> EvidenceOut:
+    val = item.value
+    if val is not None:
+        if item.kind == "shared_phone":
+            val = mask_phone(val)
+        elif item.kind == "shared_upi":
+            val = mask_upi(val)
+        elif item.kind == "shared_domain":
+            val = defang_url(val)
+        else:
+            val = mask_text_identifiers(val, test_mode=True, defang_urls=True)
+    return EvidenceOut(
+        strength=item.strength,
+        kind=item.kind,
+        detail=mask_text_identifiers(item.detail, test_mode=True, defang_urls=True),
+        value=val,
+        fixture=item.fixture,
+    )
+
+
+def mask_edge(edge: LinkEdge) -> GraphEdgeOut:
+    return GraphEdgeOut(
+        id=f"{edge.source}__{edge.target}",
+        source=edge.source,
+        target=edge.target,
+        strength=edge.strength,
+        evidence=[mask_evidence_item(ev) for ev in edge.evidence],
+    )
+
+
+def mask_shared_indicators(items: list[dict[str, str]]) -> list[SharedIndicatorOut]:
+    return [
+        SharedIndicatorOut(
+            type=item.get("type", ""),
+            value=_mask_indicator_value(item.get("type", ""), item.get("value", ""), defang=True),
+            count=str(item.get("count", "0")),
+        )
+        for item in items
+    ]
+
+
+def _mask_nested_strings(obj: Any) -> Any:
+    if isinstance(obj, str):
+        return mask_text_identifiers(obj, test_mode=True, defang_urls=True)
+    if isinstance(obj, list):
+        return [_mask_nested_strings(x) for x in obj]
+    if isinstance(obj, dict):
+        return {str(k): _mask_nested_strings(v) for k, v in obj.items()}
+    return obj
+
+
+def _mask_hunt_argument(action: str, argument: str) -> str:
+    if action == "find_shared_indicator" and ":" in argument:
+        ind_type, raw_val = argument.split(":", 1)
+        return f"{ind_type}:{_mask_indicator_value(ind_type.strip().lower(), raw_val.strip(), defang=True)}"
+    if action in {"rdap_lookup", "cert_lookup", "feed_check"}:
+        return defang_url(argument)
+    return mask_text_identifiers(argument, test_mode=True, defang_urls=True)
+
+
+def _mask_hunt_step(step: HuntStep) -> HuntStepOut:
+    return HuntStepOut(
+        step=step.step,
+        hypothesis=mask_text_identifiers(step.hypothesis, test_mode=True, defang_urls=True),
+        action=step.action,
+        argument=_mask_hunt_argument(step.action, step.argument),
+        reason=mask_text_identifiers(step.reason, test_mode=True, defang_urls=True),
+        blocked=step.blocked,
+        block_reason=(
+            mask_text_identifiers(step.block_reason, test_mode=True, defang_urls=True)
+            if step.block_reason
+            else None
+        ),
+        observation=_mask_nested_strings(step.observation),
+        newly_discovered_ids=list(step.newly_discovered_ids),
+        elapsed_ms=step.elapsed_ms,
+    )
+
+
+def mask_hunt_result(
+    hunt: HuntResult,
+    *,
+    canonical_campaign_id: str | None,
+    cached_demo: bool = False,
+) -> HuntResponse:
+    resolved_camp_id = canonical_campaign_id if hunt.linked_campaign_id is not None else None
+    summary = mask_text_identifiers(hunt.summary, test_mode=True, defang_urls=True)
+    if resolved_camp_id and hunt.linked_campaign_id and resolved_camp_id != hunt.linked_campaign_id:
+        summary = summary.replace(hunt.linked_campaign_id, resolved_camp_id)
+
+    return HuntResponse(
+        seed_id=hunt.seed_id,
+        total_steps=hunt.total_steps,
+        stopped_reason=hunt.stopped_reason,
+        blocked_actions=hunt.blocked_actions,
+        safety_fallback_applied=hunt.safety_fallback_applied,
+        discovered_ids=list(hunt.discovered_ids),
+        linked_campaign_id=resolved_camp_id,
+        linked_member_ids=list(hunt.linked_member_ids),
+        confidence=hunt.confidence,
+        possible=hunt.possible,
+        edges=[mask_edge(e) for e in hunt.edges],
+        summary=summary,
+        steps=[_mask_hunt_step(s) for s in hunt.steps],
+        cached_demo=cached_demo,
+    )
+
+
+def build_1930_report_packet(
+    campaign: Campaign,
+    *,
+    warning_en: str,
+    warning_translated: str,
+    language_label: str,
+) -> str:
+    """Create a neutral, copyable masked packet suitable for 1930 / cybercrime.gov.in reporting."""
+    masked_inds = mask_shared_indicators(campaign.shared_indicators)
+    ind_lines = [
+        f"  - {item.type.upper()}: {item.value} (observed in {item.count} messages)"
+        for item in masked_inds
+    ] or ["  - Linked via passive domain metadata and tactic script correlation (see evidence graph)"]
+
+    tactics_str = ", ".join(t.replace("_", " ") for t in campaign.dominant_tactics) or "social engineering"
+    langs_str = ", ".join(campaign.languages)
+    return "\n".join(
+        [
+            f"CLUEHUNTER CYBER FRAUD CAMPAIGN SUMMARY ({campaign.id})",
+            f"Confidence: {campaign.confidence}{' (Possible - medium evidence only)' if campaign.possible else ''}",
+            f"Linked Messages: {len(campaign.message_ids)} ({', '.join(campaign.message_ids)})",
+            f"Languages Observed: {langs_str}",
+            f"Dominant Tactics: {tactics_str}",
+            "Masked / Defanged Shared Indicators:",
+            *ind_lines,
+            "",
+            f"Warning ({language_label}):",
+            warning_translated,
+            "",
+            "English Reference:",
+            warning_en,
+            "",
+            "Attribution Notice: ClueHunter tracks scam campaigns, not individuals. Phone numbers and UPI IDs "
+            "may be spoofed or belong to mule accounts. Report via National Cyber Crime Helpline 1930 or cybercrime.gov.in.",
+        ]
+    )
+
+
+@dataclass(frozen=True)
+class _GraphSnapshot:
+    records: list[MessageRecord]
+    by_id: dict[str, MessageRecord]
+    metas: dict[str, dict[str, Any]]
+    linking: LinkingResult
+    camp_by_msg: dict[str, Campaign]
+    etag: str
+
+
+class ClueHunterService:
+    """Core backend service managing SQLite state, caching, masking, Sarvam orchestration, and feeds."""
+
+    def __init__(
+        self,
+        *,
+        settings: Settings,
+        store: ClueStore | None = None,
+        sarvam_client: SarvamClient | None = None,
+        lookup_service: LookupService | None = None,
+        live_lookup_service: LookupService | None = None,
+        byok_client_factory: Callable[[str], SarvamClient] | None = None,
+        limiter: RateLimiter | None = None,
+        metrics: OperationalMetrics | None = None,
+    ) -> None:
+        self.settings = settings
+        self.store = store or ClueStore(settings.db_path)
+        self._owns_sarvam = sarvam_client is None
+        self.server_sarvam = sarvam_client or SarvamClient()
+        self.graph_lookup = lookup_service or LookupService(fixtures_dir=settings.fixtures_dir, allow_live=False)
+        self.live_lookup = live_lookup_service or LookupService(fixtures_dir=settings.fixtures_dir, allow_live=True)
+        self._byok_factory = byok_client_factory
+        self.limiter = limiter or RateLimiter(
+            max_requests=settings.rate_limit_max,
+            window_seconds=settings.rate_limit_window_seconds,
+            daily_server_cap=settings.daily_server_cap,
+        )
+        self.metrics = metrics or OperationalMetrics()
+
+        self._media_index: dict[str, dict[str, Any]] = {}
+        self._demo_hunts: dict[str, Any] = _load_json_if_exists(settings.demo_hunts_path) or {}
+        self._demo_warnings: dict[str, Any] = _load_json_if_exists(settings.demo_warnings_path) or {}
+        self._eval_summary: dict[str, Any] | None = _load_json_if_exists(settings.eval_summary_path)
+        self._benchmark_summary: dict[str, Any] | None = _load_json_if_exists(settings.benchmark_summary_path)
+
+        self._seed_demo_records_if_empty()
+
+        self._state_lock = threading.Lock()
+        self._snapshot: _GraphSnapshot | None = None
+        existing_user_nums = [
+            int(m.group(1))
+            for r in self.store.list_records()
+            if (m := re.match(r"^U-(\d+)$", r.id))
+        ]
+        self._next_user_seq = (max(existing_user_nums) + 1) if existing_user_nums else 1
+
+    def close(self) -> None:
+        if self._owns_sarvam:
+            self.server_sarvam.close()
+
+    def _seed_demo_records_if_empty(self) -> None:
+        raw = _load_json_if_exists(self.settings.demo_records_path)
+        if not isinstance(raw, list):
+            return
+        should_seed = self.store.count_records() == 0
+        for item in raw:
+            if not isinstance(item, dict) or not item.get("id"):
+                continue
+            rid = str(item["id"])
+            self._media_index[rid] = {
+                "media_file": item.get("media_file"),
+                "duration_seconds": item.get("duration_seconds"),
+            }
+            if should_seed:
+                rec = MessageRecord.model_validate(item)
+                self.store.save_record(
+                    rec,
+                    content_sha256=item.get("content_sha256"),
+                    text_sha256=item.get("text_sha256"),
+                    ocr_confidence=item.get("ocr_confidence"),
+                )
+
+    def _get_snapshot(self) -> _GraphSnapshot:
+        with self._state_lock:
+            if self._snapshot is not None:
+                self.metrics.record_graph_cache(hit=True)
+                return self._snapshot
+
+            self.metrics.record_graph_cache(hit=False)
+            records = self.store.list_records()
+            metas = self.store.list_record_metas()
+            by_id = {r.id: r for r in records}
+            linking = link_records(records, lookup_service=self.graph_lookup, use_cache=True)
+            camp_by_msg: dict[str, Campaign] = {}
+            for camp in linking.campaigns:
+                for mid in camp.message_ids:
+                    camp_by_msg[mid] = camp
+
+            # Deterministic ETag over record IDs, submission counts, and edge topology
+            fp_parts = [
+                f"{r.id}:{metas.get(r.id, {}).get('submission_count', 1)}"
+                for r in records
+            ]
+            fp_parts.extend(f"{e.source}>{e.target}:{e.strength}" for e in linking.edges)
+            etag_hash = hashlib.sha256("|".join(fp_parts).encode("utf-8")).hexdigest()[:20]
+
+            self._snapshot = _GraphSnapshot(
+                records=records,
+                by_id=by_id,
+                metas=metas,
+                linking=linking,
+                camp_by_msg=camp_by_msg,
+                etag=f'W/"graph-{etag_hash}"',
+            )
+            return self._snapshot
+
+    def invalidate_cache(self) -> None:
+        with self._state_lock:
+            self._snapshot = None
+
+    def _next_user_record_id(self) -> str:
+        with self._state_lock:
+            seq = self._next_user_seq
+            self._next_user_seq = seq + 1
+            return f"U-{seq:03d}"
+
+    def _enforce_ip_rate_limit(self, client_ip: str) -> None:
+        retry = self.limiter.check_ip(client_ip)
+        if retry is not None:
+            raise RateLimitError(
+                "Rate limit exceeded. Please wait briefly before running another live request.",
+                retry_after=retry,
+            )
+
+    def _resolve_live_client(
+        self,
+        *,
+        byok_key: str | None,
+        demo_passcode: str | None,
+        require_auth: bool,
+    ) -> tuple[SarvamClient, bool, str]:
+        cleaned_byok = (byok_key or "").strip()
+        if cleaned_byok:
+            if len(cleaned_byok) < 8 or any(ch in cleaned_byok for ch in ("\r", "\n")):
+                raise ValidationErrorAPI("Invalid X-Sarvam-Api-Key header format.")
+            client_obj = (
+                self._byok_factory(cleaned_byok)
+                if self._byok_factory is not None
+                else SarvamClient(api_key=cleaned_byok, use_cache=False)
+            )
+            client_obj.use_cache = False
+            return client_obj, True, "byok"
+
+        cleaned_pass = (demo_passcode or "").strip()
+        if (
+            self.settings.upload_passcode
+            and cleaned_pass
+            and hmac.compare_digest(cleaned_pass, self.settings.upload_passcode)
+        ):
+            return self.server_sarvam, False, "passcode"
+
+        if require_auth:
+            raise AuthError(
+                "Live upload requires either a valid X-Demo-Passcode or your own X-Sarvam-Api-Key (BYOK). "
+                "All 40 pre-computed demo messages, hunt traces, and warnings can be explored freely without a key."
+            )
+        return self.server_sarvam, False, "server_public"
+
+    def _serialize_message_detail(
+        self,
+        rec: MessageRecord,
+        *,
+        snap: _GraphSnapshot,
+    ) -> MessageDetailResponse:
+        camp = snap.camp_by_msg.get(rec.id)
+        meta = snap.metas.get(rec.id) or self.store.get_record_meta(rec.id) or {}
+        media_meta = self._media_index.get(rec.id) or {}
+        media_file = media_meta.get("media_file")
+        media_url = (
+            f"/media/{media_file}"
+            if media_file and ALLOWED_MEDIA_FILENAME_RE.match(str(media_file))
+            else None
+        )
+
+        masked_cues = [
+            CueOut(
+                type=c.type,
+                quote=mask_text_identifiers(c.quote, test_mode=True, defang_urls=True),
+                target=c.target,
+            )
+            for c in rec.cues
+        ]
+        node_edges = [
+            mask_edge(e)
+            for e in snap.linking.edges
+            if e.source == rec.id or e.target == rec.id
+        ]
+        lang_name = SUPPORTED_LANGUAGES[rec.language].name if rec.language in SUPPORTED_LANGUAGES else rec.language
+        return MessageDetailResponse(
+            id=rec.id,
+            source_type=rec.source_type,
+            origin=rec.origin,
+            language=rec.language,
+            language_name=lang_name,
+            campaign_id=camp.id if camp else None,
+            campaign_confidence=camp.confidence if camp else None,
+            campaign_possible=camp.possible if camp else False,
+            text_masked=mask_text_identifiers(rec.text, test_mode=True, defang_urls=True),
+            text_html_safe=sanitize_public_html(rec.text, test_mode=True, defang_urls=True),
+            indicators=[MaskedIndicatorOut(**mask_indicator(i, defang=True)) for i in rec.indicators],
+            cues=masked_cues,
+            media_url=media_url,
+            meta=RecordMetaOut(
+                content_sha256=meta.get("content_sha256"),
+                text_sha256=meta.get("text_sha256"),
+                submission_count=int(meta.get("submission_count", 1)),
+                created_at=meta.get("created_at"),
+                last_seen_at=meta.get("last_seen_at"),
+                ocr_confidence=meta.get("ocr_confidence"),
+                duration_seconds=media_meta.get("duration_seconds"),
+            ),
+            edges=node_edges,
+        )
+
+    # ── Public Service Operations ─────────────────────────────────────────────
+
+    def health(self) -> HealthResponse:
+        snap = self._get_snapshot()
+        return HealthResponse(
+            status="ok",
+            version=self.settings.app_version,
+            records=len(snap.records),
+            campaigns=len(snap.linking.campaigns),
+            unlinked=len(snap.linking.unlinked_ids),
+            byok_enabled=True,
+            passcode_enabled=bool(self.settings.upload_passcode),
+        )
+
+    def readiness(self) -> ReadinessResponse:
+        t0 = time.perf_counter()
+        db_ok = self.store.ping()
+        latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        if not db_ok:
+            return ReadinessResponse(
+                status="degraded",
+                sqlite_ok=False,
+                sqlite_latency_ms=latency_ms,
+                records_loaded=0,
+                campaigns_loaded=0,
+            )
+        snap = self._get_snapshot()
+        return ReadinessResponse(
+            status="ready",
+            sqlite_ok=True,
+            sqlite_latency_ms=latency_ms,
+            records_loaded=len(snap.records),
+            campaigns_loaded=len(snap.linking.campaigns),
+        )
+
+    def overview(self) -> OverviewResponse:
+        snap = self._get_snapshot()
+        lang_list = [
+            LanguageInfoOut(
+                code=spec.code,
+                name=spec.name,
+                native_name=spec.native_name,
+                script=spec.script,
+                indian_language=spec.indian_language,
+            )
+            for spec in SUPPORTED_LANGUAGES.values()
+        ]
+        return OverviewResponse(
+            app=self.settings.app_name,
+            version=self.settings.app_version,
+            tagline="One scam message in. The whole campaign out.",
+            synthetic_demo_notice=(
+                "Pre-loaded messages S-001 through S-040 are synthetic demo data using .example domains "
+                "and impossible +91 00000 00XXX phone numbers. ClueHunter tracks campaigns, never individuals."
+            ),
+            sarvam_products=SARVAM_PRODUCTS,
+            languages=lang_list,
+            indian_language_count=len(INDIAN_LANGUAGES),
+            counts={
+                "total_messages": len(snap.records),
+                "campaigns": len(snap.linking.campaigns),
+                "edges": len(snap.linking.edges),
+                "unlinked": len(snap.linking.unlinked_ids),
+                "by_source_type": dict(Counter(r.source_type for r in snap.records)),
+                "by_language": dict(Counter(r.language for r in snap.records)),
+            },
+            hero_stories=HERO_STORIES,
+            eval_summary=self._eval_summary,
+            benchmark_summary=self._benchmark_summary,
+            upload_policy={
+                "passcode_enabled": bool(self.settings.upload_passcode),
+                "byok_enabled": True,
+                "consent_required": True,
+                "max_image_mb": DOC_AI_MAX_FILE_BYTES // (1024 * 1024),
+                "max_audio_mb": SAARAS_MAX_FILE_BYTES // (1024 * 1024),
+                "max_audio_seconds": int(SAARAS_MAX_DURATION_SECONDS),
+                "recommended_image_floor_px": self.settings.low_clarity_width_px,
+            },
+        )
+
+    def get_graph(
+        self,
+        *,
+        language: str | None = None,
+        source_type: str | None = None,
+        confidence: str | None = None,
+        campaign_id: str | None = None,
+    ) -> tuple[GraphResponse, str]:
+        snap = self._get_snapshot()
+
+        norm_lang: str | None = None
+        if language and language.strip().lower() not in {"all", ""}:
+            try:
+                norm_lang = normalize_language_code(language)
+            except ValueError as exc:
+                raise ValidationErrorAPI(str(exc)) from exc
+
+        norm_source = source_type.strip().lower() if source_type and source_type.strip().lower() != "all" else None
+        if norm_source and norm_source not in {"text", "screenshot", "audio"}:
+            raise ValidationErrorAPI("source_type must be text, screenshot, or audio.")
+
+        norm_conf = confidence.strip().capitalize() if confidence and confidence.strip().lower() != "all" else None
+        if norm_conf and norm_conf not in {"High", "Medium", "Low"}:
+            raise ValidationErrorAPI("confidence must be High, Medium, or Low.")
+
+        norm_camp = campaign_id.strip().upper() if campaign_id and campaign_id.strip().lower() != "all" else None
+
+        filter_sig = f"{norm_lang}|{norm_source}|{norm_conf}|{norm_camp}"
+        etag_full = (
+            snap.etag
+            if not any((norm_lang, norm_source, norm_conf, norm_camp))
+            else f'W/"graph-{hashlib.sha256((snap.etag + filter_sig).encode()).hexdigest()[:20]}"'
+        )
+
+        filtered_nodes: list[GraphNodeOut] = []
+        included_ids: set[str] = set()
+        for rec in snap.records:
+            camp = snap.camp_by_msg.get(rec.id)
+            if norm_lang and rec.language != norm_lang:
+                continue
+            if norm_source and rec.source_type != norm_source:
+                continue
+            if norm_conf and (camp is None or camp.confidence != norm_conf):
+                continue
+            if norm_camp and (camp is None or camp.id != norm_camp):
+                continue
+
+            included_ids.add(rec.id)
+            meta = snap.metas.get(rec.id) or {}
+            media_meta = self._media_index.get(rec.id) or {}
+            media_file = media_meta.get("media_file")
+            preview_full = mask_text_identifiers(rec.text, test_mode=True, defang_urls=True)
+            preview = re.sub(r"\s+", " ", preview_full).strip()
+            if len(preview) > 130:
+                preview = preview[:127].rstrip() + "..."
+
+            filtered_nodes.append(
+                GraphNodeOut(
+                    id=rec.id,
+                    source_type=rec.source_type,
+                    origin=rec.origin,
+                    language=rec.language,
+                    campaign_id=camp.id if camp else None,
+                    campaign_confidence=camp.confidence if camp else None,
+                    campaign_possible=camp.possible if camp else False,
+                    indicator_count=len(rec.indicators),
+                    cue_count=len(rec.cues),
+                    indicators=[MaskedIndicatorOut(**mask_indicator(i, defang=True)) for i in rec.indicators],
+                    tactics=sorted({c.type for c in rec.cues}),
+                    text_preview=preview,
+                    media_url=f"/media/{media_file}" if media_file else None,
+                    submission_count=int(meta.get("submission_count", 1)),
+                    ocr_confidence=meta.get("ocr_confidence"),
+                )
+            )
+
+        filtered_edges = [
+            mask_edge(e)
+            for e in snap.linking.edges
+            if e.source in included_ids and e.target in included_ids
+        ]
+
+        campaigns_out: list[CampaignSummaryOut] = []
+        for camp in snap.linking.campaigns:
+            matching_members = [m for m in camp.message_ids if m in included_ids]
+            if not matching_members:
+                continue
+            campaigns_out.append(
+                CampaignSummaryOut(
+                    id=camp.id,
+                    size=len(camp.message_ids),
+                    visible_size=len(matching_members),
+                    message_ids=matching_members,
+                    confidence=camp.confidence,
+                    possible=camp.possible,
+                    shared_indicators=mask_shared_indicators(camp.shared_indicators),
+                    dominant_tactics=camp.dominant_tactics,
+                    languages=camp.languages,
+                )
+            )
+
+        response = GraphResponse(
+            campaigns=campaigns_out,
+            nodes=filtered_nodes,
+            edges=filtered_edges,
+            unlinked_ids=[uid for uid in snap.linking.unlinked_ids if uid in included_ids],
+            total_nodes=len(filtered_nodes),
+            total_edges=len(filtered_edges),
+            etag=etag_full,
+            filters_applied={
+                "language": norm_lang,
+                "source_type": norm_source,
+                "confidence": norm_conf,
+                "campaign_id": norm_camp,
+            },
+        )
+        return response, etag_full
+
+    def get_message_detail(self, record_id: str) -> MessageDetailResponse:
+        snap = self._get_snapshot()
+        rec = snap.by_id.get(record_id) or snap.by_id.get(record_id.strip().upper())
+        if rec is None:
+            raise NotFoundError(f"Message '{record_id}' not found.")
+        return self._serialize_message_detail(rec, snap=snap)
+
+    def check_hash(self, sha256: str) -> HashCheckResponse:
+        cleaned = sha256.strip().lower()
+        if not SHA256_HEX_RE.match(cleaned):
+            raise ValidationErrorAPI("Invalid SHA-256 digest (expected 64 hex characters).")
+
+        hit = self.store.find_by_content_sha256(cleaned)
+        tier: str = "content_sha256"
+        if hit is None:
+            hit = self.store.find_by_text_sha256(cleaned)
+            tier = "text_sha256"
+        if hit is None:
+            return HashCheckResponse(found=False, sha256=cleaned)
+
+        snap = self._get_snapshot()
+        camp = snap.camp_by_msg.get(hit.id)
+        meta = snap.metas.get(hit.id) or self.store.get_record_meta(hit.id) or {}
+        return HashCheckResponse(
+            found=True,
+            sha256=cleaned,
+            tier=tier,  # type: ignore[arg-type]
+            message_id=hit.id,
+            source_type=hit.source_type,
+            language=hit.language,
+            campaign_id=camp.id if camp else None,
+            campaign_confidence=camp.confidence if camp else None,
+            campaign_possible=camp.possible if camp else False,
+            submission_count=int(meta.get("submission_count", 1)),
+            last_seen_at=meta.get("last_seen_at"),
+        )
+
+    def resolve_hunt(
+        self,
+        seed_id: str,
+        *,
+        client_ip: str,
+        live_lookups: bool = False,
+        force_live: bool = False,
+        byok_key: str | None = None,
+        demo_passcode: str | None = None,
+    ) -> HuntResponse:
+        snap = self._get_snapshot()
+        resolved_seed = seed_id if seed_id in snap.by_id else seed_id.strip().upper()
+        if resolved_seed not in snap.by_id:
+            raise NotFoundError(f"Message '{seed_id}' not found.")
+
+        canonical_camp = snap.camp_by_msg.get(resolved_seed)
+        canonical_camp_id = canonical_camp.id if canonical_camp else None
+
+        if not force_live and not live_lookups and resolved_seed in self._demo_hunts:
+            cached_payload = self._demo_hunts[resolved_seed]
+            demo_members = set(cached_payload.get("linked_member_ids") or [])
+            current_members = set(canonical_camp.message_ids) if canonical_camp else {resolved_seed}
+            if demo_members == current_members:
+                hunt_obj = HuntResult.model_validate(cached_payload)
+                return mask_hunt_result(
+                    hunt_obj,
+                    canonical_campaign_id=canonical_camp_id,
+                    cached_demo=True,
+                )
+
+        self._enforce_ip_rate_limit(client_ip)
+        client, should_close, auth_mode = self._resolve_live_client(
+            byok_key=byok_key,
+            demo_passcode=demo_passcode,
+            require_auth=False,
+        )
+        if auth_mode != "byok" and not self.limiter.consume_server_quota():
+            raise RateLimitError(
+                "Daily server API budget reached. Supply X-Sarvam-Api-Key (BYOK) to continue running live hunts."
+            )
+
+        lookup_svc = self.live_lookup if live_lookups else self.graph_lookup
+        try:
+            hunt_obj = run_hunt(
+                resolved_seed,
+                snap.records,
+                client=client,
+                lookup_service=lookup_svc,
+                use_cache=(auth_mode != "byok"),
+            )
+        except SarvamAPIError as exc:
+            raise UpstreamAPIError(f"Sarvam Hunt Agent error: {exc}") from exc
+        finally:
+            if should_close:
+                client.close()
+
+        return mask_hunt_result(
+            hunt_obj,
+            canonical_campaign_id=canonical_camp_id,
+            cached_demo=False,
+        )
+
+    def _get_campaign_warning_tuple(
+        self,
+        campaign_id: str,
+        language: str,
+        *,
+        client_ip: str,
+        byok_key: str | None,
+        demo_passcode: str | None,
+    ) -> tuple[Campaign, str, str, str, bool]:
+        try:
+            norm_lang = normalize_language_code(language)
+        except ValueError as exc:
+            raise ValidationErrorAPI(str(exc)) from exc
+
+        snap = self._get_snapshot()
+        camp = next((c for c in snap.linking.campaigns if c.id == campaign_id.strip().upper()), None)
+        if camp is None:
+            raise NotFoundError(f"Campaign '{campaign_id}' not found.")
+
+        warning_en = build_campaign_warning(
+            campaign_id=camp.id,
+            message_count=len(camp.message_ids),
+            tactics=camp.dominant_tactics,
+            confidence=camp.confidence,
+        )
+        if norm_lang == "en-IN":
+            return camp, norm_lang, warning_en, warning_en, True
+
+        cached_camp = (self._demo_warnings.get("campaigns") or {}).get(camp.id)
+        if isinstance(cached_camp, dict) and int(cached_camp.get("message_count", -1)) == len(camp.message_ids):
+            pre = (cached_camp.get("translations") or {}).get(norm_lang)
+            if isinstance(pre, str) and pre.strip():
+                return camp, norm_lang, warning_en, pre, True
+
+        self._enforce_ip_rate_limit(client_ip)
+        client, should_close, auth_mode = self._resolve_live_client(
+            byok_key=byok_key,
+            demo_passcode=demo_passcode,
+            require_auth=False,
+        )
+        is_cached = auth_mode != "byok" and client.has_cached_translation(
+            warning_en, target_language_code=norm_lang
+        )
+        if auth_mode != "byok" and not is_cached and not self.limiter.consume_server_quota():
+            raise RateLimitError(
+                "Daily server API budget reached. Supply X-Sarvam-Api-Key (BYOK) for live translation."
+            )
+        try:
+            tr = translate_campaign_warning(
+                warning_en,
+                target_language=norm_lang,
+                client=client,
+                use_cache=(auth_mode != "byok"),
+            )
+            return camp, norm_lang, warning_en, tr["translated_text"], bool(tr.get("cached"))
+        except SarvamAPIError as exc:
+            raise UpstreamAPIError(f"Sarvam Translate error: {exc}") from exc
+        finally:
+            if should_close:
+                client.close()
+
+    def build_warning_report(
+        self,
+        *,
+        campaign_id: str,
+        language: str,
+        client_ip: str,
+        byok_key: str | None = None,
+        demo_passcode: str | None = None,
+    ) -> WarningResponse:
+        camp, norm_lang, warning_en, warning_tr, cached = self._get_campaign_warning_tuple(
+            campaign_id,
+            language,
+            client_ip=client_ip,
+            byok_key=byok_key,
+            demo_passcode=demo_passcode,
+        )
+        lang_spec = SUPPORTED_LANGUAGES[norm_lang]
+        return WarningResponse(
+            campaign_id=camp.id,
+            confidence=camp.confidence,
+            possible=camp.possible,
+            message_count=len(camp.message_ids),
+            language=norm_lang,
+            language_name=lang_spec.name,
+            native_name=lang_spec.native_name,
+            warning_en=warning_en,
+            warning_translated=warning_tr,
+            report_1930_packet=build_1930_report_packet(
+                camp,
+                warning_en=warning_en,
+                warning_translated=warning_tr,
+                language_label=f"{lang_spec.name} ({norm_lang})",
+            ),
+            cached=cached,
+        )
+
+    def synthesize_warning_speech(
+        self,
+        *,
+        campaign_id: str,
+        language: str,
+        speaker: str,
+        client_ip: str,
+        byok_key: str | None = None,
+        demo_passcode: str | None = None,
+    ) -> tuple[bytes, str, str, bool]:
+        norm_speaker = speaker.strip().lower()
+        if norm_speaker not in ALLOWED_BULBUL_SPEAKERS:
+            raise ValidationErrorAPI(
+                f"Unsupported speaker '{speaker}'. Allowed: {', '.join(sorted(ALLOWED_BULBUL_SPEAKERS))}"
+            )
+
+        camp, norm_lang, _, warning_tr, _ = self._get_campaign_warning_tuple(
+            campaign_id,
+            language,
+            client_ip=client_ip,
+            byok_key=byok_key,
+            demo_passcode=demo_passcode,
+        )
+
+        self._enforce_ip_rate_limit(client_ip)
+        client, should_close, auth_mode = self._resolve_live_client(
+            byok_key=byok_key,
+            demo_passcode=demo_passcode,
+            require_auth=False,
+        )
+        is_cached = auth_mode != "byok" and client.has_cached_speech(
+            warning_tr, language_code=norm_lang, speaker=norm_speaker
+        )
+        if auth_mode != "byok" and not is_cached and not self.limiter.consume_server_quota():
+            raise RateLimitError(
+                "Daily server API budget reached. Supply X-Sarvam-Api-Key (BYOK) for live Bulbul TTS."
+            )
+        try:
+            spoken = generate_spoken_warning(
+                warning_tr,
+                language_code=norm_lang,
+                client=client,
+                speaker=norm_speaker,
+                use_cache=(auth_mode != "byok"),
+            )
+            return spoken["audio_bytes"], camp.id, norm_lang, bool(spoken.get("cached"))
+        except SarvamAPIError as exc:
+            raise UpstreamAPIError(f"Sarvam Bulbul TTS error: {exc}") from exc
+        finally:
+            if should_close:
+                client.close()
+
+    def get_stix_bundle(self) -> tuple[dict[str, Any], str]:
+        snap = self._get_snapshot()
+        return build_stix_bundle(snap.linking, snap.by_id, self.graph_lookup)
+
+    def passive_domain_lookup(self, *, domain: str, client_ip: str) -> PassiveLookupResponse:
+        self._enforce_ip_rate_limit(client_ip)
+        try:
+            norm = validate_domain_for_lookup(domain)
+        except ValueError as exc:
+            raise ValidationErrorAPI(str(exc)) from exc
+
+        if is_ignored_shortener(norm):
+            return PassiveLookupResponse(
+                domain=norm,
+                domain_defanged=defang_url(norm),
+                ignored_shortener=True,
+                passive_only=True,
+                note="URL shortener domain is ignored for campaign linking (never proves shared operators).",
+            )
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            rdap_fut = pool.submit(self.live_lookup.rdap_lookup, norm, use_cache=True)
+            cert_fut = pool.submit(self.live_lookup.cert_lookup, norm, use_cache=True)
+            rdap = rdap_fut.result()
+            certs = cert_fut.result()
+
+        return PassiveLookupResponse(
+            domain=norm,
+            domain_defanged=defang_url(norm),
+            ignored_shortener=False,
+            passive_only=True,
+            rdap=rdap,
+            certs=certs,
+        )
+
+    def analyze_submission(
+        self,
+        *,
+        consent: bool,
+        source_type: str,
+        language: str,
+        text: str | None,
+        image_width: int | None,
+        upload_filename: str | None,
+        upload_bytes: bytes | None,
+        upload_exceeded_limit: bool,
+        client_ip: str,
+        byok_key: str | None,
+        demo_passcode: str | None,
+    ) -> AnalyzeResponse:
+        if not consent:
+            raise ValidationErrorAPI(
+                "Explicit consent is required: confirm that submitted content may be sent to Sarvam AI APIs "
+                "for extraction and deleted immediately after processing.",
+                code="CONSENT_REQUIRED",
+            )
+
+        norm_source = source_type.strip().lower()
+        if norm_source not in {"text", "screenshot", "audio"}:
+            raise ValidationErrorAPI("source_type must be one of: text, screenshot, audio.")
+
+        client, should_close, auth_mode = self._resolve_live_client(
+            byok_key=byok_key,
+            demo_passcode=demo_passcode,
+            require_auth=True,
+        )
+        try:
+            self._enforce_ip_rate_limit(client_ip)
+
+            cleaned_lang = language.strip()
+            if cleaned_lang.lower() in {"", "unknown", "auto"}:
+                resolved_lang = "unknown"
+            else:
+                try:
+                    resolved_lang = normalize_language_code(cleaned_lang)
+                except ValueError as exc:
+                    raise ValidationErrorAPI(str(exc)) from exc
+
+            use_disk_cache = auth_mode != "byok"
+            ocr_confidence: float | None = None
+            low_clarity_ocr = False
+            ocr_warnings: list[str] = []
+
+            if norm_source == "text":
+                raw_text = (text or "").strip()
+                if not raw_text:
+                    raise ValidationErrorAPI("text is required when source_type='text'.")
+                if len(raw_text) > self.settings.max_text_chars:
+                    raise PayloadTooLargeError(
+                        f"Text exceeds maximum length of {self.settings.max_text_chars} characters."
+                    )
+
+                content_sha = compute_text_sha256(raw_text)
+                text_sha: str | None = content_sha
+
+                existing = self.store.find_by_content_sha256(content_sha) or self.store.find_by_text_sha256(text_sha)
+                if existing is not None:
+                    self.metrics.record_dedup_tier2()
+                    new_count = self.store.increment_submission(existing.id)
+                    self.invalidate_cache()
+                    snap = self._get_snapshot()
+                    return AnalyzeResponse(
+                        dedup_hit=True,
+                        dedup_tier="text_sha256",
+                        submission_count=new_count,
+                        auth_mode=auth_mode,  # type: ignore[arg-type]
+                        low_clarity_ocr=False,
+                        record=self._serialize_message_detail(existing, snap=snap),
+                    )
+
+                if auth_mode != "byok" and not self.limiter.consume_server_quota():
+                    raise RateLimitError(
+                        "Daily server API budget reached. Provide your own X-Sarvam-Api-Key (BYOK)."
+                    )
+
+                extracted_text = raw_text
+                if resolved_lang == "unknown":
+                    resolved_lang = detect_script_language(extracted_text, default="hi-IN")
+            else:
+                if upload_filename is None or upload_bytes is None:
+                    raise ValidationErrorAPI(f"file upload is required when source_type='{norm_source}'.")
+
+                orig_name = Path(upload_filename or "upload").name
+                ext = Path(orig_name).suffix.lower()
+                allowed_exts = SUPPORTED_DOC_EXTENSIONS if norm_source == "screenshot" else SUPPORTED_AUDIO_EXTENSIONS
+                max_bytes = DOC_AI_MAX_FILE_BYTES if norm_source == "screenshot" else SAARAS_MAX_FILE_BYTES
+                if ext not in allowed_exts:
+                    raise ValidationErrorAPI(
+                        f"Unsupported {norm_source} extension '{ext or '(none)'}'. "
+                        f"Supported: {', '.join(sorted(allowed_exts))}"
+                    )
+                if upload_exceeded_limit or len(upload_bytes) > max_bytes:
+                    raise PayloadTooLargeError(
+                        f"Uploaded {norm_source} exceeds maximum size of {max_bytes // (1024 * 1024)} MB."
+                    )
+                if not upload_bytes:
+                    raise ValidationErrorAPI("Uploaded file is empty (0 bytes).")
+
+                # Validate real file signature magic bytes BEFORE disk IO or Sarvam API calls
+                try:
+                    validate_magic_bytes(upload_bytes, ext)
+                except ValueError as exc:
+                    raise ValidationErrorAPI(str(exc), code="INVALID_FILE_SIGNATURE") from exc
+
+                # Tier 1 VirusTotal file-hash dedup
+                content_sha = compute_bytes_sha256(upload_bytes)
+                existing_file = self.store.find_by_content_sha256(content_sha)
+                if existing_file is not None:
+                    self.metrics.record_dedup_tier1()
+                    new_count = self.store.increment_submission(existing_file.id)
+                    self.invalidate_cache()
+                    snap = self._get_snapshot()
+                    return AnalyzeResponse(
+                        dedup_hit=True,
+                        dedup_tier="content_sha256",
+                        submission_count=new_count,
+                        auth_mode=auth_mode,  # type: ignore[arg-type]
+                        low_clarity_ocr=False,
+                        record=self._serialize_message_detail(existing_file, snap=snap),
+                    )
+
+                if auth_mode != "byok" and not self.limiter.consume_server_quota():
+                    raise RateLimitError(
+                        "Daily server API budget reached. Provide your own X-Sarvam-Api-Key (BYOK)."
+                    )
+
+                with tempfile.TemporaryDirectory(prefix="cluehunter_upload_") as tmpdir:
+                    temp_path = Path(tmpdir) / f"upload{ext}"
+                    temp_path.write_bytes(upload_bytes)
+                    try:
+                        if norm_source == "screenshot":
+                            doc_lang = "hi-IN" if resolved_lang == "unknown" else resolved_lang
+                            parsed = client.parse_document(temp_path, language=doc_lang, use_cache=use_disk_cache)
+                            extracted_text = parsed["text"]
+                            resolved_lang = doc_lang
+                            ocr_confidence = parsed.get("ocr_confidence")
+
+                            reported_width = image_width
+                            results_obj = parsed.get("results") if isinstance(parsed.get("results"), dict) else {}
+                            for doc in results_obj.get("documents") or []:
+                                if isinstance(doc, dict):
+                                    if doc.get("partial"):
+                                        ocr_warnings.append("Document AI reported partial OCR completion.")
+                                    for warn in doc.get("warnings") or []:
+                                        ocr_warnings.append(str(warn))
+                                    for page in doc.get("pages") or []:
+                                        if isinstance(page, dict) and isinstance(page.get("image_width"), (int, float)):
+                                            reported_width = int(page["image_width"])
+                                            break
+                            if reported_width is not None and reported_width < self.settings.low_clarity_width_px:
+                                low_clarity_ocr = True
+                                ocr_warnings.append(
+                                    f"Low image width ({reported_width}px < {self.settings.low_clarity_width_px}px); "
+                                    "OCR accuracy may drop."
+                                )
+                            if ocr_confidence is not None and ocr_confidence < 0.7:
+                                low_clarity_ocr = True
+                            if not extracted_text.strip():
+                                low_clarity_ocr = True
+                                ocr_warnings.append("No readable text was extracted from this image.")
+                        else:
+                            stt = client.transcribe_audio(
+                                temp_path, language_code=resolved_lang, use_cache=use_disk_cache
+                            )
+                            extracted_text = stt["transcript"]
+                            if stt.get("empty_transcript") or not extracted_text.strip():
+                                ocr_warnings.append("No speech was detected in this audio clip.")
+                            detected = stt.get("language_code")
+                            if resolved_lang == "unknown":
+                                if detected:
+                                    try:
+                                        resolved_lang = normalize_language_code(str(detected))
+                                    except ValueError:
+                                        resolved_lang = detect_script_language(extracted_text, default="hi-IN")
+                                else:
+                                    resolved_lang = detect_script_language(extracted_text, default="hi-IN")
+                    except ValueError as exc:
+                        raise ValidationErrorAPI(str(exc)) from exc
+                    except SarvamAPIError as exc:
+                        raise UpstreamAPIError(f"Sarvam intake error: {exc}") from exc
+
+                # Tier 2 text_sha256 dedup (catches WhatsApp re-compressed screenshots!)
+                text_sha = compute_text_sha256(extracted_text) if extracted_text.strip() else None
+                if text_sha:
+                    existing_text = self.store.find_by_text_sha256(text_sha)
+                    if existing_text is not None:
+                        self.metrics.record_dedup_tier2()
+                        new_count = self.store.increment_submission(existing_text.id)
+                        self.invalidate_cache()
+                        snap = self._get_snapshot()
+                        return AnalyzeResponse(
+                            dedup_hit=True,
+                            dedup_tier="text_sha256",
+                            submission_count=new_count,
+                            auth_mode=auth_mode,  # type: ignore[arg-type]
+                            low_clarity_ocr=low_clarity_ocr,
+                            ocr_warnings=ocr_warnings,
+                            record=self._serialize_message_detail(existing_text, snap=snap),
+                        )
+
+            # Novel message -> deterministic regex + fast Sarvam-105B (reasoning_effort="none")
+            self.metrics.record_novel_analysis()
+            indicators = extract_indicators(extracted_text, test_mode=self.settings.test_mode)
+            cues = extract_cues(
+                extracted_text,
+                client,
+                use_cache=use_disk_cache,
+                reasoning_effort="none",
+            )
+            record_id = self._next_user_record_id()
+            source_typed: SourceType = norm_source  # type: ignore[assignment]
+            new_record = MessageRecord(
+                id=record_id,
+                source_type=source_typed,
+                origin="real",
+                language=resolved_lang,
+                text=extracted_text,
+                indicators=indicators,
+                cues=cues,
+            )
+            self.store.save_record(
+                new_record,
+                content_sha256=content_sha,
+                text_sha256=text_sha,
+                ocr_confidence=ocr_confidence,
+            )
+            self.invalidate_cache()
+            snap = self._get_snapshot()
+            return AnalyzeResponse(
+                dedup_hit=False,
+                dedup_tier=None,
+                submission_count=1,
+                auth_mode=auth_mode,  # type: ignore[arg-type]
+                low_clarity_ocr=low_clarity_ocr,
+                ocr_warnings=ocr_warnings,
+                record=self._serialize_message_detail(new_record, snap=snap),
+            )
+        finally:
+            if should_close:
+                client.close()
