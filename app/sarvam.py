@@ -18,6 +18,7 @@ import mimetypes
 import os
 import re
 import subprocess
+import threading
 import time
 import wave
 import zipfile
@@ -79,10 +80,9 @@ def strip_reasoning_and_fences(raw_text: str) -> str:
 
 
 def probe_audio_duration_seconds(file_path: Path) -> float | None:
-    """Return audio duration in seconds without loading heavy libraries.
+    """Return audio duration in seconds using pure-Python ``mutagen`` / ``wave``, falling back to ``ffprobe``.
 
-    Uses Python's stdlib ``wave`` module for WAV files and falls back to ``ffprobe``
-    for MP3/OGG/M4A if available.
+    Avoids requiring ``ffmpeg`` inside slim Docker images while supporting WAV, MP3, OGG, Opus, M4A, and FLAC.
     """
     if file_path.suffix.lower() == ".wav":
         try:
@@ -93,6 +93,17 @@ def probe_audio_duration_seconds(file_path: Path) -> float | None:
                     return frames / float(rate)
         except (wave.Error, OSError):
             pass
+
+    try:
+        from mutagen import File as MutagenFile  # type: ignore[import-untyped]
+
+        audio = MutagenFile(str(file_path))
+        if audio is not None and getattr(audio, "info", None) is not None:
+            length = getattr(audio.info, "length", None)
+            if isinstance(length, (int, float)):
+                return float(length)
+    except Exception:
+        pass
 
     try:
         proc = subprocess.run(
@@ -199,6 +210,28 @@ def _extract_text_from_doc_ai_results(results: dict[str, Any]) -> str:
     return ""
 
 
+def _extract_doc_ai_confidence(results: dict[str, Any]) -> float | None:
+    """Compute mean block confidence (0.0-1.0) from Document AI /results when reported."""
+    scores: list[float] = []
+    documents = results.get("documents")
+    if isinstance(documents, list):
+        for doc in documents:
+            if not isinstance(doc, dict):
+                continue
+            for page in doc.get("pages") or []:
+                if not isinstance(page, dict):
+                    continue
+                for block in page.get("blocks") or []:
+                    if not isinstance(block, dict):
+                        continue
+                    conf = block.get("confidence")
+                    if isinstance(conf, (int, float)) and 0.0 <= float(conf) <= 1.0:
+                        scores.append(float(conf))
+    if not scores:
+        return None
+    return round(sum(scores) / len(scores), 4)
+
+
 def _extract_text_from_zip_bytes(zip_bytes: bytes) -> str:
     """Extract markdown/text/json content from a Sarvam Document AI ZIP archive."""
     parts: list[str] = []
@@ -249,12 +282,29 @@ class SarvamClient:
         cache_dir: str | Path | None = None,
         timeout: float = 30.0,
         http_client: httpx.Client | None = None,
+        use_cache: bool = True,
     ) -> None:
         self.api_key = api_key if api_key is not None else os.getenv("SARVAM_API_KEY", "").strip()
         self.base_url = (base_url or os.getenv("SARVAM_BASE_URL") or DEFAULT_BASE_URL).rstrip("/")
         self.cache_dir = Path(cache_dir or os.getenv("CLUEHUNTER_CACHE_DIR") or DEFAULT_CACHE_DIR)
         self.timeout = timeout
+        self.use_cache = use_cache
         self._external_client = http_client
+        self._pooled_client: httpx.Client | None = None
+        self._client_lock = threading.Lock()
+
+    def close(self) -> None:
+        """Close the internal keep-alive HTTP connection pool if opened."""
+        with self._client_lock:
+            if self._pooled_client is not None:
+                self._pooled_client.close()
+                self._pooled_client = None
+
+    def __enter__(self) -> SarvamClient:
+        return self
+
+    def __exit__(self, *_: Any) -> None:
+        self.close()
 
     def _require_api_key(self) -> str:
         if not self.api_key or self.api_key == "your_sarvam_api_key_here":
@@ -301,7 +351,13 @@ class SarvamClient:
     def _client_context(self) -> httpx.Client:
         if self._external_client is not None:
             return self._external_client
-        return httpx.Client(timeout=self.timeout)
+        with self._client_lock:
+            if self._pooled_client is None or self._pooled_client.is_closed:
+                self._pooled_client = httpx.Client(
+                    timeout=self.timeout,
+                    limits=httpx.Limits(max_connections=10, max_keepalive_connections=5),
+                )
+            return self._pooled_client
 
     def _request_json(
         self,
@@ -357,11 +413,15 @@ class SarvamClient:
         *,
         language: str = "hi-IN",
         output_format: str = "md",
-        poll_interval: float = 1.5,
+        poll_interval: float | None = None,
         max_wait_seconds: float = 90.0,
         use_cache: bool = True,
     ) -> dict[str, Any]:
-        """Parse an image or PDF with Sarvam Document AI (POST /doc-ai/v1/job/parse)."""
+        """Parse an image or PDF with Sarvam Document AI (POST /doc-ai/v1/job/parse).
+
+        Uses adaptive polling (0.5s -> 0.75s -> 1.0s -> 1.5s) by default unless ``poll_interval``
+        is explicitly specified.
+        """
         path = Path(file_path)
         file_bytes = _validate_upload_file(
             path,
@@ -381,120 +441,128 @@ class SarvamClient:
             }
         )
 
-        if use_cache:
+        effective_cache = self.use_cache and use_cache
+        if effective_cache:
             cached = self._read_cache("doc_ai_parse", cache_key)
             if cached is not None:
+                if "ocr_confidence" not in cached and isinstance(cached.get("results"), dict):
+                    cached = {**cached, "ocr_confidence": _extract_doc_ai_confidence(cached["results"])}
                 return {**cached, "cached": True}
 
         headers = self._headers()
-        own_client = self._external_client is None
         client = self._client_context()
-        try:
-            submit_payload = self._request_json(
-                client,
-                "POST",
-                "/doc-ai/v1/job/parse",
-                headers=headers,
-                files={"file": (path.name, file_bytes, content_type)},
-                data={"language": norm_lang, "output_format": output_format},
+        submit_payload = self._request_json(
+            client,
+            "POST",
+            "/doc-ai/v1/job/parse",
+            headers=headers,
+            files={"file": (path.name, file_bytes, content_type)},
+            data={"language": norm_lang, "output_format": output_format},
+        )
+        job_id = submit_payload.get("job_id")
+        if not job_id:
+            raise SarvamAPIError(
+                f"Document AI did not return a job_id: {submit_payload}",
+                endpoint="/doc-ai/v1/job/parse",
+                response_body=submit_payload,
             )
-            job_id = submit_payload.get("job_id")
-            if not job_id:
+
+        deadline = time.monotonic() + max_wait_seconds
+        status = str(submit_payload.get("status", "pending")).lower()
+        status_payload: dict[str, Any] = submit_payload
+        adaptive_schedule = (0.5, 0.75, 1.0, 1.5)
+        poll_step = 0
+
+        while status not in DOC_AI_TERMINAL_STATES:
+            if time.monotonic() >= deadline:
                 raise SarvamAPIError(
-                    f"Document AI did not return a job_id: {submit_payload}",
-                    endpoint="/doc-ai/v1/job/parse",
-                    response_body=submit_payload,
-                )
-
-            deadline = time.monotonic() + max_wait_seconds
-            status = str(submit_payload.get("status", "pending")).lower()
-            status_payload: dict[str, Any] = submit_payload
-
-            while status not in DOC_AI_TERMINAL_STATES:
-                if time.monotonic() >= deadline:
-                    raise SarvamAPIError(
-                        f"Document AI job {job_id} timed out after {max_wait_seconds:.0f}s (last status: {status})",
-                        endpoint=f"/doc-ai/v1/job/{job_id}/status",
-                        response_body=status_payload,
-                    )
-                time.sleep(poll_interval)
-                status_payload = self._request_json(
-                    client,
-                    "GET",
-                    f"/doc-ai/v1/job/{job_id}/status",
-                    headers=headers,
-                )
-                status = str(status_payload.get("status", "")).lower()
-
-            if status not in DOC_AI_SUCCESS_STATES:
-                raise SarvamAPIError(
-                    f"Document AI job {job_id} ended with status '{status}': {status_payload}",
+                    f"Document AI job {job_id} timed out after {max_wait_seconds:.0f}s (last status: {status})",
                     endpoint=f"/doc-ai/v1/job/{job_id}/status",
                     response_body=status_payload,
                 )
+            sleep_for = (
+                poll_interval
+                if poll_interval is not None
+                else adaptive_schedule[min(poll_step, len(adaptive_schedule) - 1)]
+            )
+            poll_step += 1
+            if sleep_for > 0:
+                time.sleep(sleep_for)
+            status_payload = self._request_json(
+                client,
+                "GET",
+                f"/doc-ai/v1/job/{job_id}/status",
+                headers=headers,
+            )
+            status = str(status_payload.get("status", "")).lower()
 
-            results_payload: dict[str, Any] = {}
-            extracted_text = ""
+        if status not in DOC_AI_SUCCESS_STATES:
+            raise SarvamAPIError(
+                f"Document AI job {job_id} ended with status '{status}': {status_payload}",
+                endpoint=f"/doc-ai/v1/job/{job_id}/status",
+                response_body=status_payload,
+            )
 
-            try:
-                results_payload = self._request_json(
-                    client,
-                    "GET",
-                    f"/doc-ai/v1/job/{job_id}/results",
-                    headers=headers,
+        results_payload: dict[str, Any] = {}
+        extracted_text = ""
+
+        try:
+            results_payload = self._request_json(
+                client,
+                "GET",
+                f"/doc-ai/v1/job/{job_id}/results",
+                headers=headers,
+            )
+            extracted_text = _extract_text_from_doc_ai_results(results_payload)
+        except SarvamAPIError:
+            results_payload = {}
+
+        if not extracted_text:
+            dl_payload = self._request_json(
+                client,
+                "GET",
+                f"/doc-ai/v1/job/{job_id}/download-url",
+                headers=headers,
+            )
+            presigned_url = dl_payload.get("url")
+            if not presigned_url:
+                raise SarvamAPIError(
+                    f"Document AI job {job_id} returned empty text and no download URL",
+                    endpoint=f"/doc-ai/v1/job/{job_id}/download-url",
+                    response_body=dl_payload,
                 )
-                extracted_text = _extract_text_from_doc_ai_results(results_payload)
-            except SarvamAPIError:
-                results_payload = {}
-
-            if not extracted_text:
-                dl_payload = self._request_json(
-                    client,
-                    "GET",
-                    f"/doc-ai/v1/job/{job_id}/download-url",
-                    headers=headers,
+            extra_headers = dl_payload.get("headers") or {}
+            dl_resp = client.get(presigned_url, headers=extra_headers)
+            if dl_resp.status_code >= 400:
+                raise SarvamAPIError(
+                    f"Failed to download Document AI output ZIP ({dl_resp.status_code})",
+                    status_code=dl_resp.status_code,
+                    endpoint=presigned_url,
                 )
-                presigned_url = dl_payload.get("url")
-                if not presigned_url:
-                    raise SarvamAPIError(
-                        f"Document AI job {job_id} returned empty text and no download URL",
-                        endpoint=f"/doc-ai/v1/job/{job_id}/download-url",
-                        response_body=dl_payload,
-                    )
-                extra_headers = dl_payload.get("headers") or {}
-                dl_resp = client.get(presigned_url, headers=extra_headers)
-                if dl_resp.status_code >= 400:
-                    raise SarvamAPIError(
-                        f"Failed to download Document AI output ZIP ({dl_resp.status_code})",
-                        status_code=dl_resp.status_code,
-                        endpoint=presigned_url,
-                    )
-                if zipfile.is_zipfile(io.BytesIO(dl_resp.content)):
-                    extracted_text = _extract_text_from_zip_bytes(dl_resp.content)
-                else:
-                    extracted_text = dl_resp.text.strip()
+            if zipfile.is_zipfile(io.BytesIO(dl_resp.content)):
+                extracted_text = _extract_text_from_zip_bytes(dl_resp.content)
+            else:
+                extracted_text = dl_resp.text.strip()
 
-            result = {
-                "job_id": job_id,
-                "status": status,
-                "text": extracted_text,
-                "results": results_payload,
-            }
-            if use_cache:
-                self._write_cache(
-                    "doc_ai_parse",
-                    cache_key,
-                    result,
-                    {
-                        "filename": path.name,
-                        "language": norm_lang,
-                        "output_format": output_format,
-                    },
-                )
-            return {**result, "cached": False}
-        finally:
-            if own_client:
-                client.close()
+        result = {
+            "job_id": job_id,
+            "status": status,
+            "text": extracted_text,
+            "ocr_confidence": _extract_doc_ai_confidence(results_payload),
+            "results": results_payload,
+        }
+        if effective_cache:
+            self._write_cache(
+                "doc_ai_parse",
+                cache_key,
+                result,
+                {
+                    "filename": path.name,
+                    "language": norm_lang,
+                    "output_format": output_format,
+                },
+            )
+        return {**result, "cached": False}
 
     def transcribe_audio(
         self,
@@ -543,7 +611,8 @@ class SarvamClient:
                 "language_code": norm_lang,
             }
         )
-        if use_cache:
+        effective_cache = self.use_cache and use_cache
+        if effective_cache:
             cached = self._read_cache("speech_to_text", cache_key)
             if cached is not None:
                 return {**cached, "cached": True}
@@ -555,20 +624,15 @@ class SarvamClient:
             "language_code": norm_lang,
         }
 
-        own_client = self._external_client is None
         client = self._client_context()
-        try:
-            raw = self._request_json(
-                client,
-                "POST",
-                "/speech-to-text",
-                headers=headers,
-                files={"file": (path.name, file_bytes, content_type)},
-                data=form_data,
-            )
-        finally:
-            if own_client:
-                client.close()
+        raw = self._request_json(
+            client,
+            "POST",
+            "/speech-to-text",
+            headers=headers,
+            files={"file": (path.name, file_bytes, content_type)},
+            data=form_data,
+        )
 
         transcript = str(raw.get("transcript") or "").strip()
         detected_lang = str(raw.get("language_code") or (norm_lang if norm_lang != "unknown" else "hi-IN"))
@@ -582,7 +646,7 @@ class SarvamClient:
             "model": model,
             "mode": mode,
         }
-        if use_cache:
+        if effective_cache:
             self._write_cache(
                 "speech_to_text",
                 cache_key,
@@ -612,25 +676,21 @@ class SarvamClient:
             payload["reasoning_effort"] = reasoning_effort
 
         cache_key = _sha256_json({"endpoint": "/v2/chat/completions", "payload": payload})
-        if use_cache:
+        effective_cache = self.use_cache and use_cache
+        if effective_cache:
             cached = self._read_cache("chat_completions", cache_key)
             if cached is not None:
                 return {**cached, "cached": True}
 
         headers = {**self._headers(), "Content-Type": "application/json"}
-        own_client = self._external_client is None
         client = self._client_context()
-        try:
-            raw = self._request_json(
-                client,
-                "POST",
-                "/v2/chat/completions",
-                headers=headers,
-                json=payload,
-            )
-        finally:
-            if own_client:
-                client.close()
+        raw = self._request_json(
+            client,
+            "POST",
+            "/v2/chat/completions",
+            headers=headers,
+            json=payload,
+        )
 
         choices = raw.get("choices") or []
         if not choices or not isinstance(choices[0], dict):
@@ -649,7 +709,7 @@ class SarvamClient:
             "usage": raw.get("usage"),
             "model": raw.get("model", model),
         }
-        if use_cache:
+        if effective_cache:
             self._write_cache(
                 "chat_completions",
                 cache_key,
@@ -696,25 +756,21 @@ class SarvamClient:
             "mode": mode,
         }
         cache_key = _sha256_json({"endpoint": "/translate", "payload": payload})
-        if use_cache:
+        effective_cache = self.use_cache and use_cache
+        if effective_cache:
             cached = self._read_cache("translate", cache_key)
             if cached is not None:
                 return {**cached, "cached": True}
 
         headers = {**self._headers(), "Content-Type": "application/json"}
-        own_client = self._external_client is None
         client = self._client_context()
-        try:
-            raw = self._request_json(
-                client,
-                "POST",
-                "/translate",
-                headers=headers,
-                json=payload,
-            )
-        finally:
-            if own_client:
-                client.close()
+        raw = self._request_json(
+            client,
+            "POST",
+            "/translate",
+            headers=headers,
+            json=payload,
+        )
 
         translated = str(raw.get("translated_text") or "").strip()
         if not translated:
@@ -730,7 +786,7 @@ class SarvamClient:
             "target_language_code": norm_target,
             "model": model,
         }
-        if use_cache:
+        if effective_cache:
             self._write_cache(
                 "translate",
                 cache_key,
@@ -767,8 +823,8 @@ class SarvamClient:
             "output_audio_codec": output_audio_codec,
         }
         cache_key = _sha256_json({"endpoint": "/text-to-speech", "payload": payload})
-
-        if use_cache:
+        effective_cache = self.use_cache and use_cache
+        if effective_cache:
             cached = self._read_cache("text_to_speech", cache_key)
             if cached is not None and cached.get("audio_base64"):
                 return {
@@ -778,19 +834,14 @@ class SarvamClient:
                 }
 
         headers = {**self._headers(), "Content-Type": "application/json"}
-        own_client = self._external_client is None
         client = self._client_context()
-        try:
-            raw = self._request_json(
-                client,
-                "POST",
-                "/text-to-speech",
-                headers=headers,
-                json=payload,
-            )
-        finally:
-            if own_client:
-                client.close()
+        raw = self._request_json(
+            client,
+            "POST",
+            "/text-to-speech",
+            headers=headers,
+            json=payload,
+        )
 
         audios = raw.get("audios") or []
         if not audios or not isinstance(audios[0], str):
@@ -809,7 +860,7 @@ class SarvamClient:
             "codec": output_audio_codec,
             "audio_base64": audio_b64,
         }
-        if use_cache:
+        if effective_cache:
             self._write_cache(
                 "text_to_speech",
                 cache_key,

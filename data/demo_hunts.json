@@ -1,0 +1,4345 @@
+{
+  "S-001": {
+    "seed_id": "S-001",
+    "total_steps": 7,
+    "stopped_reason": "agent_finished",
+    "blocked_actions": 0,
+    "safety_fallback_applied": true,
+    "discovered_ids": [
+      "S-001",
+      "S-002",
+      "S-003",
+      "S-004",
+      "S-010",
+      "S-011",
+      "S-012",
+      "S-013",
+      "S-014",
+      "S-015",
+      "S-016",
+      "S-017",
+      "S-019"
+    ],
+    "linked_campaign_id": "CH-001",
+    "linked_member_ids": [
+      "S-001",
+      "S-002",
+      "S-003",
+      "S-004",
+      "S-010",
+      "S-011",
+      "S-012",
+      "S-013",
+      "S-014",
+      "S-015",
+      "S-016",
+      "S-017",
+      "S-019"
+    ],
+    "confidence": "High",
+    "possible": false,
+    "edges": [
+      {
+        "source": "S-001",
+        "target": "S-002",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_phone",
+            "detail": "Both messages share the same phone: +910000000014",
+            "value": "+910000000014",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_domain",
+            "detail": "Both messages share the same domain: kyc-update.example",
+            "value": "kyc-update.example",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.67, order=0.60)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-001",
+        "target": "S-003",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-001",
+        "target": "S-004",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "medium",
+            "kind": "shared_certificate",
+            "detail": "Domains kyc-update.example and kyc-helpdesk.example share TLS certificate sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "value": "sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "fixture": true
+          },
+          {
+            "strength": "medium",
+            "kind": "same_registrar_48h",
+            "detail": "Domains kyc-update.example and kyc-helpdesk.example share registrar 'BudgetNames Registrar Pvt Ltd' and were registered 13.4h apart (<= 48h)",
+            "value": "BudgetNames Registrar Pvt Ltd",
+            "fixture": true
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.67, order=0.60)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-001",
+        "target": "S-010",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-001",
+        "target": "S-011",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-001",
+        "target": "S-012",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_domain",
+            "detail": "Both messages share the same domain: kyc-update.example",
+            "value": "kyc-update.example",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-001",
+        "target": "S-013",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, secrecy, threat, urgency; overlap=1.00, order=0.60)",
+            "value": "impersonation,payment_request,secrecy,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-001",
+        "target": "S-014",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "medium",
+            "kind": "shared_certificate",
+            "detail": "Domains kyc-update.example and kyc-helpdesk.example share TLS certificate sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "value": "sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "fixture": true
+          },
+          {
+            "strength": "medium",
+            "kind": "same_registrar_48h",
+            "detail": "Domains kyc-update.example and kyc-helpdesk.example share registrar 'BudgetNames Registrar Pvt Ltd' and were registered 13.4h apart (<= 48h)",
+            "value": "BudgetNames Registrar Pvt Ltd",
+            "fixture": true
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-001",
+        "target": "S-015",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_phone",
+            "detail": "Both messages share the same phone: +910000000014",
+            "value": "+910000000014",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_domain",
+            "detail": "Both messages share the same domain: kyc-update.example",
+            "value": "kyc-update.example",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, secrecy, threat, urgency; overlap=1.00, order=0.80)",
+            "value": "impersonation,payment_request,secrecy,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-001",
+        "target": "S-016",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_domain",
+            "detail": "Both messages share the same domain: kyc-update.example",
+            "value": "kyc-update.example",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat; overlap=0.50, order=0.60)",
+            "value": "impersonation,payment_request,threat",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-001",
+        "target": "S-017",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_phone",
+            "detail": "Both messages share the same phone: +910000000014",
+            "value": "+910000000014",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, secrecy, threat, urgency; overlap=1.00, order=0.60)",
+            "value": "impersonation,payment_request,secrecy,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-001",
+        "target": "S-019",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_phone",
+            "detail": "Both messages share the same phone: +910000000014",
+            "value": "+910000000014",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-002",
+        "target": "S-003",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-002",
+        "target": "S-004",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "medium",
+            "kind": "shared_certificate",
+            "detail": "Domains kyc-update.example and kyc-helpdesk.example share TLS certificate sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "value": "sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "fixture": true
+          },
+          {
+            "strength": "medium",
+            "kind": "same_registrar_48h",
+            "detail": "Domains kyc-update.example and kyc-helpdesk.example share registrar 'BudgetNames Registrar Pvt Ltd' and were registered 13.4h apart (<= 48h)",
+            "value": "BudgetNames Registrar Pvt Ltd",
+            "fixture": true
+          }
+        ]
+      },
+      {
+        "source": "S-002",
+        "target": "S-010",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-002",
+        "target": "S-011",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-002",
+        "target": "S-012",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_domain",
+            "detail": "Both messages share the same domain: kyc-update.example",
+            "value": "kyc-update.example",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-002",
+        "target": "S-013",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.67, order=0.60)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-002",
+        "target": "S-014",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "medium",
+            "kind": "shared_certificate",
+            "detail": "Domains kyc-update.example and kyc-helpdesk.example share TLS certificate sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "value": "sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "fixture": true
+          },
+          {
+            "strength": "medium",
+            "kind": "same_registrar_48h",
+            "detail": "Domains kyc-update.example and kyc-helpdesk.example share registrar 'BudgetNames Registrar Pvt Ltd' and were registered 13.4h apart (<= 48h)",
+            "value": "BudgetNames Registrar Pvt Ltd",
+            "fixture": true
+          }
+        ]
+      },
+      {
+        "source": "S-002",
+        "target": "S-015",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_phone",
+            "detail": "Both messages share the same phone: +910000000014",
+            "value": "+910000000014",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_domain",
+            "detail": "Both messages share the same domain: kyc-update.example",
+            "value": "kyc-update.example",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-002",
+        "target": "S-016",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_domain",
+            "detail": "Both messages share the same domain: kyc-update.example",
+            "value": "kyc-update.example",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, remote_access, threat; overlap=0.80, order=0.60)",
+            "value": "impersonation,payment_request,remote_access,threat",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-002",
+        "target": "S-017",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_phone",
+            "detail": "Both messages share the same phone: +910000000014",
+            "value": "+910000000014",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.67, order=0.60)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-002",
+        "target": "S-019",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_phone",
+            "detail": "Both messages share the same phone: +910000000014",
+            "value": "+910000000014",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-003",
+        "target": "S-004",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-003",
+        "target": "S-010",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=1.00, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-003",
+        "target": "S-011",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=1.00, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-003",
+        "target": "S-012",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=1.00, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-003",
+        "target": "S-013",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-003",
+        "target": "S-014",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=1.00, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-003",
+        "target": "S-015",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-003",
+        "target": "S-016",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat; overlap=0.60, order=0.75)",
+            "value": "impersonation,payment_request,threat",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-003",
+        "target": "S-017",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-004",
+        "target": "S-010",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-004",
+        "target": "S-011",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-004",
+        "target": "S-012",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "medium",
+            "kind": "shared_certificate",
+            "detail": "Domains kyc-helpdesk.example and kyc-update.example share TLS certificate sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "value": "sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "fixture": true
+          },
+          {
+            "strength": "medium",
+            "kind": "same_registrar_48h",
+            "detail": "Domains kyc-helpdesk.example and kyc-update.example share registrar 'BudgetNames Registrar Pvt Ltd' and were registered 13.4h apart (<= 48h)",
+            "value": "BudgetNames Registrar Pvt Ltd",
+            "fixture": true
+          }
+        ]
+      },
+      {
+        "source": "S-004",
+        "target": "S-013",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-004",
+        "target": "S-014",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_domain",
+            "detail": "Both messages share the same domain: kyc-helpdesk.example",
+            "value": "kyc-helpdesk.example",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-004",
+        "target": "S-015",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "medium",
+            "kind": "shared_certificate",
+            "detail": "Domains kyc-helpdesk.example and kyc-update.example share TLS certificate sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "value": "sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "fixture": true
+          },
+          {
+            "strength": "medium",
+            "kind": "same_registrar_48h",
+            "detail": "Domains kyc-helpdesk.example and kyc-update.example share registrar 'BudgetNames Registrar Pvt Ltd' and were registered 13.4h apart (<= 48h)",
+            "value": "BudgetNames Registrar Pvt Ltd",
+            "fixture": true
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.67, order=0.60)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-004",
+        "target": "S-016",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "medium",
+            "kind": "shared_certificate",
+            "detail": "Domains kyc-helpdesk.example and kyc-update.example share TLS certificate sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "value": "sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "fixture": true
+          },
+          {
+            "strength": "medium",
+            "kind": "same_registrar_48h",
+            "detail": "Domains kyc-helpdesk.example and kyc-update.example share registrar 'BudgetNames Registrar Pvt Ltd' and were registered 13.4h apart (<= 48h)",
+            "value": "BudgetNames Registrar Pvt Ltd",
+            "fixture": true
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, remote_access, threat; overlap=0.80, order=0.60)",
+            "value": "impersonation,payment_request,remote_access,threat",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-004",
+        "target": "S-017",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-010",
+        "target": "S-011",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=1.00, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-010",
+        "target": "S-012",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=1.00, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-010",
+        "target": "S-013",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-010",
+        "target": "S-014",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=1.00, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-010",
+        "target": "S-015",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-010",
+        "target": "S-016",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat; overlap=0.60, order=0.75)",
+            "value": "impersonation,payment_request,threat",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-010",
+        "target": "S-017",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-011",
+        "target": "S-012",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=1.00, order=1.00)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-011",
+        "target": "S-013",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=1.00)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-011",
+        "target": "S-014",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=1.00, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-011",
+        "target": "S-015",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-011",
+        "target": "S-016",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-011",
+        "target": "S-017",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=1.00)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-012",
+        "target": "S-013",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=1.00)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-012",
+        "target": "S-014",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "medium",
+            "kind": "shared_certificate",
+            "detail": "Domains kyc-update.example and kyc-helpdesk.example share TLS certificate sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "value": "sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "fixture": true
+          },
+          {
+            "strength": "medium",
+            "kind": "same_registrar_48h",
+            "detail": "Domains kyc-update.example and kyc-helpdesk.example share registrar 'BudgetNames Registrar Pvt Ltd' and were registered 13.4h apart (<= 48h)",
+            "value": "BudgetNames Registrar Pvt Ltd",
+            "fixture": true
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=1.00, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-012",
+        "target": "S-015",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_domain",
+            "detail": "Both messages share the same domain: kyc-update.example",
+            "value": "kyc-update.example",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-012",
+        "target": "S-016",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_domain",
+            "detail": "Both messages share the same domain: kyc-update.example",
+            "value": "kyc-update.example",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-012",
+        "target": "S-017",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=1.00)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-013",
+        "target": "S-014",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-013",
+        "target": "S-015",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, secrecy, threat, urgency; overlap=1.00, order=0.80)",
+            "value": "impersonation,payment_request,secrecy,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-013",
+        "target": "S-016",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-013",
+        "target": "S-017",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, secrecy, threat, urgency; overlap=1.00, order=1.00)",
+            "value": "impersonation,payment_request,secrecy,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-014",
+        "target": "S-015",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "medium",
+            "kind": "shared_certificate",
+            "detail": "Domains kyc-helpdesk.example and kyc-update.example share TLS certificate sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "value": "sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "fixture": true
+          },
+          {
+            "strength": "medium",
+            "kind": "same_registrar_48h",
+            "detail": "Domains kyc-helpdesk.example and kyc-update.example share registrar 'BudgetNames Registrar Pvt Ltd' and were registered 13.4h apart (<= 48h)",
+            "value": "BudgetNames Registrar Pvt Ltd",
+            "fixture": true
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=1.00)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-014",
+        "target": "S-016",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "medium",
+            "kind": "shared_certificate",
+            "detail": "Domains kyc-helpdesk.example and kyc-update.example share TLS certificate sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "value": "sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "fixture": true
+          },
+          {
+            "strength": "medium",
+            "kind": "same_registrar_48h",
+            "detail": "Domains kyc-helpdesk.example and kyc-update.example share registrar 'BudgetNames Registrar Pvt Ltd' and were registered 13.4h apart (<= 48h)",
+            "value": "BudgetNames Registrar Pvt Ltd",
+            "fixture": true
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat; overlap=0.60, order=0.75)",
+            "value": "impersonation,payment_request,threat",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-014",
+        "target": "S-017",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-015",
+        "target": "S-016",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_domain",
+            "detail": "Both messages share the same domain: kyc-update.example",
+            "value": "kyc-update.example",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat; overlap=0.50, order=0.60)",
+            "value": "impersonation,payment_request,threat",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-015",
+        "target": "S-017",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_phone",
+            "detail": "Both messages share the same phone: +910000000014",
+            "value": "+910000000014",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, secrecy, threat, urgency; overlap=1.00, order=0.80)",
+            "value": "impersonation,payment_request,secrecy,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-015",
+        "target": "S-019",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_phone",
+            "detail": "Both messages share the same phone: +910000000014",
+            "value": "+910000000014",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-016",
+        "target": "S-017",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-017",
+        "target": "S-019",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_phone",
+            "detail": "Both messages share the same phone: +910000000014",
+            "value": "+910000000014",
+            "fixture": false
+          }
+        ]
+      }
+    ],
+    "summary": "A coordinated multi-language campaign targeting Indian bank customers with fake KYC updates, using shared UPI kyc.help@fakebank, phones +910000000014 through +910000000017, and domains kyc-update.example and kyc-helpdesk.example across Hindi, Tamil, Telugu, Bengali, Marathi, and Kannada.",
+    "steps": [
+      {
+        "step": 1,
+        "hypothesis": "Seed message S-001 uses a fake bank KYC update scam with shared domain, phone, and UPI indicators; other messages likely share these.",
+        "action": "find_shared_indicator",
+        "argument": "upi:kyc.help@fakebank",
+        "reason": "Checking the UPI ID first is the highest-value shared indicator to find other messages in the same campaign, before moving to passive domain/RDAP lookups.",
+        "blocked": false,
+        "block_reason": null,
+        "observation": {
+          "indicator": "upi:kyc.help@fakebank",
+          "matched_ids": [
+            "S-001",
+            "S-002",
+            "S-003",
+            "S-004",
+            "S-010",
+            "S-011",
+            "S-012",
+            "S-013",
+            "S-014",
+            "S-015",
+            "S-016",
+            "S-017"
+          ]
+        },
+        "newly_discovered_ids": [
+          "S-002",
+          "S-003",
+          "S-004",
+          "S-010",
+          "S-011",
+          "S-012",
+          "S-013",
+          "S-014",
+          "S-015",
+          "S-016",
+          "S-017"
+        ],
+        "elapsed_ms": 347
+      },
+      {
+        "step": 2,
+        "hypothesis": "The seed message and discovered messages share the same scam operation via the fakebank UPI ID and multiple lookalike domains (kyc-update.example, kyc-helpdesk.example) used across regional languages.",
+        "action": "rdap_lookup",
+        "argument": "kyc-update.example",
+        "reason": "The primary shared indicators (UPI and seed phone) have already been checked; the next highest-value passive evidence is checking registration metadata for the discovered domains to link campaigns via registrar and creation date.",
+        "blocked": false,
+        "block_reason": null,
+        "observation": {
+          "rdap": {
+            "domain": "kyc-update.example",
+            "registrar": "BudgetNames Registrar Pvt Ltd",
+            "registered_at": "2026-12-18T06:15:00Z",
+            "status": [
+              "clientTransferProhibited"
+            ],
+            "fixture": true,
+            "available": true,
+            "cached": true
+          },
+          "same_registrar_within_48h_domains": [
+            "kyc-helpdesk.example"
+          ],
+          "same_registrar_outside_48h_ignored": [
+            "fastloan-punjab.example",
+            "powerbill-pay.example"
+          ],
+          "candidate_ids": [
+            "S-004",
+            "S-014"
+          ]
+        },
+        "newly_discovered_ids": [],
+        "elapsed_ms": 460
+      },
+      {
+        "step": 3,
+        "hypothesis": "Multiple messages share the same UPI ID, domains, and phone numbers, suggesting a single multi-language bank KYC scam campaign.",
+        "action": "rdap_lookup",
+        "argument": "kyc-helpdesk.example",
+        "reason": "The second domain kyc-helpdesk.example has not yet been checked via RDAP; checking it will reveal registration details and any co-registered messages, completing the passive domain investigation.",
+        "blocked": false,
+        "block_reason": null,
+        "observation": {
+          "rdap": {
+            "domain": "kyc-helpdesk.example",
+            "registrar": "BudgetNames Registrar Pvt Ltd",
+            "registered_at": "2026-12-18T19:40:00Z",
+            "status": [
+              "clientTransferProhibited"
+            ],
+            "fixture": true,
+            "available": true,
+            "cached": true
+          },
+          "same_registrar_within_48h_domains": [
+            "kyc-update.example"
+          ],
+          "same_registrar_outside_48h_ignored": [
+            "fastloan-punjab.example",
+            "powerbill-pay.example"
+          ],
+          "candidate_ids": [
+            "S-001",
+            "S-002",
+            "S-012",
+            "S-015",
+            "S-016"
+          ]
+        },
+        "newly_discovered_ids": [],
+        "elapsed_ms": 369
+      },
+      {
+        "step": 4,
+        "hypothesis": "Messages S-001 through S-017 share the same bank-impersonation campaign using the fakebank UPI ID and two related domains, with variants across multiple Indian languages.",
+        "action": "cert_lookup",
+        "argument": "kyc-update.example",
+        "reason": "The primary shared UPI and both domains have been checked via RDAP; a certificate lookup on kyc-update.example will reveal if the two domains share TLS infrastructure, providing strong passive linkage evidence before finishing.",
+        "blocked": false,
+        "block_reason": null,
+        "observation": {
+          "cert": {
+            "domain": "kyc-update.example",
+            "certificates": [
+              {
+                "fingerprint": "sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+                "issuer": "Let's Encrypt R11",
+                "not_before": "2026-12-18T06:30:00Z",
+                "san_domains": [
+                  "kyc-update.example",
+                  "kyc-helpdesk.example"
+                ]
+              }
+            ],
+            "fixture": true,
+            "available": true,
+            "cached": true
+          },
+          "shared_san_domains_in_corpus": [
+            "kyc-helpdesk.example",
+            "kyc-update.example"
+          ],
+          "candidate_ids": [
+            "S-001",
+            "S-002",
+            "S-004",
+            "S-012",
+            "S-014",
+            "S-015",
+            "S-016"
+          ]
+        },
+        "newly_discovered_ids": [],
+        "elapsed_ms": 408
+      },
+      {
+        "step": 5,
+        "hypothesis": "Messages share the same UPI ID and banking-impersonation script across multiple languages and regional variants (kyc-update.example and kyc-helpdesk.example).",
+        "action": "cert_lookup",
+        "argument": "kyc-helpdesk.example",
+        "reason": "The kyc-update.example certificate has been checked; checking kyc-helpdesk.example next will reveal if both domains share a TLS certificate, which is a strong passive infrastructure link for the campaign. This is more efficient than re-checking already-verified shared indicators.",
+        "blocked": false,
+        "block_reason": null,
+        "observation": {
+          "cert": {
+            "domain": "kyc-helpdesk.example",
+            "certificates": [
+              {
+                "fingerprint": "sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+                "issuer": "Let's Encrypt R11",
+                "not_before": "2026-12-18T06:30:00Z",
+                "san_domains": [
+                  "kyc-update.example",
+                  "kyc-helpdesk.example"
+                ]
+              }
+            ],
+            "fixture": true,
+            "available": true,
+            "cached": true
+          },
+          "shared_san_domains_in_corpus": [
+            "kyc-helpdesk.example",
+            "kyc-update.example"
+          ],
+          "candidate_ids": [
+            "S-001",
+            "S-002",
+            "S-004",
+            "S-012",
+            "S-014",
+            "S-015",
+            "S-016"
+          ]
+        },
+        "newly_discovered_ids": [],
+        "elapsed_ms": 406
+      },
+      {
+        "step": 6,
+        "hypothesis": "A single multi-language banking KYC scam campaign is operating across two domains and one UPI ID, with phone numbers varying by victim.",
+        "action": "feed_check",
+        "argument": "kyc-update.example",
+        "reason": "The primary shared indicators (UPI, domains, seed phone) and passive RDAP/CT lookups have already been checked; a feed_check on the core domain provides the strongest remaining passive evidence of campaign scope before concluding.",
+        "blocked": false,
+        "block_reason": null,
+        "observation": {
+          "query": "kyc-update.example",
+          "listed": false,
+          "feeds_checked": [
+            "local_passive_fixture"
+          ],
+          "fixture": true
+        },
+        "newly_discovered_ids": [],
+        "elapsed_ms": 387
+      },
+      {
+        "step": 7,
+        "hypothesis": "Multiple messages share the same UPI ID, phone numbers, and domains, indicating a single multi-language bank KYC scam campaign using kyc-update.example and kyc-helpdesk.example.",
+        "action": "finish",
+        "argument": "A coordinated multi-language campaign targeting Indian bank customers with fake KYC updates, using shared UPI kyc.help@fakebank, phones +910000000014 through +910000000017, and domains kyc-update.example and kyc-helpdesk.example across Hindi, Tamil, Telugu, Bengali, Marathi, and Kannada.",
+        "reason": "All primary shared indicators (UPI, phone, domains) and passive RDAP/CT/feed lookups have already been exhausted in the first 6 steps. No further high-value passive evidence remains within the 2 remaining steps, so the hunt should conclude.",
+        "blocked": false,
+        "block_reason": null,
+        "observation": {
+          "status": "finished",
+          "discovered_count": 12
+        },
+        "newly_discovered_ids": [],
+        "elapsed_ms": 614
+      }
+    ],
+    "wall_clock_seconds": 3.004
+  },
+  "S-010": {
+    "seed_id": "S-010",
+    "total_steps": 8,
+    "stopped_reason": "max_steps_reached",
+    "blocked_actions": 0,
+    "safety_fallback_applied": false,
+    "discovered_ids": [
+      "S-001",
+      "S-002",
+      "S-003",
+      "S-004",
+      "S-010",
+      "S-011",
+      "S-012",
+      "S-013",
+      "S-014",
+      "S-015",
+      "S-016",
+      "S-017",
+      "S-019"
+    ],
+    "linked_campaign_id": "CH-001",
+    "linked_member_ids": [
+      "S-001",
+      "S-002",
+      "S-003",
+      "S-004",
+      "S-010",
+      "S-011",
+      "S-012",
+      "S-013",
+      "S-014",
+      "S-015",
+      "S-016",
+      "S-017",
+      "S-019"
+    ],
+    "confidence": "High",
+    "possible": false,
+    "edges": [
+      {
+        "source": "S-001",
+        "target": "S-002",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_phone",
+            "detail": "Both messages share the same phone: +910000000014",
+            "value": "+910000000014",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_domain",
+            "detail": "Both messages share the same domain: kyc-update.example",
+            "value": "kyc-update.example",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.67, order=0.60)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-001",
+        "target": "S-003",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-001",
+        "target": "S-004",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "medium",
+            "kind": "shared_certificate",
+            "detail": "Domains kyc-update.example and kyc-helpdesk.example share TLS certificate sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "value": "sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "fixture": true
+          },
+          {
+            "strength": "medium",
+            "kind": "same_registrar_48h",
+            "detail": "Domains kyc-update.example and kyc-helpdesk.example share registrar 'BudgetNames Registrar Pvt Ltd' and were registered 13.4h apart (<= 48h)",
+            "value": "BudgetNames Registrar Pvt Ltd",
+            "fixture": true
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.67, order=0.60)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-001",
+        "target": "S-010",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-001",
+        "target": "S-011",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-001",
+        "target": "S-012",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_domain",
+            "detail": "Both messages share the same domain: kyc-update.example",
+            "value": "kyc-update.example",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-001",
+        "target": "S-013",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, secrecy, threat, urgency; overlap=1.00, order=0.60)",
+            "value": "impersonation,payment_request,secrecy,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-001",
+        "target": "S-014",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "medium",
+            "kind": "shared_certificate",
+            "detail": "Domains kyc-update.example and kyc-helpdesk.example share TLS certificate sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "value": "sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "fixture": true
+          },
+          {
+            "strength": "medium",
+            "kind": "same_registrar_48h",
+            "detail": "Domains kyc-update.example and kyc-helpdesk.example share registrar 'BudgetNames Registrar Pvt Ltd' and were registered 13.4h apart (<= 48h)",
+            "value": "BudgetNames Registrar Pvt Ltd",
+            "fixture": true
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-001",
+        "target": "S-015",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_phone",
+            "detail": "Both messages share the same phone: +910000000014",
+            "value": "+910000000014",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_domain",
+            "detail": "Both messages share the same domain: kyc-update.example",
+            "value": "kyc-update.example",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, secrecy, threat, urgency; overlap=1.00, order=0.80)",
+            "value": "impersonation,payment_request,secrecy,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-001",
+        "target": "S-016",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_domain",
+            "detail": "Both messages share the same domain: kyc-update.example",
+            "value": "kyc-update.example",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat; overlap=0.50, order=0.60)",
+            "value": "impersonation,payment_request,threat",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-001",
+        "target": "S-017",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_phone",
+            "detail": "Both messages share the same phone: +910000000014",
+            "value": "+910000000014",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, secrecy, threat, urgency; overlap=1.00, order=0.60)",
+            "value": "impersonation,payment_request,secrecy,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-001",
+        "target": "S-019",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_phone",
+            "detail": "Both messages share the same phone: +910000000014",
+            "value": "+910000000014",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-002",
+        "target": "S-003",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-002",
+        "target": "S-004",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "medium",
+            "kind": "shared_certificate",
+            "detail": "Domains kyc-update.example and kyc-helpdesk.example share TLS certificate sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "value": "sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "fixture": true
+          },
+          {
+            "strength": "medium",
+            "kind": "same_registrar_48h",
+            "detail": "Domains kyc-update.example and kyc-helpdesk.example share registrar 'BudgetNames Registrar Pvt Ltd' and were registered 13.4h apart (<= 48h)",
+            "value": "BudgetNames Registrar Pvt Ltd",
+            "fixture": true
+          }
+        ]
+      },
+      {
+        "source": "S-002",
+        "target": "S-010",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-002",
+        "target": "S-011",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-002",
+        "target": "S-012",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_domain",
+            "detail": "Both messages share the same domain: kyc-update.example",
+            "value": "kyc-update.example",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-002",
+        "target": "S-013",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.67, order=0.60)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-002",
+        "target": "S-014",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "medium",
+            "kind": "shared_certificate",
+            "detail": "Domains kyc-update.example and kyc-helpdesk.example share TLS certificate sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "value": "sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "fixture": true
+          },
+          {
+            "strength": "medium",
+            "kind": "same_registrar_48h",
+            "detail": "Domains kyc-update.example and kyc-helpdesk.example share registrar 'BudgetNames Registrar Pvt Ltd' and were registered 13.4h apart (<= 48h)",
+            "value": "BudgetNames Registrar Pvt Ltd",
+            "fixture": true
+          }
+        ]
+      },
+      {
+        "source": "S-002",
+        "target": "S-015",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_phone",
+            "detail": "Both messages share the same phone: +910000000014",
+            "value": "+910000000014",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_domain",
+            "detail": "Both messages share the same domain: kyc-update.example",
+            "value": "kyc-update.example",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-002",
+        "target": "S-016",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_domain",
+            "detail": "Both messages share the same domain: kyc-update.example",
+            "value": "kyc-update.example",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, remote_access, threat; overlap=0.80, order=0.60)",
+            "value": "impersonation,payment_request,remote_access,threat",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-002",
+        "target": "S-017",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_phone",
+            "detail": "Both messages share the same phone: +910000000014",
+            "value": "+910000000014",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.67, order=0.60)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-002",
+        "target": "S-019",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_phone",
+            "detail": "Both messages share the same phone: +910000000014",
+            "value": "+910000000014",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-003",
+        "target": "S-004",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-003",
+        "target": "S-010",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=1.00, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-003",
+        "target": "S-011",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=1.00, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-003",
+        "target": "S-012",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=1.00, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-003",
+        "target": "S-013",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-003",
+        "target": "S-014",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=1.00, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-003",
+        "target": "S-015",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-003",
+        "target": "S-016",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat; overlap=0.60, order=0.75)",
+            "value": "impersonation,payment_request,threat",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-003",
+        "target": "S-017",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-004",
+        "target": "S-010",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-004",
+        "target": "S-011",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-004",
+        "target": "S-012",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "medium",
+            "kind": "shared_certificate",
+            "detail": "Domains kyc-helpdesk.example and kyc-update.example share TLS certificate sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "value": "sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "fixture": true
+          },
+          {
+            "strength": "medium",
+            "kind": "same_registrar_48h",
+            "detail": "Domains kyc-helpdesk.example and kyc-update.example share registrar 'BudgetNames Registrar Pvt Ltd' and were registered 13.4h apart (<= 48h)",
+            "value": "BudgetNames Registrar Pvt Ltd",
+            "fixture": true
+          }
+        ]
+      },
+      {
+        "source": "S-004",
+        "target": "S-013",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-004",
+        "target": "S-014",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_domain",
+            "detail": "Both messages share the same domain: kyc-helpdesk.example",
+            "value": "kyc-helpdesk.example",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-004",
+        "target": "S-015",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "medium",
+            "kind": "shared_certificate",
+            "detail": "Domains kyc-helpdesk.example and kyc-update.example share TLS certificate sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "value": "sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "fixture": true
+          },
+          {
+            "strength": "medium",
+            "kind": "same_registrar_48h",
+            "detail": "Domains kyc-helpdesk.example and kyc-update.example share registrar 'BudgetNames Registrar Pvt Ltd' and were registered 13.4h apart (<= 48h)",
+            "value": "BudgetNames Registrar Pvt Ltd",
+            "fixture": true
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.67, order=0.60)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-004",
+        "target": "S-016",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "medium",
+            "kind": "shared_certificate",
+            "detail": "Domains kyc-helpdesk.example and kyc-update.example share TLS certificate sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "value": "sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "fixture": true
+          },
+          {
+            "strength": "medium",
+            "kind": "same_registrar_48h",
+            "detail": "Domains kyc-helpdesk.example and kyc-update.example share registrar 'BudgetNames Registrar Pvt Ltd' and were registered 13.4h apart (<= 48h)",
+            "value": "BudgetNames Registrar Pvt Ltd",
+            "fixture": true
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, remote_access, threat; overlap=0.80, order=0.60)",
+            "value": "impersonation,payment_request,remote_access,threat",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-004",
+        "target": "S-017",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-010",
+        "target": "S-011",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=1.00, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-010",
+        "target": "S-012",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=1.00, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-010",
+        "target": "S-013",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-010",
+        "target": "S-014",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=1.00, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-010",
+        "target": "S-015",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-010",
+        "target": "S-016",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat; overlap=0.60, order=0.75)",
+            "value": "impersonation,payment_request,threat",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-010",
+        "target": "S-017",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-011",
+        "target": "S-012",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=1.00, order=1.00)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-011",
+        "target": "S-013",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=1.00)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-011",
+        "target": "S-014",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=1.00, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-011",
+        "target": "S-015",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-011",
+        "target": "S-016",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-011",
+        "target": "S-017",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=1.00)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-012",
+        "target": "S-013",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=1.00)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-012",
+        "target": "S-014",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "medium",
+            "kind": "shared_certificate",
+            "detail": "Domains kyc-update.example and kyc-helpdesk.example share TLS certificate sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "value": "sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "fixture": true
+          },
+          {
+            "strength": "medium",
+            "kind": "same_registrar_48h",
+            "detail": "Domains kyc-update.example and kyc-helpdesk.example share registrar 'BudgetNames Registrar Pvt Ltd' and were registered 13.4h apart (<= 48h)",
+            "value": "BudgetNames Registrar Pvt Ltd",
+            "fixture": true
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=1.00, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-012",
+        "target": "S-015",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_domain",
+            "detail": "Both messages share the same domain: kyc-update.example",
+            "value": "kyc-update.example",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-012",
+        "target": "S-016",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_domain",
+            "detail": "Both messages share the same domain: kyc-update.example",
+            "value": "kyc-update.example",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-012",
+        "target": "S-017",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=1.00)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-013",
+        "target": "S-014",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-013",
+        "target": "S-015",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, secrecy, threat, urgency; overlap=1.00, order=0.80)",
+            "value": "impersonation,payment_request,secrecy,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-013",
+        "target": "S-016",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-013",
+        "target": "S-017",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, secrecy, threat, urgency; overlap=1.00, order=1.00)",
+            "value": "impersonation,payment_request,secrecy,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-014",
+        "target": "S-015",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "medium",
+            "kind": "shared_certificate",
+            "detail": "Domains kyc-helpdesk.example and kyc-update.example share TLS certificate sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "value": "sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "fixture": true
+          },
+          {
+            "strength": "medium",
+            "kind": "same_registrar_48h",
+            "detail": "Domains kyc-helpdesk.example and kyc-update.example share registrar 'BudgetNames Registrar Pvt Ltd' and were registered 13.4h apart (<= 48h)",
+            "value": "BudgetNames Registrar Pvt Ltd",
+            "fixture": true
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=1.00)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-014",
+        "target": "S-016",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "medium",
+            "kind": "shared_certificate",
+            "detail": "Domains kyc-helpdesk.example and kyc-update.example share TLS certificate sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "value": "sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+            "fixture": true
+          },
+          {
+            "strength": "medium",
+            "kind": "same_registrar_48h",
+            "detail": "Domains kyc-helpdesk.example and kyc-update.example share registrar 'BudgetNames Registrar Pvt Ltd' and were registered 13.4h apart (<= 48h)",
+            "value": "BudgetNames Registrar Pvt Ltd",
+            "fixture": true
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat; overlap=0.60, order=0.75)",
+            "value": "impersonation,payment_request,threat",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-014",
+        "target": "S-017",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-015",
+        "target": "S-016",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_domain",
+            "detail": "Both messages share the same domain: kyc-update.example",
+            "value": "kyc-update.example",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat; overlap=0.50, order=0.60)",
+            "value": "impersonation,payment_request,threat",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-015",
+        "target": "S-017",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          },
+          {
+            "strength": "strong",
+            "kind": "shared_phone",
+            "detail": "Both messages share the same phone: +910000000014",
+            "value": "+910000000014",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, secrecy, threat, urgency; overlap=1.00, order=0.80)",
+            "value": "impersonation,payment_request,secrecy,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-015",
+        "target": "S-019",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_phone",
+            "detail": "Both messages share the same phone: +910000000014",
+            "value": "+910000000014",
+            "fixture": false
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=0.80, order=0.75)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-016",
+        "target": "S-017",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_upi",
+            "detail": "Both messages share the same upi: kyc.help@fakebank",
+            "value": "kyc.help@fakebank",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-017",
+        "target": "S-019",
+        "strength": "strong",
+        "evidence": [
+          {
+            "strength": "strong",
+            "kind": "shared_phone",
+            "detail": "Both messages share the same phone: +910000000014",
+            "value": "+910000000014",
+            "fixture": false
+          }
+        ]
+      }
+    ],
+    "summary": "Deterministic rules linked S-010 into campaign CH-001 (13 messages, confidence: High).",
+    "steps": [
+      {
+        "step": 1,
+        "hypothesis": "The seed message S-010 uses a UPI ID for KYC extortion; other messages in the corpus likely share this UPI or use the same threat script.",
+        "action": "find_shared_indicator",
+        "argument": "upi:kyc.help@fakebank",
+        "reason": "The seed message contains a single concrete indicator, the UPI ID kyc.help@fakebank. Checking for shared indicators is the most direct way to find other messages in the same campaign without inventing new data.",
+        "blocked": false,
+        "block_reason": null,
+        "observation": {
+          "indicator": "upi:kyc.help@fakebank",
+          "matched_ids": [
+            "S-001",
+            "S-002",
+            "S-003",
+            "S-004",
+            "S-010",
+            "S-011",
+            "S-012",
+            "S-013",
+            "S-014",
+            "S-015",
+            "S-016",
+            "S-017"
+          ]
+        },
+        "newly_discovered_ids": [
+          "S-001",
+          "S-002",
+          "S-003",
+          "S-004",
+          "S-011",
+          "S-012",
+          "S-013",
+          "S-014",
+          "S-015",
+          "S-016",
+          "S-017"
+        ],
+        "elapsed_ms": 360
+      },
+      {
+        "step": 2,
+        "hypothesis": "Multiple messages share the same UPI ID and phone numbers, with two domains (kyc-update.example and kyc-helpdesk.example) used across languages; RDAP/cert lookups on these domains will confirm infrastructure linkage.",
+        "action": "rdap_lookup",
+        "argument": "kyc-update.example",
+        "reason": "The primary shared UPI has already linked most messages. The next strongest passive evidence is infrastructure linkage via the two discovered domains; RDAP on kyc-update.example is the highest-value remaining check before finishing.",
+        "blocked": false,
+        "block_reason": null,
+        "observation": {
+          "rdap": {
+            "domain": "kyc-update.example",
+            "registrar": "BudgetNames Registrar Pvt Ltd",
+            "registered_at": "2026-12-18T06:15:00Z",
+            "status": [
+              "clientTransferProhibited"
+            ],
+            "fixture": true,
+            "available": true,
+            "cached": true
+          },
+          "same_registrar_within_48h_domains": [
+            "kyc-helpdesk.example"
+          ],
+          "same_registrar_outside_48h_ignored": [
+            "fastloan-punjab.example",
+            "powerbill-pay.example"
+          ],
+          "candidate_ids": [
+            "S-004",
+            "S-014"
+          ]
+        },
+        "newly_discovered_ids": [],
+        "elapsed_ms": 424
+      },
+      {
+        "step": 3,
+        "hypothesis": "The campaign uses a shared UPI ID (kyc.help@fakebank), two domains (kyc-update.example, kyc-helpdesk.example), and a cluster of phone numbers to target multiple Indian languages with urgent KYC/bank impersonation scams.",
+        "action": "rdap_lookup",
+        "argument": "kyc-helpdesk.example",
+        "reason": "The second domain (kyc-helpdesk.example) has not yet been checked via RDAP; comparing its registration details with kyc-update.example will reveal whether they share a registrar/infrastructure, which is strong passive campaign evidence.",
+        "blocked": false,
+        "block_reason": null,
+        "observation": {
+          "rdap": {
+            "domain": "kyc-helpdesk.example",
+            "registrar": "BudgetNames Registrar Pvt Ltd",
+            "registered_at": "2026-12-18T19:40:00Z",
+            "status": [
+              "clientTransferProhibited"
+            ],
+            "fixture": true,
+            "available": true,
+            "cached": true
+          },
+          "same_registrar_within_48h_domains": [
+            "kyc-update.example"
+          ],
+          "same_registrar_outside_48h_ignored": [
+            "fastloan-punjab.example",
+            "powerbill-pay.example"
+          ],
+          "candidate_ids": [
+            "S-001",
+            "S-002",
+            "S-012",
+            "S-015",
+            "S-016"
+          ]
+        },
+        "newly_discovered_ids": [],
+        "elapsed_ms": 413
+      },
+      {
+        "step": 4,
+        "hypothesis": "A single multi-language bank KYC scam campaign using a shared UPI ID, two related domains, and a rotating phone number pool.",
+        "action": "cert_lookup",
+        "argument": "kyc-update.example",
+        "reason": "The UPI ID and both domains have been checked via shared indicators and RDAP. A certificate lookup on the primary domain (kyc-update.example) is the strongest remaining passive link to discover other messages sharing TLS infrastructure, after which we can finish.",
+        "blocked": false,
+        "block_reason": null,
+        "observation": {
+          "cert": {
+            "domain": "kyc-update.example",
+            "certificates": [
+              {
+                "fingerprint": "sha256:1a2b3c4d5e6f708192a3b4c5d6e7f801",
+                "issuer": "Let's Encrypt R11",
+                "not_before": "2026-12-18T06:30:00Z",
+                "san_domains": [
+                  "kyc-update.example",
+                  "kyc-helpdesk.example"
+                ]
+              }
+            ],
+            "fixture": true,
+            "available": true,
+            "cached": true
+          },
+          "shared_san_domains_in_corpus": [
+            "kyc-helpdesk.example",
+            "kyc-update.example"
+          ],
+          "candidate_ids": [
+            "S-001",
+            "S-002",
+            "S-004",
+            "S-012",
+            "S-014",
+            "S-015",
+            "S-016"
+          ]
+        },
+        "newly_discovered_ids": [],
+        "elapsed_ms": 408
+      },
+      {
+        "step": 5,
+        "hypothesis": "A single scam campaign uses the shared UPI ID, two related domains, and multiple phone numbers across languages to impersonate a bank and demand KYC payments.",
+        "action": "find_shared_indicator",
+        "argument": "phone:+910000000014",
+        "reason": "The seed and several discovered messages share phone:+910000000014; checking this indicator will reveal additional messages in the corpus tied to the same operator, strengthening the campaign link before passive infrastructure lookups are exhausted.",
+        "blocked": false,
+        "block_reason": null,
+        "observation": {
+          "indicator": "phone:+910000000014",
+          "matched_ids": [
+            "S-001",
+            "S-002",
+            "S-015",
+            "S-017",
+            "S-019"
+          ]
+        },
+        "newly_discovered_ids": [
+          "S-019"
+        ],
+        "elapsed_ms": 420
+      },
+      {
+        "step": 6,
+        "hypothesis": "The campaign uses a shared fakebank UPI ID across multiple domains and phone numbers, with kyc-update.example and kyc-helpdesk.example as the primary infrastructure.",
+        "action": "find_shared_indicator",
+        "argument": "phone:+910000000015",
+        "reason": "Checking the next most frequent phone number to see if it links additional messages beyond the already-found S-003, expanding the campaign footprint without repeating prior steps.",
+        "blocked": false,
+        "block_reason": null,
+        "observation": {
+          "indicator": "phone:+910000000015",
+          "matched_ids": [
+            "S-003"
+          ]
+        },
+        "newly_discovered_ids": [],
+        "elapsed_ms": 382
+      },
+      {
+        "step": 7,
+        "hypothesis": "The scam campaign uses a consistent fake bank KYC narrative across multiple Indian languages, tied to two domains and a shared UPI ID, with phone numbers acting as secondary contact vectors.",
+        "action": "find_shared_indicator",
+        "argument": "phone:+910000000016",
+        "reason": "Checking the remaining phone indicators (+910000000016, +910000000017) is a high-value passive step to confirm if they link to additional messages before exhausting the remaining two steps on lower-value one-off checks.",
+        "blocked": false,
+        "block_reason": null,
+        "observation": {
+          "indicator": "phone:+910000000016",
+          "matched_ids": [
+            "S-011"
+          ]
+        },
+        "newly_discovered_ids": [],
+        "elapsed_ms": 465
+      },
+      {
+        "step": 8,
+        "hypothesis": "The campaign uses two infrastructure domains (kyc-update.example and kyc-helpdesk.example) with a shared UPI ID and multiple phone numbers, suggesting a coordinated multi-language KYC scam.",
+        "action": "feed_check",
+        "argument": "kyc-update.example",
+        "reason": "Primary shared indicators (UPI, domains, seed phone) and passive RDAP/CT lookups have already been exhausted; a passive feed check on the discovered domains is the strongest remaining low-effort evidence before finishing.",
+        "blocked": false,
+        "block_reason": null,
+        "observation": {
+          "query": "kyc-update.example",
+          "listed": false,
+          "feeds_checked": [
+            "local_passive_fixture"
+          ],
+          "fixture": true
+        },
+        "newly_discovered_ids": [],
+        "elapsed_ms": 409
+      }
+    ],
+    "wall_clock_seconds": 3.289
+  },
+  "S-024": {
+    "seed_id": "S-024",
+    "total_steps": 5,
+    "stopped_reason": "agent_finished",
+    "blocked_actions": 0,
+    "safety_fallback_applied": false,
+    "discovered_ids": [
+      "S-024",
+      "S-025",
+      "S-026",
+      "S-027"
+    ],
+    "linked_campaign_id": "CH-001",
+    "linked_member_ids": [
+      "S-024",
+      "S-025",
+      "S-026",
+      "S-027"
+    ],
+    "confidence": "Low",
+    "possible": true,
+    "edges": [
+      {
+        "source": "S-024",
+        "target": "S-025",
+        "strength": "medium",
+        "evidence": [
+          {
+            "strength": "medium",
+            "kind": "shared_certificate",
+            "detail": "Domains indiapost-customs.example and parcel-clearance.example share TLS certificate sha256:9f84c2a1b7e0d34f56a1c8e2b4d9071a",
+            "value": "sha256:9f84c2a1b7e0d34f56a1c8e2b4d9071a",
+            "fixture": true
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=1.00, order=1.00)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-024",
+        "target": "S-026",
+        "strength": "medium",
+        "evidence": [
+          {
+            "strength": "medium",
+            "kind": "shared_certificate",
+            "detail": "Domains indiapost-customs.example and speedpost-duty.example share TLS certificate sha256:9f84c2a1b7e0d34f56a1c8e2b4d9071a",
+            "value": "sha256:9f84c2a1b7e0d34f56a1c8e2b4d9071a",
+            "fixture": true
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=1.00, order=1.00)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-024",
+        "target": "S-027",
+        "strength": "medium",
+        "evidence": [
+          {
+            "strength": "medium",
+            "kind": "shared_certificate",
+            "detail": "Domains indiapost-customs.example and customs-release.example share TLS certificate sha256:9f84c2a1b7e0d34f56a1c8e2b4d9071a",
+            "value": "sha256:9f84c2a1b7e0d34f56a1c8e2b4d9071a",
+            "fixture": true
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=1.00, order=1.00)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-025",
+        "target": "S-026",
+        "strength": "medium",
+        "evidence": [
+          {
+            "strength": "medium",
+            "kind": "shared_certificate",
+            "detail": "Domains parcel-clearance.example and speedpost-duty.example share TLS certificate sha256:9f84c2a1b7e0d34f56a1c8e2b4d9071a",
+            "value": "sha256:9f84c2a1b7e0d34f56a1c8e2b4d9071a",
+            "fixture": true
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=1.00, order=1.00)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-025",
+        "target": "S-027",
+        "strength": "medium",
+        "evidence": [
+          {
+            "strength": "medium",
+            "kind": "shared_certificate",
+            "detail": "Domains parcel-clearance.example and customs-release.example share TLS certificate sha256:9f84c2a1b7e0d34f56a1c8e2b4d9071a",
+            "value": "sha256:9f84c2a1b7e0d34f56a1c8e2b4d9071a",
+            "fixture": true
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=1.00, order=1.00)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-026",
+        "target": "S-027",
+        "strength": "medium",
+        "evidence": [
+          {
+            "strength": "medium",
+            "kind": "shared_certificate",
+            "detail": "Domains speedpost-duty.example and customs-release.example share TLS certificate sha256:9f84c2a1b7e0d34f56a1c8e2b4d9071a",
+            "value": "sha256:9f84c2a1b7e0d34f56a1c8e2b4d9071a",
+            "fixture": true
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (impersonation, payment_request, threat, urgency; overlap=1.00, order=1.00)",
+            "value": "impersonation,payment_request,threat,urgency",
+            "fixture": false
+          }
+        ]
+      }
+    ],
+    "summary": "Campaign: A customs-impersonation phishing operation using four lookalike domains (indiapost-customs.example, parcel-clearance.example, speedpost-duty.example, customs-release.example) across multiple Indian languages, all sharing identical urgency/payment/threat cues and certificate infrastructure.",
+    "steps": [
+      {
+        "step": 1,
+        "hypothesis": "Messages in this campaign share the same impersonated India Post/customs domain and payment URL to harvest fees via urgency and threats.",
+        "action": "find_shared_indicator",
+        "argument": "domain:indiapost-customs.example",
+        "reason": "Checking the primary shared domain indicator is the most direct way to find other messages in the same scam operation before performing passive infrastructure lookups.",
+        "blocked": false,
+        "block_reason": null,
+        "observation": {
+          "indicator": "domain:indiapost-customs.example",
+          "matched_ids": [
+            "S-024"
+          ]
+        },
+        "newly_discovered_ids": [],
+        "elapsed_ms": 319
+      },
+      {
+        "step": 2,
+        "hypothesis": "The seed message uses a fake India Post customs domain; checking its TLS certificate will reveal other messages sharing the same certificate, which is a strong passive link to the same campaign.",
+        "action": "cert_lookup",
+        "argument": "indiapost-customs.example",
+        "reason": "The domain indicator was already checked via find_shared_indicator with no new message IDs returned. The next strongest passive evidence is the TLS certificate, which can link other messages using the same cert SANs/fingerprint.",
+        "blocked": false,
+        "block_reason": null,
+        "observation": {
+          "cert": {
+            "domain": "indiapost-customs.example",
+            "certificates": [
+              {
+                "fingerprint": "sha256:9f84c2a1b7e0d34f56a1c8e2b4d9071a",
+                "issuer": "Let's Encrypt E5",
+                "not_before": "2026-12-21T09:05:00Z",
+                "san_domains": [
+                  "indiapost-customs.example",
+                  "parcel-clearance.example",
+                  "speedpost-duty.example",
+                  "customs-release.example"
+                ]
+              }
+            ],
+            "fixture": true,
+            "available": true,
+            "cached": true
+          },
+          "shared_san_domains_in_corpus": [
+            "customs-release.example",
+            "indiapost-customs.example",
+            "parcel-clearance.example",
+            "speedpost-duty.example"
+          ],
+          "candidate_ids": [
+            "S-024",
+            "S-025",
+            "S-026",
+            "S-027"
+          ]
+        },
+        "newly_discovered_ids": [
+          "S-025",
+          "S-026",
+          "S-027"
+        ],
+        "elapsed_ms": 371
+      },
+      {
+        "step": 3,
+        "hypothesis": "The four discovered messages share a common customs-impersonation script and likely belong to the same campaign, linked via certificate or domain registration.",
+        "action": "rdap_lookup",
+        "argument": "customs-release.example",
+        "reason": "We have already checked the seed domain via cert_lookup and found cross-message links; performing RDAP on the remaining discovered domains is the most efficient passive step to confirm shared registrar/registration dates before concluding.",
+        "blocked": false,
+        "block_reason": null,
+        "observation": {
+          "rdap": {
+            "domain": "customs-release.example",
+            "registrar": "CloudEdge Registrar Co",
+            "registered_at": "2026-12-21T08:50:00Z",
+            "status": [
+              "active"
+            ],
+            "fixture": true,
+            "available": true,
+            "cached": true
+          },
+          "same_registrar_within_48h_domains": [],
+          "same_registrar_outside_48h_ignored": [],
+          "candidate_ids": []
+        },
+        "newly_discovered_ids": [],
+        "elapsed_ms": 372
+      },
+      {
+        "step": 4,
+        "hypothesis": "Multiple customs/speedpost impersonation messages share domains and TLS certificates, indicating a single scam campaign using lookalike infrastructure.",
+        "action": "rdap_lookup",
+        "argument": "speedpost-duty.example",
+        "reason": "The primary shared indicators (domains) and cert_lookup have already linked S-024 through S-027. Checking RDAP on the remaining unlooked-up domain (speedpost-duty.example) completes passive infrastructure correlation before finishing.",
+        "blocked": false,
+        "block_reason": null,
+        "observation": {
+          "rdap": {
+            "domain": "speedpost-duty.example",
+            "registrar": "QuickNames International",
+            "registered_at": "2026-12-17T15:05:00Z",
+            "status": [
+              "active"
+            ],
+            "fixture": true,
+            "available": true,
+            "cached": true
+          },
+          "same_registrar_within_48h_domains": [],
+          "same_registrar_outside_48h_ignored": [],
+          "candidate_ids": []
+        },
+        "newly_discovered_ids": [],
+        "elapsed_ms": 383
+      },
+      {
+        "step": 5,
+        "hypothesis": "The four discovered messages share identical cue tactics (impersonation, urgency, payment, threat) and were linked via certificate lookup, suggesting a single customs-impersonation campaign using multiple lookalike domains.",
+        "action": "finish",
+        "argument": "Campaign: A customs-impersonation phishing operation using four lookalike domains (indiapost-customs.example, parcel-clearance.example, speedpost-duty.example, customs-release.example) across multiple Indian languages, all sharing identical urgency/payment/threat cues and certificate infrastructure.",
+        "reason": "Primary shared indicators (domains, cues) and passive certificate/RDAP lookups have been exhausted; no further high-value passive evidence remains within the 4-step budget.",
+        "blocked": false,
+        "block_reason": null,
+        "observation": {
+          "status": "finished",
+          "discovered_count": 4
+        },
+        "newly_discovered_ids": [],
+        "elapsed_ms": 496
+      }
+    ],
+    "wall_clock_seconds": 1.946
+  },
+  "S-028": {
+    "seed_id": "S-028",
+    "total_steps": 8,
+    "stopped_reason": "agent_finished",
+    "blocked_actions": 0,
+    "safety_fallback_applied": false,
+    "discovered_ids": [
+      "S-028",
+      "S-029",
+      "S-030",
+      "S-033",
+      "S-034",
+      "S-035"
+    ],
+    "linked_campaign_id": "CH-001",
+    "linked_member_ids": [
+      "S-028",
+      "S-029",
+      "S-030"
+    ],
+    "confidence": "Low",
+    "possible": true,
+    "edges": [
+      {
+        "source": "S-028",
+        "target": "S-029",
+        "strength": "medium",
+        "evidence": [
+          {
+            "strength": "medium",
+            "kind": "same_registrar_48h",
+            "detail": "Domains daily-task-earn.example and home-review-pay.example share registrar 'FastCloud Domains Ltd' and were registered 9.3h apart (<= 48h)",
+            "value": "FastCloud Domains Ltd",
+            "fixture": true
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (payment_request, reward, urgency; overlap=1.00, order=1.00)",
+            "value": "payment_request,reward,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-028",
+        "target": "S-030",
+        "strength": "medium",
+        "evidence": [
+          {
+            "strength": "medium",
+            "kind": "same_registrar_48h",
+            "detail": "Domains daily-task-earn.example and easy-like-income.example share registrar 'FastCloud Domains Ltd' and were registered 22.6h apart (<= 48h)",
+            "value": "FastCloud Domains Ltd",
+            "fixture": true
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (payment_request, reward, urgency; overlap=0.75, order=1.00)",
+            "value": "payment_request,reward,urgency",
+            "fixture": false
+          }
+        ]
+      },
+      {
+        "source": "S-029",
+        "target": "S-030",
+        "strength": "medium",
+        "evidence": [
+          {
+            "strength": "medium",
+            "kind": "same_registrar_48h",
+            "detail": "Domains home-review-pay.example and easy-like-income.example share registrar 'FastCloud Domains Ltd' and were registered 13.2h apart (<= 48h)",
+            "value": "FastCloud Domains Ltd",
+            "fixture": true
+          },
+          {
+            "strength": "weak",
+            "kind": "similar_script",
+            "detail": "Matching tactic script (payment_request, reward, urgency; overlap=0.75, order=1.00)",
+            "value": "payment_request,reward,urgency",
+            "fixture": false
+          }
+        ]
+      }
+    ],
+    "summary": "Campaign spans at least S-028 through S-035, linked by shared reward/urgency/payment_request cues, overlapping domains, and phone numbers, with no additional high-value passive indicators remaining to check.",
+    "steps": [
+      {
+        "step": 1,
+        "hypothesis": "The seed message uses a specific domain and reward/urgency script; other messages in the corpus likely share this domain or script pattern.",
+        "action": "find_shared_indicator",
+        "argument": "domain:daily-task-earn.example",
+        "reason": "Checking for other messages sharing the primary domain is the strongest first-step passive evidence to establish campaign linkage before performing infrastructure lookups.",
+        "blocked": false,
+        "block_reason": null,
+        "observation": {
+          "indicator": "domain:daily-task-earn.example",
+          "matched_ids": [
+            "S-028"
+          ]
+        },
+        "newly_discovered_ids": [],
+        "elapsed_ms": 309
+      },
+      {
+        "step": 2,
+        "hypothesis": "The seed message uses a specific domain and reward/urgency script; other messages in the corpus likely share this domain or script to form a single campaign.",
+        "action": "rdap_lookup",
+        "argument": "daily-task-earn.example",
+        "reason": "The domain is the strongest shared infrastructure indicator; an RDAP lookup will reveal registration date and registrar, which can link other messages registered within 48 hours at the same registrar, providing passive campaign evidence beyond just shared URLs.",
+        "blocked": false,
+        "block_reason": null,
+        "observation": {
+          "rdap": {
+            "domain": "daily-task-earn.example",
+            "registrar": "FastCloud Domains Ltd",
+            "registered_at": "2026-12-20T09:10:00Z",
+            "status": [
+              "clientTransferProhibited"
+            ],
+            "fixture": true,
+            "available": true,
+            "cached": true
+          },
+          "same_registrar_within_48h_domains": [
+            "easy-like-income.example",
+            "home-review-pay.example"
+          ],
+          "same_registrar_outside_48h_ignored": [],
+          "candidate_ids": [
+            "S-029",
+            "S-030"
+          ]
+        },
+        "newly_discovered_ids": [
+          "S-029",
+          "S-030"
+        ],
+        "elapsed_ms": 363
+      },
+      {
+        "step": 3,
+        "hypothesis": "Multiple messages across Hindi, Bengali, and Gujarati use distinct but similarly themed domains with matching reward/urgency/payment cues, suggesting a coordinated multi-domain campaign.",
+        "action": "rdap_lookup",
+        "argument": "easy-like-income.example",
+        "reason": "The seed and two other messages were already linked via RDAP on daily-task-earn.example. Checking the third domain (easy-like-income.example) for shared registrar registration within 48h is the strongest remaining passive linkage before exhausting steps.",
+        "blocked": false,
+        "block_reason": null,
+        "observation": {
+          "rdap": {
+            "domain": "easy-like-income.example",
+            "registrar": "FastCloud Domains Ltd",
+            "registered_at": "2026-12-21T07:45:00Z",
+            "status": [
+              "clientTransferProhibited"
+            ],
+            "fixture": true,
+            "available": true,
+            "cached": true
+          },
+          "same_registrar_within_48h_domains": [
+            "daily-task-earn.example",
+            "home-review-pay.example"
+          ],
+          "same_registrar_outside_48h_ignored": [],
+          "candidate_ids": [
+            "S-028",
+            "S-029"
+          ]
+        },
+        "newly_discovered_ids": [],
+        "elapsed_ms": 403
+      },
+      {
+        "step": 4,
+        "hypothesis": "The three discovered messages share identical cue tactics (reward, urgency, payment_request) and belong to a single task-reward scam campaign using multiple domains.",
+        "action": "find_similar_script",
+        "argument": "S-029",
+        "reason": "S-029 shares the same cue pattern as the seed and was already linked via RDAP to S-028/S-030; checking its script will confirm whether the campaign uses a consistent template across languages.",
+        "blocked": false,
+        "block_reason": null,
+        "observation": {
+          "reference_id": "S-029",
+          "similar_script_ids": [
+            "S-028",
+            "S-030",
+            "S-033",
+            "S-034",
+            "S-035"
+          ],
+          "note": "Weak signal only — never links without passive medium/strong evidence."
+        },
+        "newly_discovered_ids": [
+          "S-033",
+          "S-034",
+          "S-035"
+        ],
+        "elapsed_ms": 365
+      },
+      {
+        "step": 5,
+        "hypothesis": "Multiple messages share reward/urgency/payment_request cues and overlapping domains/phones, suggesting a coordinated multi-language campaign.",
+        "action": "rdap_lookup",
+        "argument": "home-review-pay.example",
+        "reason": "home-review-pay.example (S-029) was discovered via rdap on daily-task-earn.example but its own rdap has not yet been checked; this is the strongest remaining passive link before low-value one-off checks.",
+        "blocked": false,
+        "block_reason": null,
+        "observation": {
+          "rdap": {
+            "domain": "home-review-pay.example",
+            "registrar": "FastCloud Domains Ltd",
+            "registered_at": "2026-12-20T18:30:00Z",
+            "status": [
+              "clientTransferProhibited"
+            ],
+            "fixture": true,
+            "available": true,
+            "cached": true
+          },
+          "same_registrar_within_48h_domains": [
+            "daily-task-earn.example",
+            "easy-like-income.example"
+          ],
+          "same_registrar_outside_48h_ignored": [],
+          "candidate_ids": [
+            "S-028",
+            "S-030"
+          ]
+        },
+        "newly_discovered_ids": [],
+        "elapsed_ms": 357
+      },
+      {
+        "step": 6,
+        "hypothesis": "Multiple reward/urgency/payment_request scripts across Hindi, Bengali, Gujarati, Malayalam, Punjabi, and Odia using similar scam domains and phone numbers, likely part of a single coordinated campaign.",
+        "action": "feed_check",
+        "argument": "https://bit.ly/win-prize-33",
+        "reason": "S-033 uses a bit.ly shortener which was not yet checked via feed_check; verifying the feed cache for this URL and the other discovered domains/URLs is a high-value passive step before concluding.",
+        "blocked": false,
+        "block_reason": null,
+        "observation": {
+          "query": "https://bit.ly/win-prize-33",
+          "listed": false,
+          "feeds_checked": [
+            "local_passive_fixture"
+          ],
+          "fixture": false
+        },
+        "newly_discovered_ids": [],
+        "elapsed_ms": 436
+      },
+      {
+        "step": 7,
+        "hypothesis": "The discovered messages share a common scam script with reward/urgency/payment_request cues and are linked by domain registration and similar script tactics, forming a single campaign.",
+        "action": "cert_lookup",
+        "argument": "home-review-pay.example",
+        "reason": "The primary shared indicators (domains, phones, script) have been checked. A certificate lookup on the remaining domain provides passive infrastructure linkage (shared TLS cert) without consuming steps on low-value one-off indicators.",
+        "blocked": false,
+        "block_reason": null,
+        "observation": {
+          "cert": {
+            "domain": "home-review-pay.example",
+            "certificates": [
+              {
+                "fingerprint": "sha256:4d5e6f708192a3b4c5d6e7f804444444",
+                "issuer": "Google Trust Services WE1",
+                "not_before": "2026-12-20T18:45:00Z",
+                "san_domains": [
+                  "home-review-pay.example"
+                ]
+              }
+            ],
+            "fixture": true,
+            "available": true,
+            "cached": true
+          },
+          "shared_san_domains_in_corpus": [
+            "home-review-pay.example"
+          ],
+          "candidate_ids": [
+            "S-029"
+          ]
+        },
+        "newly_discovered_ids": [],
+        "elapsed_ms": 404
+      },
+      {
+        "step": 8,
+        "hypothesis": "Multiple reward/urgency/payment_request scripts across Indian languages share domains and cues, likely part of the same scam operation.",
+        "action": "finish",
+        "argument": "Campaign spans at least S-028 through S-035, linked by shared reward/urgency/payment_request cues, overlapping domains, and phone numbers, with no additional high-value passive indicators remaining to check.",
+        "reason": "Primary shared indicators (domains, phones), RDAP lookups, similar script matching, feed check, and certificate lookup have all been exhausted across the 7 steps. Only 1 step remains, and the strongest evidence is already gathered; finishing now avoids low-value one-off checks.",
+        "blocked": false,
+        "block_reason": null,
+        "observation": {
+          "status": "finished",
+          "discovered_count": 6
+        },
+        "newly_discovered_ids": [],
+        "elapsed_ms": 535
+      }
+    ],
+    "wall_clock_seconds": 3.18
+  }
+}

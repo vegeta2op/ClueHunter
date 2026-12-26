@@ -1,0 +1,436 @@
+{
+  "generated_at": "2026-12-26T19:17:56.024152+00:00",
+  "image_compression_curve": [
+    {
+      "sample_id": "S-001",
+      "language": "hi-IN",
+      "profile": "original_png",
+      "dimensions": "720x920",
+      "size_kb": 89.0,
+      "size_pct_of_png": 100.0,
+      "latency_s": 0.003,
+      "cached": true,
+      "ocr_confidence": null,
+      "indicators_found": [
+        "domain:kyc-update.example",
+        "phone:+910000000014",
+        "upi:kyc.help@fakebank",
+        "url:https://kyc-update.example/sbi"
+      ],
+      "indicator_recall_vs_png": 1.0,
+      "text_similarity_vs_png": 1.0
+    },
+    {
+      "sample_id": "S-001",
+      "language": "hi-IN",
+      "profile": "1080px_q82_jpg",
+      "dimensions": "720x920",
+      "size_kb": 58.3,
+      "size_pct_of_png": 65.5,
+      "latency_s": 1.985,
+      "cached": false,
+      "ocr_confidence": null,
+      "indicators_found": [
+        "domain:kyc-update.example",
+        "phone:+910000000014",
+        "upi:kyc.help@fakebank",
+        "url:https://kyc-update.example/sbi"
+      ],
+      "indicator_recall_vs_png": 1.0,
+      "text_similarity_vs_png": 1.0
+    },
+    {
+      "sample_id": "S-001",
+      "language": "hi-IN",
+      "profile": "720px_q65_jpg",
+      "dimensions": "720x920",
+      "size_kb": 43.7,
+      "size_pct_of_png": 49.1,
+      "latency_s": 1.526,
+      "cached": false,
+      "ocr_confidence": null,
+      "indicators_found": [
+        "domain:kyc-update.example",
+        "phone:+910000000014",
+        "upi:kyc.help@fakebank",
+        "url:https://kyc-update.example/sbi"
+      ],
+      "indicator_recall_vs_png": 1.0,
+      "text_similarity_vs_png": 1.0
+    },
+    {
+      "sample_id": "S-001",
+      "language": "hi-IN",
+      "profile": "500px_q40_jpg",
+      "dimensions": "500x639",
+      "size_kb": 19.6,
+      "size_pct_of_png": 22.0,
+      "latency_s": 1.535,
+      "cached": false,
+      "ocr_confidence": null,
+      "indicators_found": [
+        "domain:kyc-update.example",
+        "phone:+910000000014",
+        "upi:kyc.help@fakebank",
+        "url:https://kyc-update.example/sbi"
+      ],
+      "indicator_recall_vs_png": 1.0,
+      "text_similarity_vs_png": 1.0
+    },
+    {
+      "sample_id": "S-001",
+      "language": "hi-IN",
+      "profile": "360px_q20_jpg",
+      "dimensions": "360x460",
+      "size_kb": 7.9,
+      "size_pct_of_png": 8.8,
+      "latency_s": 1.507,
+      "cached": false,
+      "ocr_confidence": null,
+      "indicators_found": [
+        "domain:kyc-update.example",
+        "phone:+910000000014",
+        "upi:kyc.help@fakebank",
+        "url:https://kyc-update.example/shi"
+      ],
+      "indicator_recall_vs_png": 0.75,
+      "text_similarity_vs_png": 0.974
+    },
+    {
+      "sample_id": "S-015",
+      "language": "ta-IN",
+      "profile": "original_png",
+      "dimensions": "760x728",
+      "size_kb": 81.9,
+      "size_pct_of_png": 100.0,
+      "latency_s": 0.001,
+      "cached": true,
+      "ocr_confidence": null,
+      "indicators_found": [
+        "domain:kyc-update.example",
+        "phone:+910000000014",
+        "upi:kyc.help@fakebank",
+        "url:https://kyc-update.example/ta"
+      ],
+      "indicator_recall_vs_png": 1.0,
+      "text_similarity_vs_png": 1.0
+    },
+    {
+      "sample_id": "S-015",
+      "language": "ta-IN",
+      "profile": "1080px_q82_jpg",
+      "dimensions": "760x728",
+      "size_kb": 49.1,
+      "size_pct_of_png": 59.9,
+      "latency_s": 1.533,
+      "cached": false,
+      "ocr_confidence": null,
+      "indicators_found": [
+        "domain:kyc-update.example",
+        "phone:+910000000014",
+        "upi:kyc.help@fakebank",
+        "url:https://kyc-update.example/ta"
+      ],
+      "indicator_recall_vs_png": 1.0,
+      "text_similarity_vs_png": 1.0
+    },
+    {
+      "sample_id": "S-015",
+      "language": "ta-IN",
+      "profile": "720px_q65_jpg",
+      "dimensions": "720x690",
+      "size_kb": 35.5,
+      "size_pct_of_png": 43.3,
+      "latency_s": 1.523,
+      "cached": false,
+      "ocr_confidence": null,
+      "indicators_found": [
+        "domain:kyc-update.example",
+        "phone:+910000000014",
+        "upi:kyc.help@fakebank",
+        "url:https://kyc-update.example/ta"
+      ],
+      "indicator_recall_vs_png": 1.0,
+      "text_similarity_vs_png": 1.0
+    },
+    {
+      "sample_id": "S-015",
+      "language": "ta-IN",
+      "profile": "500px_q40_jpg",
+      "dimensions": "500x479",
+      "size_kb": 16.2,
+      "size_pct_of_png": 19.8,
+      "latency_s": 1.514,
+      "cached": false,
+      "ocr_confidence": null,
+      "indicators_found": [
+        "domain:kyc-update.example",
+        "phone:+910000000014",
+        "upi:kyc.help@fakebank",
+        "url:https://kyc-update.example/ta"
+      ],
+      "indicator_recall_vs_png": 1.0,
+      "text_similarity_vs_png": 0.9768
+    },
+    {
+      "sample_id": "S-015",
+      "language": "ta-IN",
+      "profile": "360px_q20_jpg",
+      "dimensions": "360x345",
+      "size_kb": 6.7,
+      "size_pct_of_png": 8.2,
+      "latency_s": 1.489,
+      "cached": false,
+      "ocr_confidence": null,
+      "indicators_found": [
+        "domain:kyc-update.example",
+        "upi:kyc.help@fakebank",
+        "url:https://kyc-update.example/ta"
+      ],
+      "indicator_recall_vs_png": 0.75,
+      "text_similarity_vs_png": 0.9316
+    }
+  ],
+  "audio_codec_curve": [
+    {
+      "sample_id": "S-032",
+      "codec": "wav_pcm_16khz",
+      "size_kb": 632.0,
+      "size_pct_of_wav": 100.0,
+      "probed_duration_s": 20.22,
+      "latency_s": 0.001,
+      "cached": true,
+      "expected_phone_extracted": true,
+      "extracted_phones": [
+        "+910000000051"
+      ],
+      "transcript_chars": 181,
+      "transcript_preview": "नमस्ते, मैं बिजली विभाग से बोल रहा हूँ। आपका बिजली बिल अपडेट नहीं है और आज रात 9:30 बजे आपकी लाइट काट दी जाएगी। अभी हमारे अधिकारी को +910000"
+    },
+    {
+      "sample_id": "S-032",
+      "codec": "mp3_32kbps",
+      "size_kb": 79.5,
+      "size_pct_of_wav": 12.6,
+      "probed_duration_s": 20.3,
+      "latency_s": 0.306,
+      "cached": false,
+      "expected_phone_extracted": true,
+      "extracted_phones": [
+        "+910000000051"
+      ],
+      "transcript_chars": 181,
+      "transcript_preview": "नमस्ते, मैं बिजली विभाग से बोल रहा हूँ। आपका बिजली बिल अपडेट नहीं है और आज रात 9:30 बजे आपकी लाइट काट दी जाएगी। अभी हमारे अधिकारी को +910000"
+    },
+    {
+      "sample_id": "S-032",
+      "codec": "ogg_opus_24kbps",
+      "size_kb": 56.2,
+      "size_pct_of_wav": 8.9,
+      "probed_duration_s": 20.22,
+      "latency_s": 0.256,
+      "cached": false,
+      "expected_phone_extracted": true,
+      "extracted_phones": [
+        "+910000000051"
+      ],
+      "transcript_chars": 181,
+      "transcript_preview": "नमस्ते, मैं बिजली विभाग से बोल रहा हूँ। आपका बिजली बिल अपडेट नहीं है और आज रात 9:30 बजे आपकी लाइट काट दी जाएगी। अभी हमारे अधिकारी को +910000"
+    }
+  ],
+  "reasoning_effort_comparison": [
+    {
+      "sample_id": "S-001",
+      "source_type": "screenshot",
+      "language": "hi-IN",
+      "modes": {
+        "none": {
+          "latency_s": 0.342,
+          "prompt_tokens": 587,
+          "completion_tokens": 203,
+          "reasoning_tokens": 0,
+          "finish_reason": "stop",
+          "valid_json": true,
+          "raw_cues": 5,
+          "verified_cues": 5,
+          "verified_types": [
+            "impersonation",
+            "payment_request",
+            "secrecy",
+            "threat",
+            "urgency"
+          ]
+        },
+        "low": {
+          "latency_s": 5.777,
+          "prompt_tokens": 583,
+          "completion_tokens": 3397,
+          "reasoning_tokens": 3125,
+          "finish_reason": "stop",
+          "valid_json": true,
+          "raw_cues": 7,
+          "verified_cues": 7,
+          "verified_types": [
+            "impersonation",
+            "payment_request",
+            "secrecy",
+            "threat",
+            "urgency"
+          ]
+        }
+      }
+    },
+    {
+      "sample_id": "S-010",
+      "source_type": "text",
+      "language": "hi-IN",
+      "modes": {
+        "none": {
+          "latency_s": 0.311,
+          "prompt_tokens": 501,
+          "completion_tokens": 152,
+          "reasoning_tokens": 0,
+          "finish_reason": "stop",
+          "valid_json": true,
+          "raw_cues": 4,
+          "verified_cues": 4,
+          "verified_types": [
+            "impersonation",
+            "payment_request",
+            "threat",
+            "urgency"
+          ]
+        },
+        "low": {
+          "latency_s": 5.549,
+          "prompt_tokens": 497,
+          "completion_tokens": 2582,
+          "reasoning_tokens": 2482,
+          "finish_reason": "stop",
+          "valid_json": true,
+          "raw_cues": 4,
+          "verified_cues": 4,
+          "verified_types": [
+            "impersonation",
+            "payment_request",
+            "threat",
+            "urgency"
+          ]
+        }
+      }
+    },
+    {
+      "sample_id": "S-015",
+      "source_type": "screenshot",
+      "language": "ta-IN",
+      "modes": {
+        "none": {
+          "latency_s": 0.304,
+          "prompt_tokens": 540,
+          "completion_tokens": 164,
+          "reasoning_tokens": 0,
+          "finish_reason": "stop",
+          "valid_json": true,
+          "raw_cues": 4,
+          "verified_cues": 4,
+          "verified_types": [
+            "impersonation",
+            "payment_request",
+            "secrecy",
+            "urgency"
+          ]
+        },
+        "low": {
+          "latency_s": 6.797,
+          "prompt_tokens": 536,
+          "completion_tokens": 3636,
+          "reasoning_tokens": 3529,
+          "finish_reason": "stop",
+          "valid_json": true,
+          "raw_cues": 5,
+          "verified_cues": 5,
+          "verified_types": [
+            "impersonation",
+            "payment_request",
+            "secrecy",
+            "threat",
+            "urgency"
+          ]
+        }
+      }
+    },
+    {
+      "sample_id": "S-024",
+      "source_type": "text",
+      "language": "en-IN",
+      "modes": {
+        "none": {
+          "latency_s": 0.282,
+          "prompt_tokens": 484,
+          "completion_tokens": 139,
+          "reasoning_tokens": 0,
+          "finish_reason": "stop",
+          "valid_json": true,
+          "raw_cues": 4,
+          "verified_cues": 4,
+          "verified_types": [
+            "impersonation",
+            "payment_request",
+            "threat",
+            "urgency"
+          ]
+        },
+        "low": {
+          "latency_s": 3.01,
+          "prompt_tokens": 480,
+          "completion_tokens": 1743,
+          "reasoning_tokens": 1607,
+          "finish_reason": "stop",
+          "valid_json": true,
+          "raw_cues": 4,
+          "verified_cues": 4,
+          "verified_types": [
+            "impersonation",
+            "payment_request",
+            "threat",
+            "urgency"
+          ]
+        }
+      }
+    },
+    {
+      "sample_id": "S-038",
+      "source_type": "text",
+      "language": "te-IN",
+      "modes": {
+        "none": {
+          "latency_s": 0.172,
+          "prompt_tokens": 479,
+          "completion_tokens": 65,
+          "reasoning_tokens": 0,
+          "finish_reason": "stop",
+          "valid_json": true,
+          "raw_cues": 1,
+          "verified_cues": 1,
+          "verified_types": [
+            "urgency"
+          ]
+        },
+        "low": {
+          "latency_s": 4.267,
+          "prompt_tokens": 475,
+          "completion_tokens": 2374,
+          "reasoning_tokens": 2259,
+          "finish_reason": "stop",
+          "valid_json": true,
+          "raw_cues": 3,
+          "verified_cues": 3,
+          "verified_types": [
+            "impersonation",
+            "urgency"
+          ]
+        }
+      }
+    }
+  ]
+}

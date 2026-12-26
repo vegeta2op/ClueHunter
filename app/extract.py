@@ -337,6 +337,7 @@ def extract_cues(
     *,
     use_cache: bool = True,
     max_tokens: int = 4096,
+    reasoning_effort: str | None = "low",
 ) -> list[Cue]:
     """Extract grounded social-engineering cues using Sarvam-105B.
 
@@ -385,7 +386,7 @@ def extract_cues(
                 model="sarvam-105b",
                 temperature=0.1,
                 max_tokens=max_tokens,
-                reasoning_effort="low",
+                reasoning_effort=reasoning_effort,
                 use_cache=use_cache,
             )
             last_content = completion.get("content") or ""
@@ -418,6 +419,8 @@ def extract_message_record(
     test_mode: bool | None = None,
     regex_only: bool = False,
     use_cache: bool = True,
+    reasoning_effort: str | None = "low",
+    meta_out: dict[str, Any] | None = None,
 ) -> MessageRecord:
     """Run Intake + Extract for text, screenshot, or audio and return a validated MessageRecord."""
     resolved_lang = (
@@ -434,12 +437,19 @@ def extract_message_record(
         parsed = sarvam.parse_document(image_path, language=doc_lang, use_cache=use_cache)
         extracted_text = parsed["text"]
         resolved_lang = doc_lang
+        if meta_out is not None:
+            meta_out["ocr_confidence"] = parsed.get("ocr_confidence")
+            meta_out["media_cached"] = bool(parsed.get("cached"))
     elif source_type == "audio":
         if audio_path is None:
             raise ValueError("audio_path is required when source_type='audio'")
         sarvam = client or SarvamClient()
         stt = sarvam.transcribe_audio(audio_path, language_code=resolved_lang, use_cache=use_cache)
         extracted_text = stt["transcript"]
+        if meta_out is not None:
+            meta_out["duration_seconds"] = stt.get("duration_seconds")
+            meta_out["media_cached"] = bool(stt.get("cached"))
+            meta_out["empty_transcript"] = bool(stt.get("empty_transcript"))
         if not extracted_text:
             print(f"[warn] Saaras v4 returned an empty transcript for {audio_path}", file=sys.stderr)
         detected = stt.get("language_code")
@@ -464,7 +474,12 @@ def extract_message_record(
     cues: list[Cue] = []
     if not regex_only:
         sarvam = sarvam or SarvamClient()
-        cues = extract_cues(extracted_text, sarvam, use_cache=use_cache)
+        cues = extract_cues(
+            extracted_text,
+            sarvam,
+            use_cache=use_cache,
+            reasoning_effort=reasoning_effort,
+        )
 
     return MessageRecord(
         id=record_id,
@@ -504,6 +519,8 @@ def extract_from_sample_file(
     test_mode: bool | None = None,
     regex_only: bool = False,
     use_cache: bool = True,
+    reasoning_effort: str | None = "low",
+    meta_out: dict[str, Any] | None = None,
 ) -> MessageRecord:
     """Load a manifest JSON in data/samples/ and extract its MessageRecord."""
     sample = load_sample_manifest(sample_path)
@@ -541,6 +558,8 @@ def extract_from_sample_file(
         test_mode=test_mode,
         regex_only=regex_only,
         use_cache=use_cache,
+        reasoning_effort=reasoning_effort,
+        meta_out=meta_out,
     )
 
 

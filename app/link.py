@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Literal
 
@@ -427,17 +428,33 @@ def link_records(
                 if not is_ignored_shortener(norm):
                     all_domains.add(norm)
 
+    def _safe_rdap(dom: str) -> dict:
+        try:
+            return service.rdap_lookup(dom, use_cache=use_cache)
+        except ValueError:
+            return {"domain": dom, "available": False, "fixture": False}
+
+    def _safe_cert(dom: str) -> dict:
+        try:
+            return service.cert_lookup(dom, use_cache=use_cache)
+        except ValueError:
+            return {"domain": dom, "certificates": [], "available": False, "fixture": False}
+
+    ordered_domains = sorted(all_domains)
     rdap_by_domain: dict[str, dict] = {}
     certs_by_domain: dict[str, dict] = {}
-    for dom in sorted(all_domains):
-        try:
-            rdap_by_domain[dom] = service.rdap_lookup(dom, use_cache=use_cache)
-        except ValueError:
-            rdap_by_domain[dom] = {"domain": dom, "available": False, "fixture": False}
-        try:
-            certs_by_domain[dom] = service.cert_lookup(dom, use_cache=use_cache)
-        except ValueError:
-            certs_by_domain[dom] = {"domain": dom, "certificates": [], "available": False, "fixture": False}
+    if service.allow_live and ordered_domains:
+        # Run RDAP and CT lookups concurrently (2 workers) so slow crt.sh does not stack on rdap.org
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            rdap_futs = {dom: pool.submit(_safe_rdap, dom) for dom in ordered_domains}
+            cert_futs = {dom: pool.submit(_safe_cert, dom) for dom in ordered_domains}
+            for dom in ordered_domains:
+                rdap_by_domain[dom] = rdap_futs[dom].result()
+                certs_by_domain[dom] = cert_futs[dom].result()
+    else:
+        for dom in ordered_domains:
+            rdap_by_domain[dom] = _safe_rdap(dom)
+            certs_by_domain[dom] = _safe_cert(dom)
 
     ordered = sorted(records, key=lambda r: r.id)
     edges: list[LinkEdge] = []

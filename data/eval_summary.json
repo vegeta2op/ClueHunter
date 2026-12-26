@@ -1,0 +1,369 @@
+{
+  "evaluated_records": 40,
+  "cluehunter": {
+    "campaigns_found": 5,
+    "unlinked_count": 12,
+    "campaigns": [
+      {
+        "id": "CH-001",
+        "size": 13,
+        "confidence": "High",
+        "possible": false,
+        "members": [
+          "S-001",
+          "S-002",
+          "S-003",
+          "S-004",
+          "S-010",
+          "S-011",
+          "S-012",
+          "S-013",
+          "S-014",
+          "S-015",
+          "S-016",
+          "S-017",
+          "S-019"
+        ]
+      },
+      {
+        "id": "CH-002",
+        "size": 5,
+        "confidence": "High",
+        "possible": false,
+        "members": [
+          "S-005",
+          "S-006",
+          "S-020",
+          "S-021",
+          "S-022"
+        ]
+      },
+      {
+        "id": "CH-003",
+        "size": 4,
+        "confidence": "Low",
+        "possible": true,
+        "members": [
+          "S-024",
+          "S-025",
+          "S-026",
+          "S-027"
+        ]
+      },
+      {
+        "id": "CH-004",
+        "size": 3,
+        "confidence": "High",
+        "possible": false,
+        "members": [
+          "S-007",
+          "S-031",
+          "S-032"
+        ]
+      },
+      {
+        "id": "CH-005",
+        "size": 3,
+        "confidence": "Low",
+        "possible": true,
+        "members": [
+          "S-028",
+          "S-029",
+          "S-030"
+        ]
+      }
+    ],
+    "metrics": {
+      "total_pairs": 780,
+      "true_positive_pairs": 100,
+      "false_positive_pairs": 0,
+      "false_negative_pairs": 18,
+      "true_negative_pairs": 662,
+      "precision": 1.0,
+      "recall": 0.8475,
+      "f1": 0.9174,
+      "false_positives": [],
+      "false_negatives": [
+        [
+          "S-001",
+          "S-018"
+        ],
+        [
+          "S-002",
+          "S-018"
+        ],
+        [
+          "S-003",
+          "S-018"
+        ],
+        [
+          "S-004",
+          "S-018"
+        ],
+        [
+          "S-005",
+          "S-023"
+        ],
+        [
+          "S-006",
+          "S-023"
+        ],
+        [
+          "S-010",
+          "S-018"
+        ],
+        [
+          "S-011",
+          "S-018"
+        ],
+        [
+          "S-012",
+          "S-018"
+        ],
+        [
+          "S-013",
+          "S-018"
+        ],
+        [
+          "S-014",
+          "S-018"
+        ],
+        [
+          "S-015",
+          "S-018"
+        ],
+        [
+          "S-016",
+          "S-018"
+        ],
+        [
+          "S-017",
+          "S-018"
+        ],
+        [
+          "S-018",
+          "S-019"
+        ],
+        [
+          "S-020",
+          "S-023"
+        ],
+        [
+          "S-021",
+          "S-023"
+        ],
+        [
+          "S-022",
+          "S-023"
+        ]
+      ]
+    }
+  },
+  "baseline_exact": {
+    "campaigns_found": 4,
+    "unlinked_count": 17,
+    "metrics": {
+      "total_pairs": 780,
+      "true_positive_pairs": 91,
+      "false_positive_pairs": 1,
+      "false_negative_pairs": 27,
+      "true_negative_pairs": 661,
+      "precision": 0.9891,
+      "recall": 0.7712,
+      "f1": 0.8667,
+      "false_positives": [
+        [
+          "S-009",
+          "S-033"
+        ]
+      ],
+      "false_negatives": [
+        [
+          "S-001",
+          "S-018"
+        ],
+        [
+          "S-002",
+          "S-018"
+        ],
+        [
+          "S-003",
+          "S-018"
+        ],
+        [
+          "S-004",
+          "S-018"
+        ],
+        [
+          "S-005",
+          "S-023"
+        ],
+        [
+          "S-006",
+          "S-023"
+        ],
+        [
+          "S-010",
+          "S-018"
+        ],
+        [
+          "S-011",
+          "S-018"
+        ],
+        [
+          "S-012",
+          "S-018"
+        ],
+        [
+          "S-013",
+          "S-018"
+        ],
+        [
+          "S-014",
+          "S-018"
+        ],
+        [
+          "S-015",
+          "S-018"
+        ],
+        [
+          "S-016",
+          "S-018"
+        ],
+        [
+          "S-017",
+          "S-018"
+        ],
+        [
+          "S-018",
+          "S-019"
+        ],
+        [
+          "S-020",
+          "S-023"
+        ],
+        [
+          "S-021",
+          "S-023"
+        ],
+        [
+          "S-022",
+          "S-023"
+        ],
+        [
+          "S-024",
+          "S-025"
+        ],
+        [
+          "S-024",
+          "S-026"
+        ],
+        [
+          "S-024",
+          "S-027"
+        ],
+        [
+          "S-025",
+          "S-026"
+        ],
+        [
+          "S-025",
+          "S-027"
+        ],
+        [
+          "S-026",
+          "S-027"
+        ],
+        [
+          "S-028",
+          "S-029"
+        ],
+        [
+          "S-028",
+          "S-030"
+        ],
+        [
+          "S-029",
+          "S-030"
+        ]
+      ]
+    }
+  },
+  "delta_over_baseline": {
+    "precision_delta": 0.0109,
+    "recall_delta": 0.0763,
+    "f1_delta": 0.0507
+  },
+  "per_campaign": {
+    "campaign_a_fake_kyc": {
+      "size": 14,
+      "true_pairs": 91,
+      "cluehunter_recall": 0.8571,
+      "baseline_recall": 0.8571,
+      "missed_members": [
+        "S-018"
+      ]
+    },
+    "campaign_b_digital_arrest": {
+      "size": 6,
+      "true_pairs": 15,
+      "cluehunter_recall": 0.6667,
+      "baseline_recall": 0.6667,
+      "missed_members": [
+        "S-023"
+      ]
+    },
+    "campaign_c_parcel_customs": {
+      "size": 4,
+      "true_pairs": 6,
+      "cluehunter_recall": 1.0,
+      "baseline_recall": 0.0,
+      "missed_members": []
+    },
+    "campaign_d_part_time_job": {
+      "size": 3,
+      "true_pairs": 3,
+      "cluehunter_recall": 1.0,
+      "baseline_recall": 0.0,
+      "missed_members": []
+    },
+    "campaign_e_electricity": {
+      "size": 3,
+      "true_pairs": 3,
+      "cluehunter_recall": 1.0,
+      "baseline_recall": 1.0,
+      "missed_members": []
+    }
+  },
+  "traps": {
+    "url_shortener_ignored": true,
+    "baseline_fell_for_shortener": true,
+    "legitimate_messages_unlinked": true,
+    "legitimate_false_links": [],
+    "unrelated_singles_unlinked": true,
+    "unrelated_false_links": [],
+    "common_registrar_ignored": true,
+    "prompt_injection_still_linked": true
+  },
+  "generated_at": "2026-12-26T19:17:07.868757+00:00",
+  "dataset_breakdown": {
+    "by_source_type": {
+      "screenshot": 12,
+      "text": 22,
+      "audio": 6
+    },
+    "by_language": {
+      "hi-IN": 13,
+      "ta-IN": 5,
+      "en-IN": 5,
+      "te-IN": 4,
+      "bn-IN": 3,
+      "mr-IN": 4,
+      "kn-IN": 2,
+      "gu-IN": 1,
+      "ml-IN": 1,
+      "pa-IN": 1,
+      "od-IN": 1
+    }
+  }
+}

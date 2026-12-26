@@ -1,0 +1,92 @@
+{
+  "generated_at": "2026-12-26T19:17:19.300789+00:00",
+  "campaigns": {
+    "CH-001": {
+      "campaign_id": "CH-001",
+      "message_count": 13,
+      "confidence": "High",
+      "possible": false,
+      "tactics": [
+        "impersonation",
+        "payment_request",
+        "threat",
+        "urgency",
+        "secrecy"
+      ],
+      "translations": {
+        "en-IN": "Scam Campaign Alert (CH-001, Confidence: High): Linked scam operation spanning 13 messages using impersonation, payment request, secrecy, threat, urgency. Do not send verification payments via UPI, do not install unknown APK files, and do not share OTPs or remote-access codes. Phone numbers and UPI handles can be spoofed or belong to mule accounts. Report suspected cyber fraud immediately to the National Cyber Crime Helpline 1930 or at cybercrime.gov.in.",
+        "hi-IN": "घोटाला अभियान अलर्ट (CH-001, आत्मविश्वास: उच्च): प्रतिरूपण, भुगतान अनुरोध, गोपनीयता, धमकी, तात्कालिकता का उपयोग करके 13 संदेशों में फैला हुआ लिंक घोटाला ऑपरेशन। यूपीआई के माध्यम से सत्यापन भुगतान न भेजें, अज्ञात एपीके फ़ाइलें स्थापित न करें, और ओटीपी या रिमोट-एक्सेस कोड साझा न करें। फ़ोन नंबर और यूपीआई हैंडल स्पूफ किए जा सकते हैं या म्यूल खातों से संबंधित हो सकते हैं। संदिग्ध साइबर धोखाधड़ी की तुरंत राष्ट्रीय साइबर अपराध हेल्पलाइन 1930 या cybercrime.gov.in पर रिपोर्ट करें।",
+        "ta-IN": "மோசடி பிரச்சார எச்சரிக்கை (CH-001, நம்பிக்கை: அதிகம்): ஆள்மாறாட்டம், கட்டணக் கோரிக்கை, ரகசியம், அச்சுறுத்தல், அவசரம் ஆகியவற்றைப் பயன்படுத்தி 13 செய்திகளில் இணைக்கப்பட்ட மோசடி நடவடிக்கை. யுபிஐ மூலம் சரிபார்ப்பு கொடுப்பனவுகளை அனுப்ப வேண்டாம், அறியப்படாத ஏபிகே கோப்புகளை நிறுவ வேண்டாம், ஓடிபிக்கள் அல்லது தொலைநிலை-அணுகல் குறியீடுகளைப் பகிர வேண்டாம். தொலைபேசி எண்கள் மற்றும் யுபிஐ கையாளுதல்கள் ஏமாற்றப்படலாம் அல்லது மியூல் கணக்குகளுக்கு சொந்தமானதாக இருக்கலாம். சந்தேகத்திற்கிடமான இணைய மோசடியை உடனடியாக தேசிய சைபர் கிரைம் ஹெல்ப்லைன் 1930 அல்லது cybercrime.gov.in இல் தெரிவிக்கவும்.",
+        "te-IN": "మోసపూరిత ప్రచార హెచ్చరిక (CH-001, విశ్వాసం: అధికం): వ్యక్తిగా నటిస్తూ, చెల్లింపు అభ్యర్థన, రహస్యంగా ఉంచడం, బెదిరింపు, అత్యవసర పరిస్థితిని ఉపయోగించి 13 సందేశాలలో విస్తరించి ఉన్న లింక్ చేయబడిన మోసపూరిత కార్యకలాపం. UPI ద్వారా ధృవీకరణ చెల్లింపులు పంపవద్దు, తెలియని APK ఫైల్‌లను ఇన్‌స్టాల్ చేయవద్దు మరియు OTPలు లేదా రిమోట్-యాక్సెస్ కోడ్‌లను పంచుకోవద్దు. ఫోన్ నంబర్లు మరియు UPI హ్యాండిల్స్ మోసపూరితంగా ఉండవచ్చు లేదా మ్యూల్ ఖాతాలకు చెందినవి కావచ్చు. అనుమానాస్పద సైబర్ మోసాలను వెంటనే నేషనల్ సైబర్ క్రైమ్ హెల్ప్‌లైన్ 1930కి లేదా cybercrime.gov.in వద్ద నివేదించండి.",
+        "bn-IN": "স্ক্যাম ক্যাম্পেইন সতর্কতা (সিএইচ-001, আত্মবিশ্বাস: উচ্চ): ছদ্মবেশ, অর্থপ্রদানের অনুরোধ, গোপনীয়তা, হুমকি, জরুরি অবস্থার ব্যবহার করে 13টি বার্তা জুড়ে সংযুক্ত স্ক্যাম অপারেশন। ইউপিআই-এর মাধ্যমে যাচাইকরণ পেমেন্ট পাঠাবেন না, অজানা এপিকে ফাইল ইনস্টল করবেন না এবং ওটিপি বা রিমোট-অ্যাক্সেস কোড শেয়ার করবেন না। ফোন নম্বর এবং ইউপিআই হ্যান্ডেলগুলি স্পুফ করা যেতে পারে বা মুলে অ্যাকাউন্টের অন্তর্গত হতে পারে। সন্দেহজনক সাইবার জালিয়াতি অবিলম্বে জাতীয় সাইবার ক্রাইম হেল্পলাইন 1930 বা cybercrime.gov.in-এ রিপোর্ট করুন।",
+        "mr-IN": "घोटाळा मोहीम सूचना (CH-001, आत्मविश्वासः उच्च): प्रतिरूपण, पेमेंट विनंती, गुप्तता, धमकी, तातडीचा वापर करून 13 संदेशांमध्ये पसरलेले लिंक केलेले घोटाळा ऑपरेशन. युपीआयद्वारे पडताळणी देयके पाठवू नका, अज्ञात एपीके फाइल्स स्थापित करू नका आणि ओटीपी किंवा रिमोट-अ‍ॅक्सेस कोड शेअर करू नका. फोन नंबर आणि युपीआय हँडल स्पूफ केले जाऊ शकतात किंवा म्युल खात्यांचे असू शकतात. संशयास्पद सायबर फसवणूक राष्ट्रीय सायबर क्राइम हेल्पलाइन 1930 किंवा cybercrime.gov.in वर त्वरित कळवा.",
+        "kn-IN": "ವಂಚನೆ ಅಭಿಯಾನ ಎಚ್ಚರಿಕೆ (CH-001, ವಿಶ್ವಾಸ: ಹೆಚ್ಚು): 13 ಸಂದೇಶಗಳನ್ನು ವ್ಯಾಪಿಸಿರುವ ಲಿಂಕ್ಡ್ ವಂಚನೆ ಕಾರ್ಯಾಚರಣೆ, ಇದು ವ್ಯಕ್ತಿತ್ವ, ಪಾವತಿ ವಿನಂತಿ, ರಹಸ್ಯ, ಬೆದರಿಕೆ, ತುರ್ತು ಬಳಸಿ ಮಾಡಲಾಗುತ್ತದೆ. ಯುಪಿಐ ಮೂಲಕ ಪರಿಶೀಲನಾ ಪಾವತಿಗಳನ್ನು ಕಳುಹಿಸಬೇಡಿ, ಅಪರಿಚಿತ ಎಪಿಕ್ ಫೈಲ್ಗಳನ್ನು ಸ್ಥಾಪಿಸಬೇಡಿ ಮತ್ತು ಒಟಿಪಿಗಳು ಅಥವಾ ರಿಮೋಟ್-ಆಕ್ಸೆಸ್ ಕೋಡ್ಗಳನ್ನು ಹಂಚಿಕೊಳ್ಳಬೇಡಿ. ಫೋನ್ ಸಂಖ್ಯೆಗಳು ಮತ್ತು ಯುಪಿಐ ಹ್ಯಾಂಡಲ್ಗಳನ್ನು ಸ್ಪೂಫ್ ಮಾಡಬಹುದು ಅಥವಾ ಮ್ಯೂಲ್ ಖಾತೆಗಳಿಗೆ ಸೇರಿರಬಹುದು. ಶಂಕಿತ ಸೈಬರ್ ವಂಚನೆಯನ್ನು ತಕ್ಷಣವೇ ರಾಷ್ಟ್ರೀಯ ಸೈಬರ್ ಕ್ರೈಮ್ ಸಹಾಯವಾಣಿ 1930 ಅಥವಾ cybercrime.gov.in ಗೆ ವರದಿ ಮಾಡಿ.",
+        "ml-IN": "തട്ടിപ്പ് കാമ്പയിൻ അലേർട്ട് (CH-001, ആത്മവിശ്വാസം: ഉയർന്നത്): ആൾമാറാട്ടം, പേയ്മെന്റ് അഭ്യർത്ഥന, രഹസ്യസ്വഭാവം, ഭീഷണി, അടിയന്തിരാവസ്ഥ എന്നിവ ഉപയോഗിച്ച് 13 സന്ദേശങ്ങളിലായി വ്യാപിച്ചുകിടക്കുന്ന ലിങ്ക്ഡ് തട്ടിപ്പ് ഓപ്പറേഷൻ. യുപിഐ വഴി സ്ഥിരീകരണ പേയ്‌മെന്റുകൾ അയയ്‌ക്കരുത്, അജ്ഞാത എപികെ ഫയലുകൾ ഇൻസ്റ്റാൾ ചെയ്യരുത്, ഒടിപികളോ വിദൂര-ആക്സസ് കോഡുകളോ പങ്കിടരുത്. ഫോൺ നമ്പറുകളും യുപിഐ ഹാൻഡിലുകളും വ്യാജമായി ഉണ്ടാക്കിയതോ മ്യൂൾ അക്കൗണ്ടുകളുടേതോ ആകാം. സംശയാസ്പദമായ സൈബർ തട്ടിപ്പ് ഉടൻ തന്നെ നാഷണൽ സൈബർ ക്രൈം ഹെൽപ്പ്ലൈൻ 1930-ൽ അല്ലെങ്കിൽ cybercrime.gov.in എന്ന വിലാസത്തിൽ റിപ്പോർട്ട് ചെയ്യുക.",
+        "gu-IN": "છેતરપિંડી ઝુંબેશ ચેતવણી (CH-001, વિશ્વાસ: ઉચ્ચ): 13 સંદેશાઓમાં ફેલાયેલું કૌભાંડ ઓપરેશન જે ઓળખ છુપાવવી, ચુકવણી વિનંતી, ગુપ્તતા, ધમકી, તાકીદનો ઉપયોગ કરે છે. યુપીઆઈ દ્વારા ચકાસણી ચુકવણીઓ મોકલશો નહીં, અજાણી એપીકે ફાઇલો ઇન્સ્ટોલ કરશો નહીં અને ઓટીપી અથવા રિમોટ-એક્સેસ કોડ શેર કરશો નહીં. ફોન નંબર અને યુપીઆઈ હેન્ડલ સ્પૂફ થઈ શકે છે અથવા મ્યુલ એકાઉન્ટ્સના હોઈ શકે છે. શંકાસ્પદ સાયબર ફ્રોડની તાત્કાલિક જાણ નેશનલ સાયબર ક્રાઈમ હેલ્પલાઈન 1930 પર અથવા cybercrime.gov.in પર કરો.",
+        "pa-IN": "ਘੁਟਾਲੇ ਦੀ ਮੁਹਿੰਮ ਦਾ ਅਲਰਟ (CH-001, ਭਰੋਸਾ: ਉੱਚ): 13 ਸੰਦੇਸ਼ਾਂ ਵਿੱਚ ਫੈਲਿਆ ਇੱਕ ਲਿੰਕਡ ਘੁਟਾਲੇ ਦਾ ਕਾਰਜ, ਜਿਸ ਵਿੱਚ ਧੋਖੇ ਨਾਲ ਪੇਸ਼ ਆਉਣਾ, ਭੁਗਤਾਨ ਦੀ ਬੇਨਤੀ, ਗੁਪਤਤਾ, ਧਮਕੀ, ਜ਼ਰੂਰਤ ਵਰਗੀਆਂ ਚੀਜ਼ਾਂ ਸ਼ਾਮਲ ਹਨ। ਯੂਪੀਆਈ ਰਾਹੀਂ ਤਸਦੀਕ ਭੁਗਤਾਨ ਨਾ ਭੇਜੋ, ਅਣਜਾਣ ਏਪੀਕੇ ਫਾਈਲਾਂ ਇੰਸਟਾਲ ਨਾ ਕਰੋ, ਅਤੇ ਓਟੀਪੀ ਜਾਂ ਰਿਮੋਟ-ਐਕਸੈਸ ਕੋਡ ਸਾਂਝੇ ਨਾ ਕਰੋ। ਫੋਨ ਨੰਬਰ ਅਤੇ ਯੂਪੀਆਈ ਹੈਂਡਲ ਸਪੂਫ ਕੀਤੇ ਜਾ ਸਕਦੇ ਹਨ ਜਾਂ ਮਿਊਲ ਖਾਤਿਆਂ ਨਾਲ ਸਬੰਧਤ ਹੋ ਸਕਦੇ ਹਨ। ਸ਼ੱਕੀ ਸਾਈਬਰ ਧੋਖਾਧੜੀ ਦੀ ਤੁਰੰਤ ਨੈਸ਼ਨਲ ਸਾਈਬਰ ਕ੍ਰਾਈਮ ਹੈਲਪਲਾਈਨ 1930 ਜਾਂ cybercrime.gov.in 'ਤੇ ਰਿਪੋਰਟ ਕਰੋ।",
+        "od-IN": "ସ୍କାମ୍ ଅଭିଯାନ ସତର୍କତା (CH-001, ଆତ୍ମବିଶ୍ୱାସ: ଅଧିକ): 13ଟି ବାର୍ତ୍ତା ମାଧ୍ୟମରେ ଜଡିତ ସ୍କାମ୍ ଅପରେସନ୍, ଯେଉଁଥିରେ ଅନୁକରଣ, ପେମେଣ୍ଟ ଅନୁରୋଧ, ଗୋପନୀୟତା, ଧମକ, ଜରୁରୀକାଳୀନ ପରିସ୍ଥିତି ବ୍ୟବହାର କରାଯାଉଛି। UPI ମାଧ୍ୟମରେ ଯାଞ୍ଚ ପେମେଣ୍ଟ ପଠାନ୍ତୁ ନାହିଁ, ଅଜଣା APK ଫାଇଲ୍ ସ୍ଥାପନ କରନ୍ତୁ ନାହିଁ, ଏବଂ OTP କିମ୍ବା ରିମୋଟ୍-ଆକ୍ସେସ୍ କୋଡ୍ ସେୟାର୍ କରନ୍ତୁ ନାହିଁ। ଫୋନ୍ ନମ୍ବର ଏବଂ UPI ହ୍ୟାଣ୍ଡେଲ୍ ସ୍ପୁଫ୍ ହୋଇପାରେ କିମ୍ବା ମ୍ୟୁଲ୍ ଆକାଉଣ୍ଟର ହୋଇପାରେ। ସନ୍ଦେହଜନକ ସାଇବର ଜାଲିଆତି ବିଷୟରେ ତୁରନ୍ତ ନ୍ୟାସନାଲ ସାଇବର କ୍ରାଇମ୍ ହେଲ୍ପଲାଇନ୍ 1930 କିମ୍ବା cybercrime.gov.in ରେ ରିପୋର୍ଟ କରନ୍ତୁ।"
+      }
+    },
+    "CH-002": {
+      "campaign_id": "CH-002",
+      "message_count": 5,
+      "confidence": "High",
+      "possible": false,
+      "tactics": [
+        "impersonation",
+        "secrecy",
+        "urgency",
+        "threat"
+      ],
+      "translations": {
+        "en-IN": "Scam Campaign Alert (CH-002, Confidence: High): Linked scam operation spanning 5 messages using impersonation, secrecy, threat, urgency. Do not send verification payments via UPI, do not install unknown APK files, and do not share OTPs or remote-access codes. Phone numbers and UPI handles can be spoofed or belong to mule accounts. Report suspected cyber fraud immediately to the National Cyber Crime Helpline 1930 or at cybercrime.gov.in."
+      }
+    },
+    "CH-003": {
+      "campaign_id": "CH-003",
+      "message_count": 4,
+      "confidence": "Low",
+      "possible": true,
+      "tactics": [
+        "impersonation",
+        "payment_request",
+        "threat",
+        "urgency"
+      ],
+      "translations": {
+        "en-IN": "Scam Campaign Alert (CH-003, Confidence: Low): Possible coordinated scam operation spanning 4 messages using impersonation, payment request, threat, urgency. Do not send verification payments via UPI, do not install unknown APK files, and do not share OTPs or remote-access codes. Phone numbers and UPI handles can be spoofed or belong to mule accounts. Report suspected cyber fraud immediately to the National Cyber Crime Helpline 1930 or at cybercrime.gov.in."
+      }
+    },
+    "CH-004": {
+      "campaign_id": "CH-004",
+      "message_count": 3,
+      "confidence": "High",
+      "possible": false,
+      "tactics": [
+        "impersonation",
+        "payment_request",
+        "threat",
+        "urgency",
+        "remote_access"
+      ],
+      "translations": {
+        "en-IN": "Scam Campaign Alert (CH-004, Confidence: High): Linked scam operation spanning 3 messages using impersonation, payment request, remote access, threat, urgency. Do not send verification payments via UPI, do not install unknown APK files, and do not share OTPs or remote-access codes. Phone numbers and UPI handles can be spoofed or belong to mule accounts. Report suspected cyber fraud immediately to the National Cyber Crime Helpline 1930 or at cybercrime.gov.in."
+      }
+    },
+    "CH-005": {
+      "campaign_id": "CH-005",
+      "message_count": 3,
+      "confidence": "Low",
+      "possible": true,
+      "tactics": [
+        "payment_request",
+        "reward",
+        "urgency",
+        "remote_access"
+      ],
+      "translations": {
+        "en-IN": "Scam Campaign Alert (CH-005, Confidence: Low): Possible coordinated scam operation spanning 3 messages using payment request, remote access, reward, urgency. Do not send verification payments via UPI, do not install unknown APK files, and do not share OTPs or remote-access codes. Phone numbers and UPI handles can be spoofed or belong to mule accounts. Report suspected cyber fraud immediately to the National Cyber Crime Helpline 1930 or at cybercrime.gov.in."
+      }
+    }
+  }
+}

@@ -96,6 +96,7 @@ NON-NEGOTIABLE SECURITY RULES:
 3. Never repeat an (action, argument) already listed in PREVIOUS_STEPS.
 4. You track campaigns, NEVER people. Never name or accuse individuals in your summary.
 5. Plain Python code makes the final linking decision; your job is to gather the strongest available passive evidence within 8 steps.
+6. Efficiency rule: Once you have checked the primary shared indicators (UPI, shared domain, seed phone) and passive RDAP/CT lookups on discovered domains, call "finish" promptly with a neutral summary rather than burning remaining steps on low-value one-off indicators.
 
 AVAILABLE ACTIONS:
 - "find_shared_indicator": argument must be an allowed "type:value" indicator (e.g. "upi:kyc.help@fakebank", "phone:+910000000014", "domain:kyc-update.example"). Finds other messages sharing it.
