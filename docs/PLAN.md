@@ -238,10 +238,12 @@ cluehunter/
 - [x] Build passive lookups (`app/lookups.py`: fixtures + live cached RDAP & `crt.sh`), deterministic campaign linking (`app/link.py`), and `eval/score.py` with exact-match baseline
 - [x] Build 8-step read-only Hunt Agent (`app/agent.py`) with strict argument allowlist, trace, and prompt-injection defense
 
-### 27 December (Day 3): make it visible & live (Public Web App)
-- [ ] Build `app/main.py` (FastAPI JSON API + passcode/BYOK-gated upload) and `web/index.html` (mobile-friendly public web app: Cytoscape.js campaign graph, click-to-inspect evidence panel, step-by-step Hunt Trace playback, 10-language Translate + Bulbul audio warning panel)
-- [ ] Add standard `Dockerfile` + `docker-compose.yml` for one-command deployment
-- [ ] Deploy the live URL and verify it on a phone over mobile data (unlocks `Building +20` & `Live link +10`)
+### 27 December (Day 3): make it visible & live (Public Web App — detailed spec in [`docs/day3_plan.md`](day3_plan.md))
+- [ ] Stage 1: Add `python-multipart` + `mutagen`, SQLite WAL + 2-tier `SHA-256` dedup, pooled `httpx`, adaptive Doc AI polling, full 40-sample live cache (`data/demo_records.json`, `data/eval_summary.json`), and latency/compression benchmark
+- [ ] Stage 2: Build `app/main.py` (non-blocking `def` routes, SSE hunt streaming, `/api/check-hash/{sha256}`, passcode/BYOK upload, 10-lang warnings + Bulbul audio, `/api/feed/stix.json`) + `tests/test_api.py`
+- [ ] Stage 3: Build `web/index.html` + vendored `cytoscape.min.js` (guided story bar, mobile-tap evidence list, side-by-side OCR/audio inspector, SSE Hunt Trace player, client-side `<canvas>` JPEG `0.82` compression + hash pre-check)
+- [ ] Stage 4: Package standard multi-arch `Dockerfile` + `docker-compose.yml`, deploy live HTTPS URL, verify on a real phone over mobile data
+- [ ] Stage 5: Refinements, write `docs/day3.md`, update `README.md` with live link, push & submit Day 3 update (unlocks `Building +20` & `Live link +10`)
 
 ### 28 December (Day 4): polish, full 40-sample live cache & 1930 report
 - [ ] Run full 40-sample live extraction pass and bundle pre-computed demo cache so public visitors spend ₹0 in Sarvam credits
