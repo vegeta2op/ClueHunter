@@ -325,7 +325,7 @@ body[data-view="advanced"] .topbar-inner { max-width: 1480px; }
 .view-btn { appearance: none; min-height: 44px; padding: 0 22px; border: 0; border-radius: var(--radius-s); background: transparent; color: var(--ink-2); font-weight: 600; cursor: pointer; }
 .view-btn.active { background: var(--surface); color: var(--ink); }
 
-.topbar-right { min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.topbar-right { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
 .quota-note { font-size: var(--t-s); color: var(--ink-2); white-space: nowrap; }
 .user-chip { min-width: 0; display: inline-flex; align-items: center; gap: 8px; }
 .user-avatar, .user-initials { width: 28px; height: 28px; flex: none; border-radius: 50%; }
@@ -526,6 +526,10 @@ textarea::placeholder { color: var(--ink-2); opacity: 1; }
   .cy-canvas { height: 460px; }
 }
 
+@media (max-width: 1020px) {
+  .user-name { display: none; }
+}
+
 @media (max-width: 860px) {
   .shell { padding: 28px 16px 56px; }
   .ask, .answer { grid-template-columns: minmax(0, 1fr); }
@@ -542,11 +546,21 @@ textarea::placeholder { color: var(--ink-2); opacity: 1; }
   .ask-box textarea, .chosen-file { min-height: 132px; padding: 16px; }
   .ask-submit { flex-direction: column; align-items: stretch; }
   .ask-submit .field { width: auto; }
-  .user-name { display: none; }
+  /* One row for the name and account, one for the views, one for the checks left */
+  .topbar-inner { grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px 8px; }
+  .topbar-right { display: contents; }
+  .brand-link, .topbar-right > * { grid-row: 1; }
+  .topbar-right .btn { padding-inline: 12px; }
+  .topbar-right .quota-note { grid-column: 1 / -1; grid-row: 3; justify-self: center; }
+  #theme-toggle-btn { margin-right: -8px; }
   .verdict .btn { flex: 1 1 140px; }
   .source { padding: 18px; }
   .inline-form { grid-template-columns: minmax(0, 1fr); }
   .warn-tools .field { width: 100%; }
+}
+
+@media (max-width: 350px) {
+  .user-avatar, .user-initials, .google-icon { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
