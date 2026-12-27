@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="ClueHunter — Check suspicious Indian-language messages and uncover linked scam campaigns.">
+  <meta name="description" content="ClueHunter — Check suspicious Indian-language messages, analyze links in sandbox mode, and uncover linked scam campaigns.">
   <title>ClueHunter</title>
   <link rel="stylesheet" href="/static/styles.css">
 </head>
@@ -12,10 +12,10 @@
     <div class="topbar-inner">
       <div class="topbar-left">
         <a href="/" class="brand-link" id="brand-home">
-          <svg class="brand-mark" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <svg class="brand-mark" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
             <path stroke-linecap="round" stroke-linejoin="round" d="M12 3 5 6v5.5c0 4.5 3 8.4 7 9.5 4-1.1 7-5 7-9.5V6l-7-3Z"/>
-            <circle cx="11.5" cy="11.5" r="2.75"/>
-            <path stroke-linecap="round" d="m13.6 13.6 2.1 2.1"/>
+            <circle cx="11.4" cy="11.3" r="2.75"/>
+            <path stroke-linecap="round" d="m13.5 13.4 2.1 2.1"/>
           </svg>
           <span class="brand-title">ClueHunter</span>
         </a>
@@ -29,10 +29,18 @@
 
       <div class="topbar-right">
         <span class="quota-pill hidden" id="quota-pill" title="Remaining checks"></span>
-        <button type="button" class="btn btn-ghost btn-sm" id="theme-toggle-btn" aria-label="Switch color theme">Dark</button>
+        <button type="button" class="icon-btn" id="theme-toggle-btn" aria-label="Switch color theme" title="Switch color theme">
+          <svg id="theme-icon-sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path stroke-linecap="round" d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/>
+          </svg>
+          <svg id="theme-icon-moon" class="hidden" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/>
+          </svg>
+        </button>
 
         <a href="/api/auth/google/start" class="btn btn-google btn-sm" id="google-signin-btn">
-          <svg class="google-icon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+          <svg class="google-icon" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
             <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/>
             <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"/>
             <path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"/>
@@ -57,78 +65,153 @@
   </div>
 
   <!-- ═══════════════════════════════════════════════════════════════════════
-       SIMPLE VIEW — Clean, calm, single-column experience for everyday users
+       SIMPLE VIEW — Open, spacious two-column desktop workspace (less boxy)
        ═══════════════════════════════════════════════════════════════════════ -->
-  <main class="simple-shell" id="simple-view" aria-label="Check a message">
-    <div class="simple-column">
-      <section class="simple-hero">
-        <h1 class="simple-title">Check a message for scams</h1>
-        <p class="simple-lead">Upload a screenshot, short call clip, or text in any Indian language.</p>
-      </section>
-
-      <section class="simple-card" aria-label="Message checker">
-        <form id="simple-check-form" class="simple-form" novalidate>
-          <div class="seg-tabs" role="radiogroup" aria-label="Input format">
-            <button type="button" class="seg-btn active" data-modality="screenshot">Screenshot</button>
-            <button type="button" class="seg-btn" data-modality="audio">Call audio</button>
-            <button type="button" class="seg-btn" data-modality="text">Paste text</button>
-          </div>
-
-          <div id="field-file-wrap" class="input-block">
-            <label class="drop-area" id="drop-zone" for="upload-file">
-              <input type="file" id="upload-file" class="sr-only" accept=".png,.jpg,.jpeg,.pdf">
-              <svg class="drop-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M12 16V4m0 0-4 4m4-4 4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
-              </svg>
-              <span class="drop-primary" id="drop-primary-text">Choose a screenshot or drop it here</span>
-              <span class="drop-secondary" id="drop-secondary-text">PNG, JPG or PDF, up to 15 MB</span>
-            </label>
-            <div class="selected-file-bar hidden" id="selected-file-bar">
-              <img class="selected-file-thumb hidden" id="selected-file-thumb" alt="">
-              <div class="selected-file-meta">
-                <span class="selected-file-name" id="selected-file-name"></span>
-                <span class="selected-file-note" id="selected-file-note"></span>
-              </div>
-              <button type="button" class="btn-link" id="clear-file-btn">Remove</button>
-            </div>
-          </div>
-
-          <div id="field-text-wrap" class="input-block hidden">
-            <textarea id="upload-text" class="clean-textarea" rows="4" placeholder="Paste the SMS or WhatsApp message here..."></textarea>
-          </div>
-
-          <div class="simple-action-strip">
-            <label class="consent-inline" id="consent-label">
-              <input type="checkbox" id="upload-consent">
-              <span>Send to Sarvam AI to read text or speech. Files are deleted right after.</span>
-            </label>
-            <div class="submit-row">
-              <select id="upload-language" class="lang-select-compact" aria-label="Message language">
-                <option value="unknown">Auto language</option>
-              </select>
-              <button type="submit" class="btn btn-primary btn-check" id="submit-upload-btn">Check message</button>
-            </div>
-          </div>
-
-          <div id="upload-progress" class="simple-status hidden" role="status" aria-live="polite"></div>
-          <div id="upload-error" class="simple-error hidden" role="alert"></div>
-        </form>
-
-        <div class="examples-bar">
-          <span class="examples-label">Try an example:</span>
-          <div class="example-links" id="simple-sample-chips">
-            <button type="button" class="example-pill" data-sample="S-001">Fake bank KYC</button>
-            <button type="button" class="example-pill" data-sample="S-024">Customs fee</button>
-            <button type="button" class="example-pill" data-sample="S-032">Electricity call</button>
-            <button type="button" class="example-pill" data-sample="S-008">Safe bank alert</button>
-          </div>
+  <main class="simple-shell" id="simple-view" aria-label="Scam check">
+    <div class="simple-container">
+      <section class="simple-header-row">
+        <div>
+          <h1 class="simple-title">Scam check</h1>
+          <p class="simple-lead">Check a screenshot, call recording or text in any Indian language.</p>
         </div>
+        <button type="button" class="btn btn-accent-solid hidden" id="btn-check-another">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+            <path stroke-linecap="round" d="M12 5v14M5 12h14"/>
+          </svg>
+          <span>Check another message</span>
+        </button>
       </section>
 
-      <!-- Result Card (appears once a check or example runs) -->
-      <section class="simple-card verdict-shell hidden" id="simple-verdict-card" aria-label="Check result">
-        <div id="simple-verdict-content"></div>
-      </section>
+      <div class="simple-split">
+        <!-- LEFT COLUMN: Input / Checked Source + Highlighted Extracted Text -->
+        <section class="simple-pane simple-pane-left" aria-label="Message input">
+          <div class="underline-tabs" role="radiogroup" aria-label="Input format">
+            <button type="button" class="utab-btn active" data-modality="screenshot">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="16" rx="2.5"/>
+                <circle cx="8.5" cy="9.5" r="1.5"/>
+                <path stroke-linecap="round" stroke-linejoin="round" d="m21 15-4.5-4.5L7 20"/>
+              </svg>
+              <span>Screenshot</span>
+            </button>
+            <button type="button" class="utab-btn" data-modality="audio">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <path stroke-linecap="round" d="M4 10v4m4-7v10m4-13v16m4-11v6m4-4v2"/>
+              </svg>
+              <span>Call audio</span>
+            </button>
+            <button type="button" class="utab-btn" data-modality="text">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <path stroke-linecap="round" d="M5 6h14M12 6v13M9 19h6"/>
+              </svg>
+              <span>Text</span>
+            </button>
+          </div>
+
+          <!-- Upload / Paste Composer (visible before checking or when checking another) -->
+          <div id="simple-composer-wrap">
+            <form id="simple-check-form" class="simple-form" novalidate>
+              <div id="field-file-wrap" class="input-block">
+                <label class="drop-area" id="drop-zone" for="upload-file">
+                  <input type="file" id="upload-file" class="sr-only" accept=".png,.jpg,.jpeg,.pdf">
+                  <svg class="drop-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 16V4m0 0-4 4m4-4 4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
+                  </svg>
+                  <span class="drop-primary" id="drop-primary-text">Choose a screenshot or drop it here</span>
+                  <span class="drop-secondary" id="drop-secondary-text">PNG, JPG or PDF, up to 15 MB</span>
+                </label>
+                <div class="selected-file-bar hidden" id="selected-file-bar">
+                  <img class="selected-file-thumb hidden" id="selected-file-thumb" alt="">
+                  <div class="selected-file-meta">
+                    <span class="selected-file-name" id="selected-file-name"></span>
+                    <span class="selected-file-note" id="selected-file-note"></span>
+                  </div>
+                  <button type="button" class="btn-link" id="clear-file-btn">Remove</button>
+                </div>
+              </div>
+
+              <div id="field-text-wrap" class="input-block hidden">
+                <textarea id="upload-text" class="clean-textarea" rows="5" placeholder="Paste the SMS, WhatsApp text, or suspicious link here..."></textarea>
+              </div>
+
+              <div class="simple-action-strip">
+                <label class="consent-inline" id="consent-label">
+                  <input type="checkbox" id="upload-consent">
+                  <span>Send to Sarvam AI to read text or speech. Files are deleted right after.</span>
+                </label>
+                <div class="submit-row">
+                  <select id="upload-language" class="lang-select-compact" aria-label="Message language">
+                    <option value="unknown">Auto language</option>
+                  </select>
+                  <button type="submit" class="btn btn-accent-solid btn-check" id="submit-upload-btn">Check message</button>
+                </div>
+              </div>
+
+              <div id="upload-progress" class="simple-status hidden" role="status" aria-live="polite"></div>
+              <div id="upload-error" class="simple-error hidden" role="alert"></div>
+            </form>
+          </div>
+
+          <!-- Active Checked Message Preview + Highlighted Extracted Text (shown once checked) -->
+          <div id="simple-source-wrap" class="source-view hidden"></div>
+
+          <!-- Quiet Examples Bar -->
+          <div class="examples-bar">
+            <span class="examples-label">Try an example</span>
+            <div class="example-links" id="simple-sample-chips">
+              <button type="button" class="example-pill" data-sample="S-001">Fake bank KYC</button>
+              <button type="button" class="example-pill" data-sample="S-024">Customs fee</button>
+              <button type="button" class="example-pill" data-sample="S-032">Electricity call</button>
+              <button type="button" class="example-pill" data-sample="S-008">Safe bank alert</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- RIGHT COLUMN: Verdict, Warning Signs, Sandboxed Link AI Analysis & Actions -->
+        <section class="simple-pane simple-pane-right" id="simple-verdict-card" aria-label="Check result">
+          <div id="simple-idle-guide" class="idle-guide">
+            <p class="idle-kicker">What ClueHunter checks</p>
+            <ul class="guide-list">
+              <li class="guide-item">
+                <span class="guide-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <circle cx="12" cy="12" r="9"/><path stroke-linecap="round" d="M12 7v5l3 2"/>
+                  </svg>
+                </span>
+                <div>
+                  <div class="guide-title">Pressure &amp; impersonation tactics</div>
+                  <div class="guide-desc">Highlights exact words in Hindi, Tamil, Hinglish and 8 more Indian languages.</div>
+                </div>
+              </li>
+              <li class="guide-item">
+                <span class="guide-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+                  </svg>
+                </span>
+                <div>
+                  <div class="guide-title">Sandboxed AI link analysis</div>
+                  <div class="guide-desc">Inspects shortened links, domain age, certificates and brand lookalikes safely.</div>
+                </div>
+              </li>
+              <li class="guide-item">
+                <span class="guide-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/>
+                    <path d="m8.2 10.9 7.6-3.8M8.2 13.1l7.6 3.8"/>
+                  </svg>
+                </span>
+                <div>
+                  <div class="guide-title">Linked scam campaigns</div>
+                  <div class="guide-desc">Connects matching UPI IDs, phone numbers and domains into a 1930 report.</div>
+                </div>
+              </li>
+            </ul>
+          </div>
+          <div id="simple-verdict-content" class="hidden"></div>
+        </section>
+      </div>
 
       <!-- Signed-in user history (appears only when signed in with saved checks) -->
       <section class="history-wrap hidden" id="user-history-section">
@@ -196,7 +279,7 @@
           <div class="graph-controls">
             <button type="button" class="btn btn-quiet btn-sm" id="btn-fit">Fit</button>
             <button type="button" class="btn btn-quiet btn-sm" id="btn-clear-filters">Reset</button>
-            <button type="button" class="btn btn-primary btn-sm" id="open-adv-upload-btn">Analyze (BYOK)</button>
+            <button type="button" class="btn btn-accent-solid btn-sm" id="open-adv-upload-btn">Analyze (BYOK)</button>
           </div>
         </div>
 
@@ -238,7 +321,7 @@
           <div class="inspector-scroll" id="evidence-content">
             <div class="empty-state">
               <h2 class="empty-title">Select a message or link</h2>
-              <p>Click any node on the graph to view its screenshot or audio clip alongside extracted OCR/ASR text, masked indicators, and verbatim quotes.</p>
+              <p>Click any node on the graph to view its screenshot or audio clip alongside extracted OCR/ASR text, sandboxed link analysis, masked indicators, and verbatim quotes.</p>
             </div>
           </div>
         </div>
@@ -250,7 +333,7 @@
                 <span>Seed message</span>
                 <select id="hunt-seed-select"></select>
               </label>
-              <button type="button" class="btn btn-primary btn-sm" id="run-hunt-btn">Run 8-step hunt</button>
+              <button type="button" class="btn btn-accent-solid btn-sm" id="run-hunt-btn">Run 8-step hunt</button>
             </div>
             <div id="hunt-guardrail-bar" class="guardrail-box hidden"></div>
             <div id="hunt-summary-box" class="summary-box hidden"></div>
@@ -277,7 +360,7 @@
                 </label>
               </div>
               <div class="action-row">
-                <button type="button" class="btn btn-primary btn-sm" id="btn-translate-warning">Load warning</button>
+                <button type="button" class="btn btn-accent-solid btn-sm" id="btn-translate-warning">Load warning</button>
                 <button type="button" class="btn btn-quiet btn-sm" id="btn-speak-warning">Play audio (Bulbul v3)</button>
               </div>
               <div id="warning-status" class="status-line" role="status"></div>
@@ -298,11 +381,11 @@
             </section>
 
             <section class="subcard">
-              <h2 class="subcard-title">Live passive domain check</h2>
-              <p class="muted-note">Check live RDAP registration and Certificate Transparency logs (<code>fixture: false</code>) passively.</p>
+              <h2 class="subcard-title">Sandboxed AI link &amp; domain check</h2>
+              <p class="muted-note">Analyze any URL or domain in sandbox mode (static checks, passive RDAP + crt.sh, opt-in isolated redirect unwrapper, and Sarvam-105B AI).</p>
               <form id="passive-lookup-form" class="inline-form">
-                <input type="text" id="passive-domain-input" placeholder="e.g. sarvam.ai" autocomplete="off" required>
-                <button type="submit" class="btn btn-primary btn-sm" id="passive-lookup-btn">Check</button>
+                <input type="text" id="passive-domain-input" placeholder="e.g. https://bit.ly/... or sarvam.ai" autocomplete="off" required>
+                <button type="submit" class="btn btn-accent-solid btn-sm" id="passive-lookup-btn">Analyze</button>
               </form>
               <div id="passive-lookup-result" class="lookup-result hidden"></div>
             </section>
@@ -366,7 +449,7 @@
         <div id="adv-upload-error" class="simple-error hidden"></div>
         <div class="modal-footer">
           <button type="button" class="btn btn-quiet btn-sm" id="cancel-adv-upload-btn">Cancel</button>
-          <button type="submit" class="btn btn-primary btn-sm" id="submit-adv-upload-btn" disabled>Run analysis</button>
+          <button type="submit" class="btn btn-accent-solid btn-sm" id="submit-adv-upload-btn" disabled>Run analysis</button>
         </div>
       </form>
     </div>
@@ -379,7 +462,7 @@
   </section>
 
   <footer class="footer">
-    <span>Checks scam campaigns, never individuals &middot; Passive only</span>
+    <span>Checks scam campaigns, never individuals &middot; Sandboxed link analysis</span>
     <span>Report fraud in India: <strong>1930</strong> &middot; <strong>cybercrime.gov.in</strong></span>
   </footer>
 

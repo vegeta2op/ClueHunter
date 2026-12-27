@@ -1,33 +1,63 @@
-/* ClueHunter Dual-Mode Web Frontend (Clean Simple Citizen View + Full Advanced Forensic View)
- * Strict XSS safety: builds all DOM nodes via textContent and createTextNode only.
- * Auth: Google-only OAuth 2.0 + PKCE, env-gated guest & weekly quotas, plus Advanced BYOK.
+/* ClueHunter Dual-Mode Web Frontend (Spacious Simple View + Full Advanced Forensic View)
+ * Strict XSS safety: builds every DOM & SVG node via createElement/createElementNS/textContent only.
+ * Features: Hybrid Sandboxed AI Link Analysis (auto on new + lazy backfill on old), Google-only OAuth, BYOK.
  */
 (() => {
   "use strict";
 
+  const SVG_NS = "http://www.w3.org/2000/svg";
+
   const CAMPAIGN_COLORS = {
-    "CH-001": "#c43b1b",
-    "CH-002": "#1d4ed8",
-    "CH-003": "#b45309",
-    "CH-004": "#0e7c7b",
-    "CH-005": "#6d3ec4",
+    "CH-001": "#e0523c",
+    "CH-002": "#3b82f6",
+    "CH-003": "#d97706",
+    "CH-004": "#14b8a6",
+    "CH-005": "#8b5cf6",
   };
   const UNLINKED_COLOR = "#64748b";
-  const FALLBACK_COLORS = ["#9d3d7a", "#3f7d20", "#b84a39", "#2a6f97"];
+  const FALLBACK_COLORS = ["#c084fc", "#4ade80", "#fb923c", "#38bdf8"];
 
   const TACTIC_HUMAN = {
-    urgency: { label: "False urgency", hint: "Pushes you to act immediately before thinking." },
-    threat: { label: "Fear or threat", hint: "Threatens account block, arrest, or service cutoff." },
-    impersonation: { label: "Impersonation", hint: "Poses as a bank, courier, police, or utility official." },
-    secrecy: { label: "Secrecy pressure", hint: "Tells you not to share or verify with anyone." },
-    payment_request: { label: "Payment pressure", hint: "Asks for a small UPI fee, claim click, or transfer." },
-    remote_access: { label: "Remote access risk", hint: "Pushes an unknown APK or screen-sharing app." },
-    reward: { label: "Too-good-to-be-true lure", hint: "Promises instant cash, refund, or easy income." },
+    urgency: {
+      icon: "clock",
+      label: "False urgency",
+      hint: "It pressures you to act immediately before thinking.",
+    },
+    threat: {
+      icon: "lock",
+      label: "Threat of account closure or penalty",
+      hint: "It warns your account, power, or legal standing is at risk.",
+    },
+    impersonation: {
+      icon: "user",
+      label: "Impersonation",
+      hint: "It poses as a bank, courier, police, or utility official.",
+    },
+    secrecy: {
+      icon: "eye-off",
+      label: "Secrecy pressure",
+      hint: "It tells you not to share or verify with anyone.",
+    },
+    payment_request: {
+      icon: "wallet",
+      label: "Payment pressure",
+      hint: "It asks for a UPI fee, transfer, or claim click.",
+    },
+    remote_access: {
+      icon: "smartphone",
+      label: "Remote access risk",
+      hint: "It pushes an unknown APK or screen-sharing app.",
+    },
+    reward: {
+      icon: "gift",
+      label: "Too-good-to-be-true lure",
+      hint: "It promises instant cash, refund, or easy income.",
+    },
   };
 
   const state = {
     view: "simple",
-    theme: "light",
+    theme: "dark",
     deviceId: null,
     auth: null,
     overview: null,
@@ -40,12 +70,16 @@
     preparedFile: null,
     preparedImageWidth: null,
     selectedThumbUrl: null,
+    activeSimpleRecordId: null,
+    activeSimpleLocalThumb: null,
+    activeSimpleLocalMeta: null,
+    linkAnalyzeInFlight: new Set(),
     lastWarningPacket: "",
     activeAudioUrl: null,
     simpleWarningLang: "hi-IN",
   };
 
-  // ── Safe DOM Helpers ──────────────────────────────────────────────────────
+  // ── Safe DOM & SVG Helpers ────────────────────────────────────────────────
 
   function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -56,6 +90,116 @@
 
   function clearNode(node) {
     while (node.firstChild) node.removeChild(node.firstChild);
+  }
+
+  function svgEl(tag, attrs = {}) {
+    const node = document.createElementNS(SVG_NS, tag);
+    Object.entries(attrs).forEach(([k, v]) => node.setAttribute(k, String(v)));
+    return node;
+  }
+
+  function createIcon(kind, size = 20) {
+    const svg = svgEl("svg", {
+      viewBox: "0 0 24 24",
+      width: size,
+      height: size,
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": 1.85,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "aria-hidden": "true",
+    });
+
+    if (kind === "shield-alert") {
+      svg.appendChild(svgEl("path", { d: "M12 3 5 6v5.5c0 4.5 3 8.4 7 9.5 4-1.1 7-5 7-9.5V6l-7-3Z" }));
+      svg.appendChild(svgEl("path", { d: "M12 8.5v4.5" }));
+      svg.appendChild(svgEl("circle", { cx: 12, cy: 16, r: 0.7, fill: "currentColor" }));
+    } else if (kind === "shield-check") {
+      svg.appendChild(svgEl("path", { d: "M12 3 5 6v5.5c0 4.5 3 8.4 7 9.5 4-1.1 7-5 7-9.5V6l-7-3Z" }));
+      svg.appendChild(svgEl("path", { d: "m9 12.2 2.1 2.1 4.2-4.4" }));
+    } else if (kind === "clock") {
+      svg.appendChild(svgEl("circle", { cx: 12, cy: 12, r: 9 }));
+      svg.appendChild(svgEl("path", { d: "M12 7v5l3 2" }));
+    } else if (kind === "lock") {
+      svg.appendChild(svgEl("rect", { x: 5, y: 11, width: 14, height: 10, rx: 2 }));
+      svg.appendChild(svgEl("path", { d: "M8 11V7.5a4 4 0 0 1 8 0V11" }));
+    } else if (kind === "link") {
+      svg.appendChild(svgEl("path", { d: "M10 13a5 5 0 0 0 7.54.54l2.46-2.46a5 5 0 0 0-7.07-7.07l-1.4 1.4" }));
+      svg.appendChild(svgEl("path", { d: "M14 11a5 5 0 0 0-7.54-.54L4 12.92a5 5 0 0 0 7.07 7.07l1.4-1.4" }));
+    } else if (kind === "user") {
+      svg.appendChild(svgEl("circle", { cx: 12, cy: 8, r: 4 }));
+      svg.appendChild(svgEl("path", { d: "M5 20a7 7 0 0 1 14 0" }));
+    } else if (kind === "wallet") {
+      svg.appendChild(svgEl("rect", { x: 3, y: 6, width: 18, height: 13, rx: 2.5 }));
+      svg.appendChild(svgEl("path", { d: "M16 12.5h5" }));
+    } else if (kind === "smartphone") {
+      svg.appendChild(svgEl("rect", { x: 6, y: 2.5, width: 12, height: 19, rx: 2 }));
+      svg.appendChild(svgEl("path", { d: "M11 18h2" }));
+    } else if (kind === "eye-off") {
+      svg.appendChild(svgEl("path", { d: "M3 3l18 18" }));
+      svg.appendChild(svgEl("path", { d: "M10.6 10.6a2 2 0 0 0 2.8 2.8" }));
+      svg.appendChild(svgEl("path", { d: "M9.9 5.2A10.2 10.2 0 0 1 12 5c6 0 9.5 7 9.5 7a16.4 16.4 0 0 1-3.1 4.1" }));
+      svg.appendChild(svgEl("path", { d: "M6.5 6.5A16.5 16.5 0 0 0 2.5 12s3.5 7 9.5 7a9.7 9.7 0 0 0 3.7-.7" }));
+    } else if (kind === "gift") {
+      svg.appendChild(svgEl("rect", { x: 3, y: 8, width: 18, height: 4, rx: 1 }));
+      svg.appendChild(svgEl("path", { d: "M5 12v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8M12 8v13" }));
+    } else if (kind === "copy") {
+      svg.appendChild(svgEl("rect", { x: 9, y: 9, width: 11, height: 11, rx: 2 }));
+      svg.appendChild(svgEl("path", { d: "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" }));
+    } else if (kind === "lang") {
+      svg.appendChild(svgEl("path", { d: "M4 5h8M8 3v2m-3 7c2.3-1.2 4.3-3.7 5-7M5 7c.8 2.1 2.4 4.1 4.5 5.4" }));
+      svg.appendChild(svgEl("path", { d: "m12 20 4-10 4 10M13.5 17h5" }));
+    } else if (kind === "campaign") {
+      svg.appendChild(svgEl("circle", { cx: 6, cy: 12, r: 2.5 }));
+      svg.appendChild(svgEl("circle", { cx: 18, cy: 6, r: 2.5 }));
+      svg.appendChild(svgEl("circle", { cx: 18, cy: 18, r: 2.5 }));
+      svg.appendChild(svgEl("path", { d: "m8.3 10.9 7.4-3.8M8.3 13.1l7.4 3.8" }));
+    } else {
+      svg.appendChild(svgEl("circle", { cx: 12, cy: 12, r: 9 }));
+      svg.appendChild(svgEl("path", { d: "M12 8v4m0 4h.01" }));
+    }
+    return svg;
+  }
+
+  /** Safely render text with inline <mark> highlights using pure DOM nodes (zero innerHTML). */
+  function renderHighlightedText(container, fullText, phrases, isDanger) {
+    clearNode(container);
+    const text = fullText || "(no text extracted)";
+    const lower = text.toLowerCase();
+    const candidates = [];
+
+    const uniq = Array.from(
+      new Set(
+        (phrases || [])
+          .map((p) => String(p || "").trim())
+          .filter((p) => p.length >= 3 && p.length <= 160)
+      )
+    ).sort((a, b) => b.length - a.length);
+
+    uniq.forEach((phrase) => {
+      const idx = lower.indexOf(phrase.toLowerCase());
+      if (idx !== -1) candidates.push([idx, idx + phrase.length]);
+    });
+
+    candidates.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+    const spans = [];
+    let lastEnd = 0;
+    candidates.forEach(([s, e]) => {
+      if (s >= lastEnd) {
+        spans.push([s, e]);
+        lastEnd = e;
+      }
+    });
+
+    let cursor = 0;
+    const markClass = isDanger ? "hl-mark hl-mark-danger" : "hl-mark";
+    spans.forEach(([s, e]) => {
+      if (s > cursor) container.appendChild(document.createTextNode(text.slice(cursor, s)));
+      container.appendChild(el("mark", markClass, text.slice(s, e)));
+      cursor = e;
+    });
+    if (cursor < text.length) container.appendChild(document.createTextNode(text.slice(cursor)));
   }
 
   function getOrCreateDeviceId() {
@@ -106,16 +250,18 @@
   }
 
   function applyTheme(theme) {
-    state.theme = theme === "dark" ? "dark" : "light";
+    state.theme = theme === "light" ? "light" : "dark";
     document.documentElement.setAttribute("data-theme", state.theme);
-    document.getElementById("theme-toggle-btn").textContent = state.theme === "dark" ? "Light" : "Dark";
+    const isDark = state.theme === "dark";
+    document.getElementById("theme-icon-sun").classList.toggle("hidden", !isDark);
+    document.getElementById("theme-icon-moon").classList.toggle("hidden", isDark);
     try {
       localStorage.setItem("ch_theme", state.theme);
     } catch (_) {}
     if (state.cy) {
-      const labelColor = state.theme === "dark" ? "#e5e7eb" : "#12161f";
-      const borderColor = state.theme === "dark" ? "#111317" : "#ffffff";
-      const accentColor = state.theme === "dark" ? "#2ba895" : "#0f6257";
+      const labelColor = isDark ? "#e5e9f0" : "#111622";
+      const borderColor = isDark ? "#0d1015" : "#ffffff";
+      const accentColor = isDark ? "#6ee7c2" : "#0d7a6c";
       state.cy
         .style()
         .selector("node")
@@ -373,266 +519,442 @@
     else if ([...huntSeed.options].some((o) => o.value === "S-001")) huntSeed.value = "S-001";
   }
 
-  // ── Clean Simple Verdict Card (Human-First, Honest Severity) ──────────────
+  // ── Simple View: Reset to Fresh Check vs. Two-Column Verdict ──────────────
+
+  function resetSimpleToComposer(targetModality = null) {
+    state.activeSimpleRecordId = null;
+    if (state.activeSimpleLocalThumb) {
+      URL.revokeObjectURL(state.activeSimpleLocalThumb);
+      state.activeSimpleLocalThumb = null;
+    }
+    state.activeSimpleLocalMeta = null;
+    clearSelectedFile();
+    document.getElementById("upload-text").value = "";
+    document.getElementById("upload-error").classList.add("hidden");
+    document.getElementById("upload-progress").classList.add("hidden");
+
+    document.getElementById("simple-composer-wrap").classList.remove("hidden");
+    document.getElementById("simple-source-wrap").classList.add("hidden");
+    document.getElementById("simple-idle-guide").classList.remove("hidden");
+    document.getElementById("simple-verdict-content").classList.add("hidden");
+    document.getElementById("btn-check-another").classList.add("hidden");
+    document.querySelectorAll(".example-pill").forEach((c) => c.classList.remove("active"));
+
+    if (targetModality) syncModalityUI(targetModality, { fromUserTabClick: false });
+  }
+
+  function renderSimpleSourceColumn(msg, isDanger) {
+    const sourceWrap = document.getElementById("simple-source-wrap");
+    clearNode(sourceWrap);
+
+    // Sync underline tab indicator to match the active message's modality
+    document.querySelectorAll(".utab-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.modality === msg.source_type);
+    });
+
+    // Optional media header (screenshot thumb or audio player)
+    const imgSrc = msg.media_url && msg.source_type === "screenshot" ? msg.media_url : state.activeSimpleLocalThumb;
+    if (msg.source_type === "screenshot" && imgSrc) {
+      const row = el("div", "source-media-row");
+      const thumb = el("img", "source-thumb");
+      thumb.src = imgSrc;
+      thumb.alt = `Screenshot ${msg.id}`;
+      row.appendChild(thumb);
+
+      const info = el("div", "source-file-info");
+      const label =
+        (state.activeSimpleLocalMeta && state.activeSimpleLocalMeta.name) ||
+        (msg.origin === "synthetic" ? `${msg.id}.png` : `Uploaded screenshot (${msg.id})`);
+      const sub =
+        (state.activeSimpleLocalMeta && state.activeSimpleLocalMeta.sizeText) ||
+        (msg.origin === "synthetic" ? "Synthetic example screenshot" : "Deleted from server after OCR");
+      info.appendChild(el("div", "source-file-title", label));
+      info.appendChild(el("div", "source-file-sub", sub));
+      row.appendChild(info);
+      sourceWrap.appendChild(row);
+      sourceWrap.appendChild(el("hr", "source-divider"));
+    } else if (msg.source_type === "audio" && msg.media_url) {
+      const audWrap = el("div", "input-block");
+      audWrap.appendChild(el("div", "extracted-label", `Call clip (${msg.id})`));
+      const aud = el("audio", "audio-player");
+      aud.controls = true;
+      aud.preload = "none";
+      aud.src = msg.media_url;
+      audWrap.appendChild(aud);
+      sourceWrap.appendChild(audWrap);
+      sourceWrap.appendChild(el("hr", "source-divider"));
+    }
+
+    // Extracted text header + copy button
+    const header = el("div", "extracted-header");
+    header.appendChild(
+      el("span", "extracted-label", msg.source_type === "text" ? "Message text" : "Extracted text")
+    );
+    const copyBtn = el("button", "icon-btn");
+    copyBtn.type = "button";
+    copyBtn.title = "Copy extracted text";
+    copyBtn.setAttribute("aria-label", "Copy extracted text");
+    copyBtn.appendChild(createIcon("copy", 16));
+    copyBtn.addEventListener("click", () => {
+      navigator.clipboard.writeText(msg.text_masked || "").catch(() => {});
+    });
+    header.appendChild(copyBtn);
+    sourceWrap.appendChild(header);
+
+    // Highlighted text body (highlights verbatim cues + defanged links cleanly!)
+    const phrasesToMark = [];
+    (msg.cues || []).forEach((c) => {
+      if (c.quote) phrasesToMark.push(c.quote);
+    });
+    (msg.indicators || []).forEach((ind) => {
+      if (ind.type === "url" || ind.type === "apk_link" || ind.type === "domain") {
+        phrasesToMark.push(ind.value);
+      }
+    });
+
+    const textBox = el("div", "extracted-body");
+    renderHighlightedText(textBox, msg.text_masked, phrasesToMark, isDanger);
+    const isLong = (msg.text_masked || "").length > 340 || (msg.text_masked || "").split("\n").length > 7;
+    if (isLong) textBox.classList.add("clamped");
+    sourceWrap.appendChild(textBox);
+
+    // Language detected + optional Show full text toggle
+    const langRow = el("div", "lang-detected-row");
+    const langLeft = el("span", "lang-detected-left");
+    langLeft.appendChild(createIcon("lang", 15));
+    langLeft.appendChild(document.createTextNode(`${msg.language_name} detected`));
+    langRow.appendChild(langLeft);
+
+    if (isLong) {
+      const expandBtn = el("button", "btn-link", "Show full text");
+      expandBtn.type = "button";
+      expandBtn.addEventListener("click", () => {
+        const clamped = textBox.classList.toggle("clamped");
+        expandBtn.textContent = clamped ? "Show full text" : "Show less";
+      });
+      langRow.appendChild(expandBtn);
+    }
+    sourceWrap.appendChild(langRow);
+  }
+
+  function renderSimpleVerdictBody(msg, uploadExtra, container) {
+    clearNode(container);
+
+    const campObj =
+      msg.campaign_id && state.graph
+        ? state.graph.campaigns.find((c) => c.id === msg.campaign_id)
+        : null;
+    const campSize = campObj ? campObj.size : msg.edges.length + 1;
+    const links = msg.link_analyses || [];
+    const riskyLinks = links.filter((l) => l.risk_level === "high" || l.risk_level === "medium");
+    const hasHighLink = links.some((l) => l.risk_level === "high");
+
+    // Deduplicated unique tactic count + risky links count
+    const uniqCues = [];
+    const seenTypes = new Set();
+    (msg.cues || []).forEach((cue) => {
+      if (!seenTypes.has(cue.type)) {
+        seenTypes.add(cue.type);
+        uniqCues.push(cue);
+      }
+    });
+    const totalSignals = uniqCues.length + riskyLinks.length;
+
+    // 1. Honest 3-tier severity verdict (red campaign / high link -> amber suspicious / possible -> green clean)
+    let tier = "safe";
+    let headline = "No scam signs found";
+    let subline = "0 warning signs";
+    let actionLead = "Still verify any payment or account request inside your official app.";
+
+    if (msg.campaign_id && !msg.campaign_possible) {
+      tier = "danger";
+      headline = "Linked scam campaign";
+      subline = `${campSize} matching reports · High risk`;
+      actionLead =
+        (riskyLinks[0] && riskyLinks[0].recommended_action) ||
+        "Do not send money, open links, or share OTPs. Report this campaign to 1930.";
+    } else if (msg.campaign_id && msg.campaign_possible) {
+      tier = "caution";
+      headline = "Possible scam campaign";
+      subline = `${campSize} similar reports · ${totalSignals || 1} warning sign${totalSignals === 1 ? "" : "s"}`;
+      actionLead =
+        (riskyLinks[0] && riskyLinks[0].recommended_action) ||
+        "Don't open any links or pay fees. Verify directly through the official app.";
+    } else if (hasHighLink) {
+      tier = "danger";
+      headline = "Be careful. Dangerous link found.";
+      subline = `${totalSignals} warning sign${totalSignals === 1 ? "" : "s"}`;
+      actionLead = riskyLinks[0].recommended_action;
+    } else if (uniqCues.length > 0 || riskyLinks.length > 0) {
+      tier = "caution";
+      headline = "Be careful. This looks suspicious.";
+      subline = `${totalSignals} warning sign${totalSignals === 1 ? "" : "s"}`;
+      actionLead =
+        (riskyLinks[0] && riskyLinks[0].recommended_action) ||
+        "Don't open the link or share OTPs. Check your status inside the official app instead.";
+    }
+
+    const hero = el("div", "verdict-hero");
+    const shield = el("div", `verdict-shield verdict-shield-${tier}`);
+    shield.appendChild(createIcon(tier === "safe" ? "shield-check" : "shield-alert", 26));
+    hero.appendChild(shield);
+
+    const hText = el("div");
+    hText.appendChild(el("h2", "verdict-headline", headline));
+    hText.appendChild(el("p", `verdict-sub verdict-sub-${tier}`, subline));
+    hero.appendChild(hText);
+    container.appendChild(hero);
+
+    container.appendChild(el("p", "verdict-action-lead", actionLead));
+
+    if (uploadExtra && uploadExtra.low_clarity_ocr) {
+      const warn = el("div", "callout-warn");
+      warn.textContent = "This screenshot has low resolution, so some words may be misread.";
+      container.appendChild(warn);
+    }
+
+    container.appendChild(el("hr", "verdict-rule"));
+
+    // 2. Clean unboxy icon rows (tactics + sandboxed AI link verdicts!)
+    const ul = el("ul", "signal-list");
+
+    uniqCues.slice(0, 4).forEach((cue) => {
+      const info = TACTIC_HUMAN[cue.type] || {
+        icon: "alert",
+        label: cue.type.replace(/_/g, " "),
+        hint: "Matches a common scam pressure pattern.",
+      };
+      const li = el("li", "signal-row");
+      const ic = el("span", `signal-icon signal-icon-${tier === "danger" ? "danger" : "caution"}`);
+      ic.appendChild(createIcon(info.icon, 21));
+      li.appendChild(ic);
+
+      const body = el("div", "signal-body");
+      body.appendChild(el("div", "signal-title", info.label));
+      body.appendChild(el("p", "signal-desc", info.hint));
+      li.appendChild(body);
+      ul.appendChild(li);
+    });
+
+    // Sandboxed AI link analysis rows
+    links.forEach((lk) => {
+      const li = el("li", "signal-row");
+      const lkTier = lk.risk_level === "high" ? "danger" : lk.risk_level === "medium" ? "caution" : "safe";
+      const ic = el("span", `signal-icon signal-icon-${lkTier}`);
+      ic.appendChild(createIcon("link", 21));
+      li.appendChild(ic);
+
+      const body = el("div", "signal-body");
+      const titleLine = el("div", "signal-title-line");
+      titleLine.appendChild(el("span", "signal-title", lk.verdict_title));
+      const modeLabel = lk.sandbox_mode === "active_sandbox" ? "Active sandbox" : "Passive sandbox";
+      titleLine.appendChild(el("span", "badge badge-muted", lk.ai_analyzed ? `${modeLabel} · AI` : modeLabel));
+      body.appendChild(titleLine);
+
+      body.appendChild(el("p", "signal-desc", lk.plain_summary));
+
+      const metaParts = [lk.url_defanged];
+      if (lk.final_domain_defanged) metaParts.push(`redirects to ${lk.final_domain_defanged}`);
+      if (lk.domain_age_days !== null && lk.domain_age_days !== undefined) metaParts.push(`${lk.domain_age_days}d old`);
+      if (lk.form_flags && lk.form_flags.length) metaParts.push(lk.form_flags.join(", "));
+      body.appendChild(el("div", "signal-meta-line", metaParts.join(" · ")));
+
+      li.appendChild(body);
+      ul.appendChild(li);
+    });
+
+    // Live sandbox spinner row when an existing/old message has links not analyzed yet
+    if (msg.has_unanalyzed_links) {
+      const li = el("li", "signal-row");
+      const ic = el("span", "signal-icon signal-icon-accent");
+      ic.appendChild(createIcon("link", 21));
+      li.appendChild(ic);
+      const body = el("div", "signal-body");
+      body.appendChild(el("div", "signal-title", "Analyzing link in sandbox..."));
+      body.appendChild(el("p", "signal-desc", "Checking URL patterns, domain records, and AI risk signals safely."));
+      li.appendChild(body);
+      ul.appendChild(li);
+    }
+
+    if (!ul.children.length) {
+      const li = el("li", "signal-row");
+      const ic = el("span", "signal-icon signal-icon-safe");
+      ic.appendChild(createIcon("shield-check", 21));
+      li.appendChild(ic);
+      const body = el("div", "signal-body");
+      body.appendChild(el("div", "signal-title", "Clean wording & no matched scam clues"));
+      body.appendChild(el("p", "signal-desc", "This message did not trigger urgency, threat, impersonation, or campaign rules."));
+      li.appendChild(body);
+      ul.appendChild(li);
+    }
+
+    container.appendChild(ul);
+
+    // 3. Campaign warning & 1930 actions (only when linked to a campaign)
+    if (msg.campaign_id) {
+      const strip = el("div", "campaign-tools-strip");
+      const langRow = el("div", "warn-lang-row");
+      const langSel = el("select", "lang-select-compact");
+      langSel.setAttribute("aria-label", "Warning language");
+      (state.overview ? state.overview.languages : []).forEach((l) => {
+        langSel.appendChild(new Option(`${l.name} (${l.native_name})`, l.code));
+      });
+      langSel.value = state.simpleWarningLang;
+      langRow.appendChild(langSel);
+
+      const listenBtn = el("button", "btn btn-quiet btn-sm", "Listen");
+      listenBtn.type = "button";
+      const copyBtn = el("button", "btn btn-quiet btn-sm", "Copy 1930 report");
+      copyBtn.type = "button";
+      const printBtn = el("button", "btn btn-quiet btn-sm", "Print card");
+      printBtn.type = "button";
+      langRow.appendChild(listenBtn);
+      langRow.appendChild(copyBtn);
+      langRow.appendChild(printBtn);
+      strip.appendChild(langRow);
+
+      const warnText = el("p", "simple-warn-text", "Loading translated alert...");
+      const warnAudio = el("audio", "audio-player hidden");
+      warnAudio.controls = true;
+      warnAudio.preload = "none";
+      const warnStatus = el("div", "status-line", "");
+
+      const loadSimpleWarn = async () => {
+        state.simpleWarningLang = langSel.value;
+        warnAudio.classList.add("hidden");
+        warnStatus.textContent = "";
+        try {
+          const { data: w } = await apiJson("/api/report/warning", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ campaign_id: msg.campaign_id, language: langSel.value }),
+          });
+          warnText.textContent = w.warning_translated;
+          state.lastWarningPacket = w.report_1930_packet;
+          document.getElementById("print-1930-body").textContent = w.report_1930_packet;
+        } catch (_) {
+          warnText.textContent = "Do not send UPI fees, share OTPs, or install APK files. Report fraud at 1930 or cybercrime.gov.in.";
+        }
+      };
+
+      langSel.addEventListener("change", loadSimpleWarn);
+      listenBtn.addEventListener("click", async () => {
+        listenBtn.disabled = true;
+        warnStatus.textContent = "Generating voice alert...";
+        try {
+          const resp = await fetch("/api/report/speak", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Device-ID": state.deviceId || "" },
+            body: JSON.stringify({ campaign_id: msg.campaign_id, language: langSel.value, speaker: "shubh" }),
+          });
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          const blob = await resp.blob();
+          if (state.activeAudioUrl) URL.revokeObjectURL(state.activeAudioUrl);
+          state.activeAudioUrl = URL.createObjectURL(blob);
+          warnAudio.src = state.activeAudioUrl;
+          warnAudio.classList.remove("hidden");
+          warnAudio.play().catch(() => {});
+          warnStatus.textContent = "";
+        } catch (e) {
+          warnStatus.textContent = `Could not generate audio (${e.message}).`;
+        } finally {
+          listenBtn.disabled = false;
+        }
+      });
+      copyBtn.addEventListener("click", async () => {
+        if (!state.lastWarningPacket) return;
+        try {
+          await navigator.clipboard.writeText(state.lastWarningPacket);
+          warnStatus.textContent = "Copied 1930 report to clipboard.";
+        } catch (_) {
+          warnStatus.textContent = "Switch to Advanced -> Alerts to copy.";
+        }
+      });
+      printBtn.addEventListener("click", () => {
+        if (state.lastWarningPacket) window.print();
+      });
+
+      strip.appendChild(warnText);
+      strip.appendChild(warnAudio);
+      strip.appendChild(warnStatus);
+      container.appendChild(strip);
+      loadSimpleWarn();
+    }
+
+    // 4. Quiet bottom link to Advanced forensic view
+    const footerRow = el("div", "verdict-footer-row");
+    const metaNote =
+      uploadExtra && uploadExtra.dedup_hit
+        ? "Matched saved check (0 quota used)"
+        : msg.origin === "synthetic"
+          ? `Example · ${msg.id}`
+          : `Report ID · ${msg.id}`;
+    footerRow.appendChild(el("span", "muted-note", metaNote));
+
+    const openAdv = el("button", "btn-link", "Open graph & full evidence →");
+    openAdv.type = "button";
+    openAdv.addEventListener("click", () => switchView("advanced", { focusRecordId: msg.id }));
+    footerRow.appendChild(openAdv);
+    container.appendChild(footerRow);
+
+    // Sync left column text highlighting with computed danger tier
+    renderSimpleSourceColumn(msg, tier === "danger");
+  }
+
+  async function triggerLazyLinkAnalysis(recordId, { fromView = "simple", uploadExtra = null, forceRefresh = false } = {}) {
+    if (state.linkAnalyzeInFlight.has(recordId)) return;
+    state.linkAnalyzeInFlight.add(recordId);
+    try {
+      await apiJson(`/api/messages/${encodeURIComponent(recordId)}/analyze-links`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ force_refresh: forceRefresh }),
+      });
+      if (fromView === "simple" && state.activeSimpleRecordId === recordId) {
+        const { data: refreshed } = await apiJson(`/api/messages/${encodeURIComponent(recordId)}`);
+        renderSimpleVerdictBody(refreshed, uploadExtra, document.getElementById("simple-verdict-content"));
+      } else if (fromView === "advanced") {
+        const { data: refreshed } = await apiJson(`/api/messages/${encodeURIComponent(recordId)}`);
+        renderNodeDetail(refreshed, uploadExtra);
+      }
+    } catch (_) {
+      // Non-fatal: verdict already displays message cues cleanly
+    } finally {
+      state.linkAnalyzeInFlight.delete(recordId);
+    }
+  }
 
   async function renderSimpleVerdict(recordId, uploadExtra = null) {
+    state.activeSimpleRecordId = recordId;
     document.querySelectorAll(".example-pill").forEach((chip) => {
       chip.classList.toggle("active", chip.dataset.sample === recordId);
     });
 
-    const card = document.getElementById("simple-verdict-card");
+    // Clear stale local upload thumb when switching to a synthetic example or different record
+    if (!uploadExtra && state.activeSimpleLocalThumb) {
+      URL.revokeObjectURL(state.activeSimpleLocalThumb);
+      state.activeSimpleLocalThumb = null;
+      state.activeSimpleLocalMeta = null;
+    }
+
+    document.getElementById("simple-composer-wrap").classList.add("hidden");
+    document.getElementById("simple-source-wrap").classList.remove("hidden");
+    document.getElementById("simple-idle-guide").classList.add("hidden");
+    document.getElementById("btn-check-another").classList.remove("hidden");
+
     const container = document.getElementById("simple-verdict-content");
-    card.classList.remove("hidden");
+    container.classList.remove("hidden");
     clearNode(container);
     container.appendChild(el("div", "simple-status", "Checking message..."));
 
     try {
       const { data: msg } = await apiJson(`/api/messages/${encodeURIComponent(recordId)}`);
-      clearNode(container);
+      renderSimpleVerdictBody(msg, uploadExtra, container);
 
-      const campObj =
-        msg.campaign_id && state.graph
-          ? state.graph.campaigns.find((c) => c.id === msg.campaign_id)
-          : null;
-      const campSize = campObj ? campObj.size : msg.edges.length + 1;
-
-      // 1. Clear, honest 3-tier verdict (never show green when scam warning signs were found)
-      const top = el("div", "verdict-top");
-      let pillClass = "verdict-pill verdict-pill-safe";
-      let pillText = "No scam signs found";
-      let headline = "No scam signs found";
-      let summary = "We did not spot scam tactics or links to known campaigns in this message.";
-
-      if (msg.campaign_id && !msg.campaign_possible) {
-        pillClass = "verdict-pill verdict-pill-danger";
-        pillText = `Scam campaign · ${campSize} matching reports`;
-        headline = "Linked to a scam campaign";
-        summary = `Matches ${campSize} other scam reports using the same phone number, UPI ID, or website.`;
-      } else if (msg.campaign_id && msg.campaign_possible) {
-        pillClass = "verdict-pill verdict-pill-caution";
-        pillText = `Possible campaign · ${campSize} similar reports`;
-        headline = "Likely part of a scam campaign";
-        summary = `Matches ${campSize} similar messages through shared domain patterns and the same scam script.`;
-      } else if (msg.cues.length > 0) {
-        pillClass = "verdict-pill verdict-pill-caution";
-        pillText = `${msg.cues.length} warning sign${msg.cues.length === 1 ? "" : "s"} found`;
-        headline = "Be careful. This looks suspicious.";
-        summary =
-          "Not linked to other reports yet, but the wording uses common scam pressure tactics.";
+      // Automatically analyze unanalyzed links on existing/old messages in sandbox mode!
+      if (msg.has_unanalyzed_links) {
+        triggerLazyLinkAnalysis(msg.id, { fromView: "simple", uploadExtra });
       }
-
-      const pillRow = el("div", "badge-row");
-      const pill = el("span", pillClass);
-      pill.appendChild(el("span", "verdict-dot"));
-      pill.appendChild(document.createTextNode(pillText));
-      pillRow.appendChild(pill);
-      if (msg.origin === "synthetic") {
-        pillRow.appendChild(el("span", "badge badge-muted", "Example"));
-      }
-      top.appendChild(pillRow);
-      top.appendChild(el("h2", "verdict-headline", headline));
-      top.appendChild(el("p", "verdict-summary", summary));
-      container.appendChild(top);
-
-      if (uploadExtra && uploadExtra.low_clarity_ocr) {
-        const notice = el("div", "callout-warn");
-        notice.textContent = "This screenshot is low resolution, so some characters may be harder to read.";
-        container.appendChild(notice);
-      }
-
-      // 2. Concise human-readable reasons (deduplicated by tactic, max 4)
-      if (msg.cues.length) {
-        const reasons = el("div", "reasons-block");
-        reasons.appendChild(el("div", "quiet-heading", "Why it was flagged"));
-        const ul = el("ul", "reason-list");
-        const seenTypes = new Set();
-        msg.cues.forEach((cue) => {
-          if (seenTypes.has(cue.type) || seenTypes.size >= 4) return;
-          seenTypes.add(cue.type);
-          const info = TACTIC_HUMAN[cue.type] || { label: cue.type.replace(/_/g, " "), hint: "" };
-          const li = el("li", "reason-row");
-          li.appendChild(el("span", "reason-title", info.label));
-          if (info.hint) li.appendChild(el("span", "reason-hint", info.hint));
-          li.appendChild(el("span", "reason-quote", `"${cue.quote}"`));
-          ul.appendChild(li);
-        });
-        reasons.appendChild(ul);
-        container.appendChild(reasons);
-      }
-
-      // Only surface compact matched clues on linked campaigns (keeps suspicious/safe cards extra clean)
-      if (msg.campaign_id && msg.indicators.length) {
-        const cluesWrap = el("div", "clues-inline");
-        cluesWrap.appendChild(el("span", "clues-prefix", "Matched clues:"));
-        msg.indicators.slice(0, 3).forEach((ind) => {
-          cluesWrap.appendChild(el("span", "clue-chip", ind.value));
-        });
-        container.appendChild(cluesWrap);
-      }
-
-      // 3. Actionable "What to do next" box (always concise & above the fold)
-      const nextBox = el("div", "next-steps-box");
-      nextBox.appendChild(el("div", "quiet-heading", "What to do"));
-
-      if (msg.campaign_id) {
-        const langRow = el("div", "warn-lang-row");
-        const langSel = el("select", "lang-select-compact");
-        langSel.setAttribute("aria-label", "Warning language");
-        (state.overview ? state.overview.languages : []).forEach((l) => {
-          langSel.appendChild(new Option(`${l.name} (${l.native_name})`, l.code));
-        });
-        langSel.value = state.simpleWarningLang;
-        langRow.appendChild(langSel);
-
-        const listenBtn = el("button", "btn btn-quiet btn-sm", "Listen");
-        listenBtn.type = "button";
-        const copyBtn = el("button", "btn btn-quiet btn-sm", "Copy 1930 report");
-        copyBtn.type = "button";
-        const printBtn = el("button", "btn btn-quiet btn-sm", "Print card");
-        printBtn.type = "button";
-
-        langRow.appendChild(listenBtn);
-        langRow.appendChild(copyBtn);
-        langRow.appendChild(printBtn);
-        nextBox.appendChild(langRow);
-
-        const warnText = el("p", "simple-warn-text", "Loading warning...");
-        const warnAudio = el("audio", "audio-player hidden");
-        warnAudio.controls = true;
-        warnAudio.preload = "none";
-        const warnStatus = el("div", "status-line", "");
-
-        const loadSimpleWarn = async () => {
-          state.simpleWarningLang = langSel.value;
-          warnAudio.classList.add("hidden");
-          warnStatus.textContent = "";
-          try {
-            const { data: w } = await apiJson("/api/report/warning", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ campaign_id: msg.campaign_id, language: langSel.value }),
-            });
-            warnText.textContent = w.warning_translated;
-            state.lastWarningPacket = w.report_1930_packet;
-            document.getElementById("print-1930-body").textContent = w.report_1930_packet;
-          } catch (e) {
-            warnText.textContent = "Do not send UPI fees, share OTPs, or install APK files. Report fraud at 1930 or cybercrime.gov.in.";
-          }
-        };
-
-        langSel.addEventListener("change", loadSimpleWarn);
-        listenBtn.addEventListener("click", async () => {
-          listenBtn.disabled = true;
-          warnStatus.textContent = "Generating voice alert...";
-          try {
-            const resp = await fetch("/api/report/speak", {
-              method: "POST",
-              headers: { "Content-Type": "application/json", "X-Device-ID": state.deviceId || "" },
-              body: JSON.stringify({ campaign_id: msg.campaign_id, language: langSel.value, speaker: "shubh" }),
-            });
-            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-            const blob = await resp.blob();
-            if (state.activeAudioUrl) URL.revokeObjectURL(state.activeAudioUrl);
-            state.activeAudioUrl = URL.createObjectURL(blob);
-            warnAudio.src = state.activeAudioUrl;
-            warnAudio.classList.remove("hidden");
-            warnAudio.play().catch(() => {});
-            warnStatus.textContent = "";
-          } catch (e) {
-            warnStatus.textContent = `Could not generate audio (${e.message}).`;
-          } finally {
-            listenBtn.disabled = false;
-          }
-        });
-        copyBtn.addEventListener("click", async () => {
-          if (!state.lastWarningPacket) return;
-          try {
-            await navigator.clipboard.writeText(state.lastWarningPacket);
-            warnStatus.textContent = "Copied 1930 report to clipboard.";
-          } catch (_) {
-            warnStatus.textContent = "Switch to Advanced -> Alerts to copy.";
-          }
-        });
-        printBtn.addEventListener("click", () => {
-          if (state.lastWarningPacket) window.print();
-        });
-
-        nextBox.appendChild(warnText);
-        nextBox.appendChild(warnAudio);
-        nextBox.appendChild(warnStatus);
-        loadSimpleWarn();
-      } else if (msg.cues.length > 0) {
-        nextBox.appendChild(
-          el(
-            "p",
-            "next-steps-copy",
-            "Do not click shortened links, pay small verification fees, or share OTPs. If you lost money or shared details, report immediately to 1930 or cybercrime.gov.in."
-          )
-        );
-      } else {
-        nextBox.appendChild(
-          el(
-            "p",
-            "next-steps-copy",
-            "Still double-check directly in your official bank or courier app before acting on any money request."
-          )
-        );
-      }
-      container.appendChild(nextBox);
-
-      // 4. Collapsible extracted text, preview & masked clues (collapsed by default -> zero screen clutter)
-      const details = el("details", "simple-details");
-      details.appendChild(el("summary", "", "Show message text and details"));
-      const detBody = el("div", "simple-details-body");
-      if (msg.media_url && msg.source_type === "screenshot") {
-        const img = el("img", "media-thumb");
-        img.src = msg.media_url;
-        img.alt = `Screenshot ${msg.id}`;
-        detBody.appendChild(img);
-      } else if (msg.media_url && msg.source_type === "audio") {
-        const aud = el("audio", "audio-player");
-        aud.controls = true;
-        aud.preload = "none";
-        aud.src = msg.media_url;
-        detBody.appendChild(aud);
-      }
-      detBody.appendChild(el("div", "message-text-box", msg.text_masked || "(no text extracted)"));
-      if (msg.indicators.length) {
-        const indRow = el("div", "clues-inline");
-        msg.indicators.forEach((ind) => {
-          indRow.appendChild(el("span", "clue-chip", `${ind.type}: ${ind.value}`));
-        });
-        detBody.appendChild(indRow);
-      }
-      details.appendChild(detBody);
-      container.appendChild(details);
-
-      // 5. Subtle footer actions
-      const footerRow = el("div", "verdict-footer-row");
-      const metaLabel =
-        uploadExtra && uploadExtra.dedup_hit
-          ? "Matched a saved check (0 quota used)"
-          : `${msg.language_name} · ${msg.source_type}`;
-      footerRow.appendChild(el("span", "muted-note", metaLabel));
-      const footerActions = el("div", "verdict-footer-actions");
-      const resetBtn = el("button", "btn-link", "Check another");
-      resetBtn.type = "button";
-      resetBtn.addEventListener("click", () => {
-        clearSelectedFile();
-        document.getElementById("upload-text").value = "";
-        document.getElementById("simple-verdict-card").classList.add("hidden");
-        document.querySelectorAll(".example-pill").forEach((c) => c.classList.remove("active"));
-        window.scrollTo({ top: 0, behavior: "smooth" });
-      });
-      const openAdv = el("button", "btn-link", "Open graph in Advanced →");
-      openAdv.type = "button";
-      openAdv.addEventListener("click", () => switchView("advanced", { focusRecordId: msg.id }));
-      footerActions.appendChild(resetBtn);
-      footerActions.appendChild(openAdv);
-      footerRow.appendChild(footerActions);
-      container.appendChild(footerRow);
-
-      card.scrollIntoView({ behavior: "smooth", block: "nearest" });
     } catch (err) {
       clearNode(container);
       container.appendChild(el("div", "simple-error", `Could not load result: ${err.message}`));
@@ -701,9 +1023,10 @@
     });
 
     if (state.cy) state.cy.destroy();
-    const labelColor = state.theme === "dark" ? "#e5e7eb" : "#12161f";
-    const borderColor = state.theme === "dark" ? "#111317" : "#ffffff";
-    const accentColor = state.theme === "dark" ? "#2ba895" : "#0f6257";
+    const isDark = state.theme === "dark";
+    const labelColor = isDark ? "#e5e9f0" : "#111622";
+    const borderColor = isDark ? "#0d1015" : "#ffffff";
+    const accentColor = isDark ? "#6ee7c2" : "#0d7a6c";
 
     state.cy = cytoscape({
       container,
@@ -732,10 +1055,10 @@
             "transition-duration": "180ms",
           },
         },
-        { selector: "edge", style: { "curve-style": "bezier", "line-color": "#be2e26", width: 3, opacity: 0.62 } },
+        { selector: "edge", style: { "curve-style": "bezier", "line-color": "#e0523c", width: 3, opacity: 0.62 } },
         {
           selector: 'edge[strength = "medium"]',
-          style: { "line-color": "#b45309", "line-style": "dashed", "line-dash-pattern": [6, 4], width: 2.8, opacity: 0.85 },
+          style: { "line-color": "#d97706", "line-style": "dashed", "line-dash-pattern": [6, 4], width: 2.8, opacity: 0.85 },
         },
         { selector: ".dimmed", style: { opacity: 0.16 } },
         { selector: ".highlighted", style: { opacity: 1, "border-color": accentColor, "border-width": 3 } },
@@ -794,6 +1117,47 @@
     });
   }
 
+  // ── Shared Sandboxed Link Card Renderer (Advanced Inspector & Tools Tab) ──
+
+  function buildLinkSandboxCard(lk) {
+    const card = el("div", `link-sandbox-card risk-${lk.risk_level}`);
+    const row = el("div", "badge-row");
+    const riskCls =
+      lk.risk_level === "high" ? "badge badge-strong" : lk.risk_level === "medium" ? "badge badge-medium" : "badge badge-safe";
+    row.appendChild(el("span", riskCls, `${lk.risk_level.toUpperCase()} RISK`));
+    row.appendChild(
+      el("span", "badge badge-accent", lk.sandbox_mode === "active_sandbox" ? "ACTIVE SANDBOX" : "PASSIVE SANDBOX")
+    );
+    if (lk.ai_analyzed) row.appendChild(el("span", "badge badge-safe", "SARVAM-105B AI"));
+    if (lk.fixture) row.appendChild(el("span", "badge badge-demo", "FIXTURE"));
+    if (lk.cached) row.appendChild(el("span", "badge badge-muted", "CACHED"));
+    card.appendChild(row);
+
+    card.appendChild(el("div", "link-sandbox-url", lk.url_defanged));
+    card.appendChild(el("div", "signal-title", lk.verdict_title));
+    card.appendChild(el("p", "hunt-step-text", lk.plain_summary));
+
+    const metaBits = [];
+    if (lk.final_url_defanged) metaBits.push(`Final: ${lk.final_url_defanged}`);
+    if (lk.registrar) metaBits.push(`Registrar: ${lk.registrar}`);
+    if (lk.domain_age_days !== null && lk.domain_age_days !== undefined) metaBits.push(`Age: ${lk.domain_age_days}d`);
+    if (lk.cert_count > 0) metaBits.push(`CT certs: ${lk.cert_count}`);
+    if (lk.page_title) metaBits.push(`Title: ${lk.page_title}`);
+    if (metaBits.length) card.appendChild(el("div", "signal-meta-line", metaBits.join(" · ")));
+
+    if (lk.redirect_chain_defanged && lk.redirect_chain_defanged.length > 1) {
+      card.appendChild(el("div", "signal-meta-line", `Redirects: ${lk.redirect_chain_defanged.join(" -> ")}`));
+    }
+
+    const findings = lk.ai_findings && lk.ai_findings.length ? lk.ai_findings : lk.red_flags;
+    if (findings && findings.length) {
+      const ul = el("ul", "link-sandbox-flags");
+      findings.slice(0, 4).forEach((f) => ul.appendChild(el("li", "", f)));
+      card.appendChild(ul);
+    }
+    return card;
+  }
+
   // ── Advanced Node & Edge Inspector ────────────────────────────────────────
 
   async function inspectNode(recordId, uploadExtra = null) {
@@ -810,6 +1174,11 @@
       }
       const huntSelect = document.getElementById("hunt-seed-select");
       if ([...huntSelect.options].some((o) => o.value === msg.id)) huntSelect.value = msg.id;
+
+      // Lazy auto-backfill unanalyzed links on existing records in Advanced View too
+      if (msg.has_unanalyzed_links && state.view === "advanced") {
+        triggerLazyLinkAnalysis(msg.id, { fromView: "advanced", uploadExtra });
+      }
     } catch (err) {
       clearNode(container);
       container.appendChild(el("div", "simple-error", `Failed to load ${recordId}: ${err.message}`));
@@ -874,6 +1243,28 @@
     container.appendChild(el("div", "section-label", "Extracted text (masked & defanged)"));
     container.appendChild(el("div", "message-text-box", msg.text_masked || "(empty text)"));
 
+    // Sandboxed AI Link Analysis section
+    const hasLinkIndicators = (msg.indicators || []).some((i) => ["url", "apk_link", "domain"].includes(i.type));
+    if (hasLinkIndicators || (msg.link_analyses && msg.link_analyses.length)) {
+      const lRow = el("div", "section-label-row");
+      lRow.appendChild(el("div", "section-label", `Sandboxed link analysis (${(msg.link_analyses || []).length})`));
+      const reBtn = el("button", "btn-link", msg.has_unanalyzed_links ? "Analyze now" : "Re-check");
+      reBtn.type = "button";
+      reBtn.addEventListener("click", () => {
+        reBtn.textContent = "Analyzing...";
+        triggerLazyLinkAnalysis(msg.id, { fromView: "advanced", uploadExtra, forceRefresh: !msg.has_unanalyzed_links });
+      });
+      lRow.appendChild(reBtn);
+      container.appendChild(lRow);
+
+      const lkList = el("div", "evidence-list");
+      (msg.link_analyses || []).forEach((lk) => lkList.appendChild(buildLinkSandboxCard(lk)));
+      if (msg.has_unanalyzed_links) {
+        lkList.appendChild(el("p", "muted-note", "Running sandboxed AI analysis for unanalyzed link(s)..."));
+      }
+      container.appendChild(lkList);
+    }
+
     container.appendChild(el("div", "section-label", `Extracted indicators (${msg.indicators.length})`));
     if (msg.indicators.length) {
       const indList = el("ul", "indicator-list");
@@ -926,7 +1317,7 @@
     }
 
     const actionRow = el("div", "action-row");
-    const huntBtn = el("button", "btn btn-primary btn-sm", `Hunt from ${msg.id}`);
+    const huntBtn = el("button", "btn btn-accent-solid btn-sm", `Hunt from ${msg.id}`);
     huntBtn.type = "button";
     huntBtn.addEventListener("click", () => startHuntStream(msg.id));
     actionRow.appendChild(huntBtn);
@@ -1136,7 +1527,7 @@
     container.appendChild(li);
   }
 
-  // ── Advanced Alerts Tab & Passive Domain Lookup ───────────────────────────
+  // ── Advanced Alerts Tab & Standalone Sandboxed Link Analysis ──────────────
 
   async function loadCampaignWarning() {
     const cid = document.getElementById("warn-campaign").value;
@@ -1205,43 +1596,26 @@
     }
   }
 
-  async function runPassiveDomainLookup(evt) {
+  async function runSandboxedLinkLookup(evt) {
     evt.preventDefault();
     const input = document.getElementById("passive-domain-input");
     const box = document.getElementById("passive-lookup-result");
     const btn = document.getElementById("passive-lookup-btn");
-    const domain = input.value.trim();
-    if (!domain) return;
+    const target = input.value.trim();
+    if (!target) return;
 
     btn.disabled = true;
     box.classList.remove("hidden");
     clearNode(box);
-    box.appendChild(el("div", "muted-note", `Checking ${domain} passively...`));
+    box.appendChild(el("div", "muted-note", `Analyzing ${target} in sandbox mode...`));
     try {
-      const { data } = await apiJson("/api/lookup/passive", {
+      const { data } = await apiJson("/api/links/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ domain }),
+        body: JSON.stringify({ url: target }),
       });
       clearNode(box);
-      const row = el("div", "badge-row");
-      row.appendChild(el("span", "badge badge-accent", data.domain_defanged));
-      if (data.ignored_shortener) {
-        row.appendChild(el("span", "badge badge-medium", "IGNORED SHORTENER"));
-        box.appendChild(row);
-        box.appendChild(el("p", "hunt-step-text", data.note || "Shorteners are ignored for linking."));
-        return;
-      }
-      const isFixture = Boolean((data.rdap && data.rdap.fixture) || (data.certs && data.certs.fixture));
-      row.appendChild(el("span", isFixture ? "badge badge-demo" : "badge badge-safe", isFixture ? "FIXTURE" : "LIVE · fixture: false"));
-      box.appendChild(row);
-      if (data.rdap) {
-        box.appendChild(el("p", "hunt-step-text", `RDAP Registrar: ${data.rdap.registrar || "Unavailable"}`));
-        box.appendChild(el("p", "hunt-step-text", `Registered at: ${data.rdap.registered_at || "Unavailable"}`));
-      }
-      if (data.certs) {
-        box.appendChild(el("p", "hunt-step-text", `CT certificates found: ${(data.certs.certificates || []).length}`));
-      }
+      box.appendChild(buildLinkSandboxCard(data));
     } catch (err) {
       clearNode(box);
       box.appendChild(el("div", "simple-error", err.message));
@@ -1443,6 +1817,7 @@
       URL.revokeObjectURL(state.selectedThumbUrl);
       state.selectedThumbUrl = null;
     }
+    const sizeText = `${Math.max(1, Math.round(file.size / 1024))} KB`;
     if (file.type && file.type.startsWith("image/")) {
       state.selectedThumbUrl = URL.createObjectURL(file);
       thumb.src = state.selectedThumbUrl;
@@ -1454,9 +1829,9 @@
     document.getElementById("drop-zone").classList.add("hidden");
     bar.classList.remove("hidden");
     nameEl.textContent = file.name;
-    noteEl.textContent = `${Math.max(1, Math.round(file.size / 1024))} KB`;
+    noteEl.textContent = sizeText;
 
-    // Instant silent zero-byte SHA-256 check -> opens saved verdict directly with zero clutter
+    // Instant silent zero-byte SHA-256 check -> opens saved verdict directly + triggers unanalyzed link backfill
     try {
       const buf = await file.arrayBuffer();
       const hex = await sha256Hex(buf);
@@ -1465,6 +1840,11 @@
         if (chk && chk.found) {
           noteEl.textContent = "Already checked · instant result";
           state.preparedFile = file;
+          if (file.type && file.type.startsWith("image/")) {
+            if (state.activeSimpleLocalThumb) URL.revokeObjectURL(state.activeSimpleLocalThumb);
+            state.activeSimpleLocalThumb = URL.createObjectURL(file);
+            state.activeSimpleLocalMeta = { name: file.name, sizeText };
+          }
           await renderSimpleVerdict(chk.message_id, { dedup_hit: true, dedup_tier: chk.tier, submission_count: chk.submission_count });
           return;
         }
@@ -1483,10 +1863,13 @@
     }
   }
 
-  function syncModalityUI(modality) {
+  function syncModalityUI(modality, { fromUserTabClick = true } = {}) {
     state.selectedModality = modality;
+    if (fromUserTabClick && state.activeSimpleRecordId) {
+      resetSimpleToComposer(null);
+    }
     clearSelectedFile();
-    document.querySelectorAll(".seg-btn").forEach((btn) => {
+    document.querySelectorAll(".utab-btn").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.modality === modality);
     });
     const fileWrap = document.getElementById("field-file-wrap");
@@ -1500,13 +1883,13 @@
       fileWrap.classList.remove("hidden");
       textWrap.classList.add("hidden");
       document.getElementById("drop-primary-text").textContent = "Choose a screenshot or drop it here";
-      document.getElementById("drop-secondary-text").textContent = "PNG, JPG or PDF · up to 15 MB";
+      document.getElementById("drop-secondary-text").textContent = "PNG, JPG or PDF, up to 15 MB";
       fileInput.accept = ".png,.jpg,.jpeg,.pdf";
     } else {
       fileWrap.classList.remove("hidden");
       textWrap.classList.add("hidden");
-      document.getElementById("drop-primary-text").textContent = "Choose a call clip or drop it here";
-      document.getElementById("drop-secondary-text").textContent = "WAV, MP3, OGG or M4A · up to 30 seconds";
+      document.getElementById("drop-primary-text").textContent = "Choose a call recording or drop it here";
+      document.getElementById("drop-secondary-text").textContent = "WAV, MP3, OGG or M4A, up to 30 seconds";
       fileInput.accept = ".wav,.mp3,.ogg,.opus,.m4a,.flac,.aac,.webm";
     }
   }
@@ -1528,6 +1911,7 @@
     fd.append("source_type", state.selectedModality);
     fd.append("language", document.getElementById("upload-language").value);
 
+    let chosenOriginalFile = null;
     if (state.selectedModality === "text") {
       const rawText = document.getElementById("upload-text").value.trim();
       if (!rawText) {
@@ -1538,7 +1922,8 @@
       }
       fd.append("text", rawText);
     } else {
-      const fileToSend = state.preparedFile || (document.getElementById("upload-file").files || [])[0];
+      chosenOriginalFile = (document.getElementById("upload-file").files || [])[0] || null;
+      const fileToSend = state.preparedFile || chosenOriginalFile;
       if (!fileToSend) {
         errEl.textContent = `Choose a ${state.selectedModality === "audio" ? "call audio" : "screenshot"} file to check.`;
         errEl.classList.remove("hidden");
@@ -1559,12 +1944,25 @@
     submitBtn.disabled = true;
     progEl.classList.remove("hidden");
     progEl.textContent = "Reading message...";
-    const t1 = setTimeout(() => { progEl.textContent = "Checking for scam signs and linked campaigns..."; }, 1300);
+    const t1 = setTimeout(() => { progEl.textContent = "Checking scam tactics, links in sandbox, and campaigns..."; }, 1300);
 
     try {
       const { data } = await apiJson("/api/analyze", { method: "POST", body: fd });
       clearTimeout(t1);
       progEl.classList.add("hidden");
+
+      if (chosenOriginalFile && chosenOriginalFile.type && chosenOriginalFile.type.startsWith("image/")) {
+        if (state.activeSimpleLocalThumb) URL.revokeObjectURL(state.activeSimpleLocalThumb);
+        state.activeSimpleLocalThumb = URL.createObjectURL(chosenOriginalFile);
+        state.activeSimpleLocalMeta = {
+          name: chosenOriginalFile.name,
+          sizeText: `${Math.max(1, Math.round(chosenOriginalFile.size / 1024))} KB`,
+        };
+      } else {
+        state.activeSimpleLocalThumb = null;
+        state.activeSimpleLocalMeta = null;
+      }
+
       await loadGraph(true);
       await loadAuthState();
       await renderSimpleVerdict(data.record.id, data);
@@ -1604,7 +2002,7 @@
     const submitBtn = document.getElementById("submit-adv-upload-btn");
     errEl.classList.add("hidden");
     statusEl.classList.remove("hidden");
-    statusEl.textContent = "Running analysis...";
+    statusEl.textContent = "Running analysis & link sandbox...";
     submitBtn.disabled = true;
 
     try {
@@ -1673,7 +2071,10 @@
     });
 
     // Simple View controls
-    document.querySelectorAll(".seg-btn").forEach((btn) => btn.addEventListener("click", () => syncModalityUI(btn.dataset.modality)));
+    document.getElementById("btn-check-another").addEventListener("click", () => resetSimpleToComposer("screenshot"));
+    document.querySelectorAll(".utab-btn").forEach((btn) =>
+      btn.addEventListener("click", () => syncModalityUI(btn.dataset.modality, { fromUserTabClick: true }))
+    );
     document.querySelectorAll(".example-pill").forEach((chip) => chip.addEventListener("click", () => renderSimpleVerdict(chip.dataset.sample)));
     document.getElementById("upload-file").addEventListener("change", handleSimpleFileSelected);
     document.getElementById("clear-file-btn").addEventListener("click", clearSelectedFile);
@@ -1761,7 +2162,7 @@
       }
     });
     document.getElementById("btn-print-1930").addEventListener("click", () => { if (state.lastWarningPacket) window.print(); });
-    document.getElementById("passive-lookup-form").addEventListener("submit", runPassiveDomainLookup);
+    document.getElementById("passive-lookup-form").addEventListener("submit", runSandboxedLinkLookup);
 
     // Advanced BYOK modal
     const advModal = document.getElementById("adv-upload-modal");
@@ -1790,10 +2191,7 @@
       savedTheme = localStorage.getItem("ch_theme");
       savedView = localStorage.getItem("ch_view");
     } catch (_) {}
-    if (!savedTheme && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
-      savedTheme = "dark";
-    }
-    applyTheme(savedTheme || "light");
+    applyTheme(savedTheme === "light" ? "light" : "dark");
 
     bindEvents();
     handleUrlAuthNotices();

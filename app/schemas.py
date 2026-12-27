@@ -48,6 +48,15 @@ class PassiveLookupRequest(BaseModel):
     domain: str = Field(..., min_length=3, max_length=255, examples=["sarvam.ai"])
 
 
+class LinkAnalyzeRequest(BaseModel):
+    url: str = Field(..., min_length=3, max_length=2048, examples=["https://kyc-update.example/verify"])
+    force_refresh: bool = False
+
+
+class MessageLinkAnalyzeRequest(BaseModel):
+    force_refresh: bool = False
+
+
 class PreferencesRequest(BaseModel):
     preferred_view: Literal["simple", "advanced"]
 
@@ -233,6 +242,45 @@ class GraphResponse(BaseModel):
     filters_applied: dict[str, str | None]
 
 
+class LinkAnalysisOut(BaseModel):
+    target_sha256: str
+    url_defanged: str
+    domain_defanged: str
+    final_url_defanged: str | None = None
+    final_domain_defanged: str | None = None
+    sandbox_mode: Literal["passive_sandbox", "active_sandbox"] = "passive_sandbox"
+    active_sandbox_executed: bool = False
+    risk_level: Literal["high", "medium", "low"]
+    deterministic_floor: Literal["high", "medium", "low"]
+    verdict_title: str
+    plain_summary: str
+    recommended_action: str
+    impersonated_brand: str | None = None
+    is_shortener: bool = False
+    is_apk_download: bool = False
+    domain_age_days: int | None = None
+    registrar: str | None = None
+    registered_at: str | None = None
+    cert_count: int = 0
+    redirect_chain_defanged: list[str] = Field(default_factory=list)
+    page_title: str | None = None
+    form_flags: list[str] = Field(default_factory=list)
+    red_flags: list[str] = Field(default_factory=list)
+    ai_findings: list[str] = Field(default_factory=list)
+    ai_analyzed: bool = False
+    fixture: bool = False
+    cached: bool = False
+    analyzed_at: str
+
+
+class MessageLinkAnalysisResponse(BaseModel):
+    message_id: str
+    analyzed_now: int
+    cached_reused: int
+    sandbox_mode: Literal["passive_sandbox", "active_sandbox"]
+    links: list[LinkAnalysisOut] = Field(default_factory=list)
+
+
 class MessageDetailResponse(BaseModel):
     id: str
     source_type: Literal["text", "screenshot", "audio"]
@@ -249,6 +297,8 @@ class MessageDetailResponse(BaseModel):
     media_url: str | None = None
     meta: RecordMetaOut
     edges: list[GraphEdgeOut]
+    link_analyses: list[LinkAnalysisOut] = Field(default_factory=list)
+    has_unanalyzed_links: bool = False
 
 
 class HashCheckResponse(BaseModel):

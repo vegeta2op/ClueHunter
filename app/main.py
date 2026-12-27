@@ -32,7 +32,11 @@ from app.schemas import (
     HealthResponse,
     HuntRequest,
     HuntResponse,
+    LinkAnalysisOut,
+    LinkAnalyzeRequest,
     MessageDetailResponse,
+    MessageLinkAnalysisResponse,
+    MessageLinkAnalyzeRequest,
     MetricsResponse,
     OverviewResponse,
     PassiveLookupRequest,
@@ -171,6 +175,11 @@ def create_app(
     google_client_secret: str | None = None,
     google_redirect_uri: str | None = None,
     google_http_client: Any = None,
+    active_sandbox_enabled: bool | None = None,
+    sandbox_proxy_url: str | None = None,
+    urlscan_api_key: str | None = None,
+    active_sandbox_runner: Callable[..., dict[str, Any]] | None = None,
+    urlscan_http_client: Any = None,
     guest_device_quota: int | None = None,
     guest_ip_cap: int | None = None,
     user_weekly_quota: int | None = None,
@@ -214,6 +223,12 @@ def create_app(
         overrides["google_client_secret"] = google_client_secret
     if google_redirect_uri is not None:
         overrides["google_redirect_uri"] = google_redirect_uri
+    if active_sandbox_enabled is not None:
+        overrides["active_sandbox_enabled"] = active_sandbox_enabled
+    if sandbox_proxy_url is not None:
+        overrides["sandbox_proxy_url"] = sandbox_proxy_url
+    if urlscan_api_key is not None:
+        overrides["urlscan_api_key"] = urlscan_api_key
     if guest_device_quota is not None:
         overrides["guest_device_quota"] = guest_device_quota
     if guest_ip_cap is not None:
@@ -241,6 +256,8 @@ def create_app(
         live_lookup_service=live_lookup_service,
         byok_client_factory=byok_client_factory,
         google_http_client=google_http_client,
+        active_sandbox_runner=active_sandbox_runner,
+        urlscan_http_client=urlscan_http_client,
     )
 
     secrets_to_scrub = tuple(
@@ -659,11 +676,54 @@ def create_app(
         "/api/messages/{record_id}",
         response_model=MessageDetailResponse,
         tags=["Investigation"],
-        summary="Masked evidence, OCR/ASR text, media URL, and links for one message",
+        summary="Masked evidence, OCR/ASR text, media URL, cached link analyses, and links for one message",
         responses={404: _COMMON_ERROR_RESPONSES[404]},
     )
     def api_get_message(record_id: str) -> MessageDetailResponse:
         return service.get_message_detail(record_id)
+
+    @api.post(
+        "/api/messages/{record_id}/analyze-links",
+        response_model=MessageLinkAnalysisResponse,
+        tags=["Investigation"],
+        summary="Analyze any unanalyzed links on an existing message in sandbox mode (cached in SQLite)",
+        responses=_COMMON_ERROR_RESPONSES,
+    )
+    def api_analyze_message_links(
+        record_id: str,
+        request: Request,
+        body: MessageLinkAnalyzeRequest | None = None,
+        x_sarvam_api_key: str | None = Header(default=None),
+        x_demo_passcode: str | None = Header(default=None),
+    ) -> MessageLinkAnalysisResponse:
+        return service.analyze_message_links(
+            record_id,
+            client_ip=_client_ip(request),
+            force_refresh=bool(body.force_refresh) if body is not None else False,
+            byok_key=x_sarvam_api_key,
+            demo_passcode=x_demo_passcode,
+        )
+
+    @api.post(
+        "/api/links/analyze",
+        response_model=LinkAnalysisOut,
+        tags=["Reports & Feeds"],
+        summary="Run hybrid sandbox + Sarvam-105B AI safety analysis on any URL or domain",
+        responses=_COMMON_ERROR_RESPONSES,
+    )
+    def api_analyze_single_link(
+        body: LinkAnalyzeRequest,
+        request: Request,
+        x_sarvam_api_key: str | None = Header(default=None),
+        x_demo_passcode: str | None = Header(default=None),
+    ) -> LinkAnalysisOut:
+        return service.analyze_single_link(
+            url=body.url,
+            client_ip=_client_ip(request),
+            force_refresh=body.force_refresh,
+            byok_key=x_sarvam_api_key,
+            demo_passcode=x_demo_passcode,
+        )
 
     @api.get(
         "/api/check-hash/{sha256}",

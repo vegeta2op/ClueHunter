@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import sqlite3
 import threading
@@ -102,6 +103,18 @@ CREATE TABLE IF NOT EXISTS cues (
 
 CREATE INDEX IF NOT EXISTS idx_cues_message_id
     ON cues(message_id);
+
+CREATE TABLE IF NOT EXISTS link_analyses (
+    target_sha256 TEXT PRIMARY KEY,
+    normalized_target TEXT NOT NULL,
+    sandbox_mode TEXT NOT NULL,
+    risk_level TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    analyzed_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_link_analyses_analyzed_at
+    ON link_analyses(analyzed_at);
 """
 
 
@@ -634,3 +647,76 @@ class ClueStore:
                 (ip_key_sha256, new_ip, now),
             )
             return True, new_dev
+
+    # ── Sandboxed Link Analysis Cache ─────────────────────────────────────────
+
+    def save_link_analysis(
+        self,
+        *,
+        target_sha256: str,
+        normalized_target: str,
+        sandbox_mode: str,
+        risk_level: str,
+        payload: dict[str, Any],
+        analyzed_at: str,
+    ) -> None:
+        """Upsert a sandboxed link analysis JSON record keyed by canonical target SHA-256."""
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO link_analyses (
+                    target_sha256, normalized_target, sandbox_mode,
+                    risk_level, payload_json, analyzed_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(target_sha256) DO UPDATE SET
+                    normalized_target = excluded.normalized_target,
+                    sandbox_mode = excluded.sandbox_mode,
+                    risk_level = excluded.risk_level,
+                    payload_json = excluded.payload_json,
+                    analyzed_at = excluded.analyzed_at
+                """,
+                (
+                    target_sha256,
+                    normalized_target,
+                    sandbox_mode,
+                    risk_level,
+                    json.dumps(payload, ensure_ascii=False),
+                    analyzed_at,
+                ),
+            )
+
+    def get_link_analysis(self, target_sha256: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT payload_json FROM link_analyses WHERE target_sha256 = ?",
+                (target_sha256,),
+            ).fetchone()
+        if row is None:
+            return None
+        try:
+            data = json.loads(row["payload_json"])
+            return data if isinstance(data, dict) else None
+        except json.JSONDecodeError:
+            return None
+
+    def get_link_analyses_bulk(self, target_sha256s: list[str]) -> dict[str, dict[str, Any]]:
+        """Bulk-load cached link analyses for a list of target SHA-256 keys in one query."""
+        unique = [k for k in dict.fromkeys(target_sha256s) if k]
+        if not unique:
+            return {}
+        placeholders = ",".join("?" for _ in unique)
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT target_sha256, payload_json FROM link_analyses WHERE target_sha256 IN ({placeholders})",
+                tuple(unique),
+            ).fetchall()
+        out: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            try:
+                parsed = json.loads(row["payload_json"])
+                if isinstance(parsed, dict):
+                    out[str(row["target_sha256"])] = parsed
+            except json.JSONDecodeError:
+                continue
+        return out

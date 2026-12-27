@@ -7,17 +7,26 @@ ClueHunter is a passive scam-campaign investigation tool built in public for the
 | | |
 |---|---|
 | **Track** | Open Initiative — Sarvam Year-End Hackathon (25–30 Dec 2026) |
-| **Current stage** | **Day 3 Complete (27 Dec):** Public dual-mode Web App (**Simple View** for citizens + **Advanced View** forensic graph, Light/Dark themes following `tasteskill.dev` principles), **Google-only OAuth 2.0 + PKCE** sign-in, optional local **HTTP Basic Auth**, env-gated guest (`3/device`) & weekly (`15/week`) quotas, layered FastAPI backend, 40-sample live cache (`1.0000` precision / `0.8475` recall / `0.9174` F1), standard multi-arch `Dockerfile` (`151 MB`), and **171 automated tests** |
+| **Current stage** | **Day 3 Complete (27 Dec):** Public dual-mode Web App (spacious 2-column **Simple View** + **Advanced View** forensic graph, Light/Dark themes), **Hybrid Sandboxed AI Link Analysis** (passive by default + opt-in isolated anti-SSRF subprocess + Sarvam-105B), **Google-only OAuth 2.0 + PKCE** sign-in, optional local **HTTP Basic Auth**, env-gated guest (`3/device`) & weekly (`15/week`) quotas, layered FastAPI backend, 40-sample live cache (`1.0000` precision / `0.8475` recall / `0.9174` F1), standard multi-arch `Dockerfile` (`151 MB`), and **177 automated tests** |
 | **Next (Days 4–5)** | Deploy standard Docker image to a public HTTPS URL & verify on mobile data, submit Sarvam Product Feedback form (`+10 pts`), record 90s demo video (`+10 pts`), feature freeze **29 Dec 8 pm IST** |
 | **Docs & Logs** | [`docs/PLAN.md`](docs/PLAN.md) · [`docs/day1.md`](docs/day1.md) · [`docs/day2.md`](docs/day2.md) · [`docs/day3_plan.md`](docs/day3_plan.md) · [`docs/day3.md`](docs/day3.md) · [`docs/FUTURE_ROADMAP.md`](docs/FUTURE_ROADMAP.md) |
 | **Live demo / Video** | Local Web UI & Docker verified (`docker compose up`); public HTTPS link pending host deploy; 90s demo video scheduled for 29 Dec |
 
 ## Dual-Mode Interface (Simple View & Advanced View)
 
-The web UI ([`web/index.html`](web/index.html), [`web/styles.css`](web/styles.css), [`web/app.js`](web/app.js)) follows [`tasteskill.dev`](https://tasteskill.dev) design principles: low-density centered layout in Simple View, CSS Grid workbench in Advanced View, `100dvh` mobile viewport safety, dual Light/Dark themes with mineral light and warm-graphite dark neutrals (no pure black), one calm civic jade accent, vendored Cytoscape.js (strict `script-src 'self'` CSP), and zero `innerHTML` sinks.
+The web UI ([`web/index.html`](web/index.html), [`web/styles.css`](web/styles.css), [`web/app.js`](web/app.js)) follows [`tasteskill.dev`](https://tasteskill.dev) design principles: spacious, low-boxiness two-column desktop layout in Simple View, CSS Grid workbench in Advanced View, `100dvh` mobile viewport safety, obsidian-graphite Dark and mineral Light themes (zero pure `#000000`), mint-jade accent, vendored Cytoscape.js (strict `script-src 'self'` CSP), and zero `innerHTML` sinks.
 
-- **Simple View (default for everyday users):** A clean, single-column page for checking a suspicious screenshot, short call clip (`<= 30s`), or pasted text in any of 10 Indian languages. Displays a clear 3-tier verdict (**Linked to a scam campaign** in red, **Be careful / Possible campaign** in amber when warning signs exist, or **No scam signs found** in green), plain-English reasons with exact message quotes, actionable next steps (10-language warnings with Bulbul v3 playback and a copyable/printable `1930` card), collapsible message text/details, 4 one-click examples, and recent checks when signed in with Google.
-- **Advanced View (1-click toggle for analysts & judges):** Opens the full Cytoscape.js campaign link graph, Guided Investigation Cases, live SSE 8-step Hunt Trace replay, filterable touch-friendly evidence list, BYOK/passcode upload modal with resolution toggle, live passive RDAP + `crt.sh` domain lookup, STIX 2.1 `TLP:CLEAR` download, and the 40-sample evaluation & benchmark scorecard.
+- **Simple View (default for everyday users):** Open two-column workspace for checking a screenshot, short call clip (`<= 30s`), or pasted text in any of 10 Indian languages. The left column shows the uploaded source and extracted text with inline highlights on scam phrases and defanged links; the right column shows a clean 3-tier shield verdict (**Linked scam campaign** in red, **Be careful / Possible campaign** in amber, or **No scam signs found** in green), plain-English warning signs, **Sandboxed AI Link Analysis** verdicts, 10-language warnings with Bulbul v3 playback, a copyable/printable `1930` card, and recent checks when signed in with Google.
+- **Advanced View (1-click toggle for analysts & judges):** Opens the full Cytoscape.js campaign link graph, Guided Investigation Cases, live SSE 8-step Hunt Trace replay, filterable touch-friendly evidence list, BYOK/passcode upload modal with resolution toggle, standalone **Sandboxed AI Link & Domain Check**, STIX 2.1 `TLP:CLEAR` download, and the 40-sample evaluation & benchmark scorecard.
+
+## Hybrid Sandboxed Link Analysis (Auto on New + Lazy Backfill on Old)
+
+Whenever a message contains a `url`, `domain`, or `apk_link` indicator, ClueHunter runs sandboxed link analysis ([`app/link_sandbox.py`](app/link_sandbox.py), [`app/sandbox_worker.py`](app/sandbox_worker.py)) and caches results by canonical SHA-256 in SQLite (`link_analyses`):
+
+- **Automatic + Lazy Coverage:** Newly submitted messages (`POST /api/analyze`) analyze extracted links immediately; previously stored messages whose links have not been analyzed yet report `has_unanalyzed_links: true` and are automatically backfilled on first view via `POST /api/messages/{id}/analyze-links` (then reused from SQLite at `₹0`).
+- **Passive Sandbox Mode (Default — zero direct contact with scammer servers):** Runs static URL deception checks (URL shorteners like `bit.ly`, direct `.apk`/executable downloads, punycode/IDN homographs, Indian bank/UPI/govt impersonation against an official root allowlist, suspicious TLDs, victim-tracking query params), passive RDAP domain age + registrar, passive Certificate Transparency (`crt.sh`) shared-SAN inspection, local feeds, and passive `urlscan.io` public index search.
+- **Opt-In Isolated Active Subprocess (`CLUEHUNTER_ACTIVE_SANDBOX=1` for self-hosted servers):** Spawns `python -I -m app.sandbox_worker` with stripped environment variables (zero API keys, zero DB paths), Linux `RLIMIT_AS` (256 MiB) / `RLIMIT_CPU` (5s) / `RLIMIT_FSIZE` (0 bytes, no disk writes), DNS-pinned anti-SSRF validation on every hop (blocks private, loopback, Docker, CGNAT, and `169.254.169.254` cloud-metadata IPs), no JS, no cookies, no binary/APK downloads (128 KB HTML cap), and optional `CLUEHUNTER_SANDBOX_PROXY` egress routing. Unwraps shorteners like `bit.ly`, extracts sanitized `<title>` and OTP/UPI/password/card form signals, and runs passive RDAP/CT on the real destination domain.
+- **Sarvam-105B AI Synthesis + Prompt-Injection Risk Floor:** Sends defanged, `<UNTRUSTED_LINK_EVIDENCE>`-fenced metadata to `sarvam-105b` (`reasoning_effort="none"`, deterministic fallback when offline) for a plain-English verdict. Code enforces a **deterministic risk floor** so prompt injections embedded in a URL or webpage title can never downgrade a detected phishing or APK link.
 
 ## Google Sign-In & Optional Abuse-Prevention Limits
 
@@ -139,7 +148,7 @@ pip install -e ".[dev]"
 # Run the web server locally
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 
-# Run all 171 automated tests offline (~3.4s, zero API keys required)
+# Run all 177 automated tests offline (~3.5s, zero API keys required)
 pytest -v
 ```
 
@@ -156,6 +165,9 @@ pytest -v
 | `CLUEHUNTER_RATE_LIMIT_MAX` / `_WINDOW_S` | *(unset = unlimited)* / `60` | Optional per-IP sliding-window burst limit on live API calls |
 | `CLUEHUNTER_DAILY_SERVER_CAP` | *(unset = unlimited)* | Optional global daily UTC cap on server-funded Sarvam calls (BYOK bypasses) |
 | `CLUEHUNTER_BASIC_AUTH_USERNAME` / `_PASSWORD` | *(unset = disabled)* | Optional single-user HTTP Basic Auth gate for local / private self-hosted runs (`/health` & `/ready` stay exempt) |
+| `CLUEHUNTER_ACTIVE_SANDBOX` | `0` *(passive only)* | Set `1` on self-hosted servers to enable the isolated no-JS anti-SSRF subprocess for unwrapping shorteners & reading landing HTML |
+| `CLUEHUNTER_SANDBOX_PROXY` | *(empty)* | Optional HTTP/HTTPS egress proxy for `CLUEHUNTER_ACTIVE_SANDBOX=1` so your server IP stays hidden |
+| `URLSCAN_API_KEY` | *(empty)* | Optional `urlscan.io` key for higher-rate passive public index searches |
 | `CLUEHUNTER_UPLOAD_PASSCODE` | *(empty)* | Optional passcode unlocking server-funded uploads alongside Google Sign-In & BYOK |
 | `CLUEHUNTER_COOKIE_SECURE` | `0` *(auto on HTTPS)* | Force `Secure` attribute on session & device cookies |
 | `CLUEHUNTER_TEST_MODE` | `1` (web) / `0` (CLI) | Accepts synthetic `+91 00000 00XXX` phones |
@@ -169,9 +181,9 @@ pytest -v
 ### HTTP Endpoints ([`app/main.py`](app/main.py))
 - **System:** `GET /`, `GET /health` (liveness), `GET /ready` (SQLite readiness), `GET /api/metrics` (non-PII telemetry), `GET /docs` (OpenAPI 3.1).
 - **Account (Google-Only):** `GET /api/auth/me`, `GET /api/auth/google/start`, `GET /api/auth/google/callback`, `POST /api/auth/logout`, `PATCH /api/auth/preferences` (`simple` | `advanced`), `GET /api/auth/history`.
-- **Investigation:** `GET /api/overview`, `GET /api/graph` (filtered, `GZip`, `ETag`/`304`), `GET /api/messages/{id}`, `GET /api/check-hash/{sha256}` (VirusTotal zero-byte pre-check `<5ms`).
+- **Investigation:** `GET /api/overview`, `GET /api/graph` (filtered, `GZip`, `ETag`/`304`), `GET /api/messages/{id}`, `POST /api/messages/{id}/analyze-links` (lazy sandbox backfill cached in SQLite), `GET /api/check-hash/{sha256}` (VirusTotal zero-byte pre-check `<5ms`).
 - **Hunt Agent:** `POST /api/hunt`, `GET /api/hunt/stream?seed=S-001` (Server-Sent Events replay/live stream).
-- **Reports & Threat Intel:** `POST /api/report/warning` (10 Indian languages + masked `1930` packet), `POST /api/report/speak` (`Bulbul v3` `audio/wav`), `GET /api/feed/stix.json` (STIX 2.1 `TLP:CLEAR`, High-confidence infrastructure only, zero PII, `ETag`/`304`), `POST /api/lookup/passive` (SSRF-validated live RDAP + `crt.sh`).
+- **Reports & Threat Intel:** `POST /api/report/warning` (10 Indian languages + masked `1930` packet), `POST /api/report/speak` (`Bulbul v3` `audio/wav`), `GET /api/feed/stix.json` (STIX 2.1 `TLP:CLEAR`, High-confidence infrastructure only, zero PII, `ETag`/`304`), `POST /api/links/analyze` (hybrid sandbox + Sarvam-105B URL/domain check), `POST /api/lookup/passive` (SSRF-validated live RDAP + `crt.sh`).
 - **Live Ingestion:** `POST /api/analyze` (consent-gated, Guest device check / Google session / Passcode / memory-only BYOK, magic-byte check, 2-tier `SHA-256` dedup, temp-dir deletion in `finally`).
 
 ### CLI Commands
@@ -215,6 +227,8 @@ ClueHunter/
 │   ├── sarvam.py             # Pooled, cached REST client for all 5 Sarvam AI products + mutagen probe
 │   ├── extract.py            # Multimodal intake, Indic-aware regex, grounded Sarvam-105B cues
 │   ├── lookups.py            # Passive RDAP (rdap.org), CT (crt.sh), and local fixtures
+│   ├── link_sandbox.py       # Hybrid sandboxed link analyzer (static + passive RDAP/CT/urlscan + Sarvam-105B)
+│   ├── sandbox_worker.py     # Isolated subprocess worker (RLIMITs, DNS-pinned anti-SSRF, no JS/APK)
 │   ├── link.py               # Deterministic Strong/Medium/Weak/Ignored linker & exact baseline
 │   ├── agent.py              # 8-step read-only Hunt Agent with allowlists & deterministic fallback
 │   ├── storage.py            # SQLite WAL store with 2-tier SHA-256 dedup & bulk queries
@@ -234,11 +248,11 @@ ClueHunter/
 ├── eval/
 │   ├── score.py              # Pairwise precision/recall/F1 vs exact baseline
 │   └── benchmark.py          # 40-sample cache builder + compression/codec/reasoning benchmarks
-└── tests/                    # 171 automated unit, auth/quota, API, security, and E2E tests
+└── tests/                    # 177 automated unit, sandbox, auth/quota, API, security, and E2E tests
 ```
 
 ## Known Limitations & Safety
 
 - **Synthetic evaluation set:** All 40 bundled records (`S-001`..`S-040`) are synthetic data with `.example` domains and `+91 00000 00XXX` numbers. Real-world precision/recall on consented live user reports is not yet measured.
 - **ASR repeated-zero drift:** Live Saaras v4 clips passed 3/3 on `priya` voices and drifted on 3/3 `shubh` clips (`S-018`, `S-023`, `S-035`), preserved honestly in the published recall score (`0.8475`).
-- **Tracks campaigns, not people; passive only:** ClueHunter never visits scam links, probes scammer servers, runs APKs, or attributes identity. Report real cyber fraud in India to **1930** or **[cybercrime.gov.in](https://cybercrime.gov.in/)**.
+- **Tracks campaigns, not people; passive by default:** ClueHunter never visits scam links in default passive mode, never runs APKs, and never attributes identity. Optional active redirect/HTML inspection requires explicit server opt-in (`CLUEHUNTER_ACTIVE_SANDBOX=1`) and runs inside a no-JS, anti-SSRF isolated subprocess. Report real cyber fraud in India to **1930** or **[cybercrime.gov.in](https://cybercrime.gov.in/)**.

@@ -67,6 +67,9 @@ class Settings(BaseModel):
     google_client_id: str = ""
     google_client_secret: str = ""
     google_redirect_uri: str = ""
+    active_sandbox_enabled: bool = False
+    sandbox_proxy_url: str = ""
+    urlscan_api_key: str = ""
     session_ttl_days: int = Field(default=14, ge=1, le=90)
     cookie_secure: bool = False
     guest_device_quota: int | None = Field(default=None, ge=1, le=100)
@@ -91,6 +94,8 @@ class Settings(BaseModel):
         "google_client_id",
         "google_client_secret",
         "google_redirect_uri",
+        "sandbox_proxy_url",
+        "urlscan_api_key",
         mode="before",
     )
     @classmethod
@@ -118,6 +123,9 @@ class Settings(BaseModel):
             google_client_id=os.getenv("GOOGLE_CLIENT_ID", "").strip(),
             google_client_secret=os.getenv("GOOGLE_CLIENT_SECRET", "").strip(),
             google_redirect_uri=os.getenv("GOOGLE_REDIRECT_URI", "").strip(),
+            active_sandbox_enabled=_env_bool("CLUEHUNTER_ACTIVE_SANDBOX", False),
+            sandbox_proxy_url=os.getenv("CLUEHUNTER_SANDBOX_PROXY", "").strip(),
+            urlscan_api_key=os.getenv("URLSCAN_API_KEY", "").strip(),
             session_ttl_days=_env_int("CLUEHUNTER_SESSION_TTL_DAYS", 14),
             cookie_secure=_env_bool("CLUEHUNTER_COOKIE_SECURE", False),
             guest_device_quota=_env_optional_int("CLUEHUNTER_GUEST_DEVICE_QUOTA"),

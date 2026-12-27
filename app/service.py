@@ -25,6 +25,12 @@ from app.config import Settings
 from app.extract import extract_cues, extract_indicators
 from app.languages import INDIAN_LANGUAGES, SUPPORTED_LANGUAGES, detect_script_language, normalize_language_code
 from app.link import Campaign, EvidenceItem, LinkEdge, LinkingResult, link_records
+from app.link_sandbox import (
+    LinkAnalysisResult,
+    analyze_link_in_sandbox,
+    extract_link_targets_from_record,
+    normalize_link_target,
+)
 from app.lookups import LookupService, is_ignored_shortener, validate_domain_for_lookup
 from app.models import MessageRecord, SourceType
 from app.report import (
@@ -60,8 +66,10 @@ from app.schemas import (
     HuntResponse,
     HuntStepOut,
     LanguageInfoOut,
+    LinkAnalysisOut,
     MaskedIndicatorOut,
     MessageDetailResponse,
+    MessageLinkAnalysisResponse,
     OverviewResponse,
     PassiveLookupResponse,
     ReadinessResponse,
@@ -355,6 +363,8 @@ class ClueHunterService:
         live_lookup_service: LookupService | None = None,
         byok_client_factory: Callable[[str], SarvamClient] | None = None,
         google_http_client: Any = None,
+        active_sandbox_runner: Callable[..., dict[str, Any]] | None = None,
+        urlscan_http_client: Any = None,
         limiter: RateLimiter | None = None,
         metrics: OperationalMetrics | None = None,
     ) -> None:
@@ -366,6 +376,8 @@ class ClueHunterService:
         self.graph_lookup = lookup_service or LookupService(fixtures_dir=settings.fixtures_dir, allow_live=False)
         self.live_lookup = live_lookup_service or LookupService(fixtures_dir=settings.fixtures_dir, allow_live=True)
         self._byok_factory = byok_client_factory
+        self._active_sandbox_runner = active_sandbox_runner
+        self._urlscan_http_client = urlscan_http_client
         self.limiter = limiter or RateLimiter(
             max_requests=settings.rate_limit_max,
             window_seconds=settings.rate_limit_window_seconds,
@@ -552,6 +564,7 @@ class ClueHunterService:
             if e.source == rec.id or e.target == rec.id
         ]
         lang_name = SUPPORTED_LANGUAGES[rec.language].name if rec.language in SUPPORTED_LANGUAGES else rec.language
+        link_analyses, has_unanalyzed_links = self._load_cached_links_for_record(rec)
         return MessageDetailResponse(
             id=rec.id,
             source_type=rec.source_type,
@@ -576,7 +589,127 @@ class ClueHunterService:
                 duration_seconds=media_meta.get("duration_seconds"),
             ),
             edges=node_edges,
+            link_analyses=link_analyses,
+            has_unanalyzed_links=has_unanalyzed_links,
         )
+
+    def _to_link_out(self, raw: dict[str, Any] | LinkAnalysisResult, *, cached: bool) -> LinkAnalysisOut:
+        data = raw.model_dump() if isinstance(raw, LinkAnalysisResult) else dict(raw)
+        data["cached"] = cached
+        return LinkAnalysisOut.model_validate(data)
+
+    def _needs_active_upgrade(self, cached_row: dict[str, Any]) -> bool:
+        """If active sandbox was recently enabled on the server, allow upgrading old passive shortener rows."""
+        if not self.settings.active_sandbox_enabled:
+            return False
+        if cached_row.get("fixture"):
+            return False
+        return cached_row.get("sandbox_mode") == "passive_sandbox" and bool(cached_row.get("is_shortener"))
+
+    def _load_cached_links_for_record(self, rec: MessageRecord) -> tuple[list[LinkAnalysisOut], bool]:
+        targets = extract_link_targets_from_record(rec)
+        if not targets:
+            return [], False
+        digests: list[str] = []
+        for t in targets:
+            try:
+                _, _, d = normalize_link_target(t)
+                digests.append(d)
+            except ValueError:
+                continue
+        cached_map = self.store.get_link_analyses_bulk(digests)
+        out: list[LinkAnalysisOut] = []
+        missing_or_upgradeable = False
+        for d in digests:
+            row = cached_map.get(d)
+            if row is None:
+                missing_or_upgradeable = True
+                continue
+            if self._needs_active_upgrade(row):
+                missing_or_upgradeable = True
+            try:
+                out.append(self._to_link_out(row, cached=True))
+            except Exception:
+                missing_or_upgradeable = True
+        return out, missing_or_upgradeable
+
+    def _analyze_and_cache_target(
+        self,
+        raw_target: str,
+        *,
+        sarvam_client: SarvamClient | None,
+        context_cues: list[str] | None,
+        use_cache: bool,
+        force_refresh: bool,
+        persist_to_store: bool,
+    ) -> tuple[LinkAnalysisOut, bool]:
+        """Return ``(LinkAnalysisOut, analyzed_now)`` using SQLite cache unless missing or refreshed."""
+        canonical, host, digest = normalize_link_target(raw_target)
+        if not force_refresh:
+            cached_row = self.store.get_link_analysis(digest)
+            if cached_row is not None and not self._needs_active_upgrade(cached_row):
+                return self._to_link_out(cached_row, cached=True), False
+
+        lookup_svc = self.graph_lookup if host.endswith(".example") else self.live_lookup
+        result = analyze_link_in_sandbox(
+            canonical,
+            lookup_service=lookup_svc,
+            sarvam_client=sarvam_client,
+            active_sandbox=self.settings.active_sandbox_enabled,
+            sandbox_proxy=self.settings.sandbox_proxy_url,
+            urlscan_api_key=self.settings.urlscan_api_key,
+            allow_live_passive=lookup_svc.allow_live,
+            message_context_cues=context_cues,
+            use_cache=use_cache,
+            active_runner=self._active_sandbox_runner,
+            urlscan_http_client=self._urlscan_http_client,
+        )
+        if persist_to_store:
+            self.store.save_link_analysis(
+                target_sha256=result.target_sha256,
+                normalized_target=result.normalized_target,
+                sandbox_mode=result.sandbox_mode,
+                risk_level=result.risk_level,
+                payload=result.model_dump(),
+                analyzed_at=result.analyzed_at,
+            )
+        return self._to_link_out(result, cached=False), True
+
+    def _ensure_links_analyzed_for_record(
+        self,
+        rec: MessageRecord,
+        *,
+        sarvam_client: SarvamClient | None,
+        use_cache: bool,
+        force_refresh: bool = False,
+        persist_to_store: bool = True,
+    ) -> tuple[list[LinkAnalysisOut], int, int]:
+        """Analyze any unanalyzed links on ``rec`` (or all if ``force_refresh=True``)."""
+        targets = extract_link_targets_from_record(rec)
+        if not targets:
+            return [], 0, 0
+        cues_list = [c.type for c in rec.cues]
+        results: list[LinkAnalysisOut] = []
+        analyzed_now = 0
+        cached_reused = 0
+        for target in targets:
+            try:
+                item, ran_now = self._analyze_and_cache_target(
+                    target,
+                    sarvam_client=sarvam_client,
+                    context_cues=cues_list,
+                    use_cache=use_cache,
+                    force_refresh=force_refresh,
+                    persist_to_store=persist_to_store,
+                )
+                results.append(item)
+                if ran_now:
+                    analyzed_now += 1
+                else:
+                    cached_reused += 1
+            except ValueError:
+                continue
+        return results, analyzed_now, cached_reused
 
     # ── Public Service Operations ─────────────────────────────────────────────
 
@@ -658,6 +791,8 @@ class ClueHunterService:
                 "max_audio_mb": SAARAS_MAX_FILE_BYTES // (1024 * 1024),
                 "max_audio_seconds": int(SAARAS_MAX_DURATION_SECONDS),
                 "recommended_image_floor_px": self.settings.low_clarity_width_px,
+                "active_sandbox_enabled": self.settings.active_sandbox_enabled,
+                "sandbox_mode": "active_sandbox" if self.settings.active_sandbox_enabled else "passive_sandbox",
             },
         )
 
@@ -785,6 +920,97 @@ class ClueHunterService:
         if rec is None:
             raise NotFoundError(f"Message '{record_id}' not found.")
         return self._serialize_message_detail(rec, snap=snap)
+
+    def analyze_message_links(
+        self,
+        record_id: str,
+        *,
+        client_ip: str,
+        force_refresh: bool = False,
+        byok_key: str | None = None,
+        demo_passcode: str | None = None,
+    ) -> MessageLinkAnalysisResponse:
+        """Analyze any unanalyzed links on an existing message (or refresh all), caching in SQLite."""
+        snap = self._get_snapshot()
+        rec = snap.by_id.get(record_id) or snap.by_id.get(record_id.strip().upper())
+        if rec is None:
+            raise NotFoundError(f"Message '{record_id}' not found.")
+
+        mode = "active_sandbox" if self.settings.active_sandbox_enabled else "passive_sandbox"
+        cached_list, has_unanalyzed = self._load_cached_links_for_record(rec)
+        if not force_refresh and not has_unanalyzed:
+            return MessageLinkAnalysisResponse(
+                message_id=rec.id,
+                analyzed_now=0,
+                cached_reused=len(cached_list),
+                sandbox_mode=mode,  # type: ignore[arg-type]
+                links=cached_list,
+            )
+
+        self._enforce_ip_rate_limit(client_ip)
+        client, should_close, auth_mode = self._resolve_live_client(
+            byok_key=byok_key,
+            demo_passcode=demo_passcode,
+            require_auth=False,
+        )
+        try:
+            links, analyzed_now, cached_reused = self._ensure_links_analyzed_for_record(
+                rec,
+                sarvam_client=client,
+                use_cache=(auth_mode != "byok"),
+                force_refresh=force_refresh,
+                persist_to_store=(auth_mode != "byok"),
+            )
+            return MessageLinkAnalysisResponse(
+                message_id=rec.id,
+                analyzed_now=analyzed_now,
+                cached_reused=cached_reused,
+                sandbox_mode=mode,  # type: ignore[arg-type]
+                links=links,
+            )
+        finally:
+            if should_close:
+                client.close()
+
+    def analyze_single_link(
+        self,
+        *,
+        url: str,
+        client_ip: str,
+        force_refresh: bool = False,
+        byok_key: str | None = None,
+        demo_passcode: str | None = None,
+    ) -> LinkAnalysisOut:
+        """Standalone hybrid sandbox + Sarvam-105B analysis for any URL or domain."""
+        try:
+            canonical, _, digest = normalize_link_target(url)
+        except ValueError as exc:
+            raise ValidationErrorAPI(str(exc)) from exc
+
+        if not force_refresh:
+            cached_row = self.store.get_link_analysis(digest)
+            if cached_row is not None and not self._needs_active_upgrade(cached_row):
+                return self._to_link_out(cached_row, cached=True)
+
+        self._enforce_ip_rate_limit(client_ip)
+        client, should_close, auth_mode = self._resolve_live_client(
+            byok_key=byok_key,
+            demo_passcode=demo_passcode,
+            require_auth=False,
+        )
+        try:
+            item, _ = self._analyze_and_cache_target(
+                canonical,
+                sarvam_client=client,
+                context_cues=None,
+                use_cache=(auth_mode != "byok"),
+                force_refresh=force_refresh,
+                persist_to_store=(auth_mode != "byok"),
+            )
+            return item
+        finally:
+            if should_close:
+                client.close()
 
     def check_hash(self, sha256: str) -> HashCheckResponse:
         cleaned = sha256.strip().lower()
@@ -1361,6 +1587,13 @@ class ClueHunterService:
                 text_sha256=text_sha,
                 ocr_confidence=ocr_confidence,
                 submitted_by_user_id=session_user.id if session_user is not None else None,
+            )
+            # Automatically analyze any extracted URLs/domains in sandbox mode for newly submitted messages
+            self._ensure_links_analyzed_for_record(
+                new_record,
+                sarvam_client=client,
+                use_cache=use_disk_cache,
+                persist_to_store=True,
             )
             self.invalidate_cache()
             snap = self._get_snapshot()
