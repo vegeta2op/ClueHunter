@@ -14,15 +14,17 @@ from fastapi import FastAPI, File, Form, Header, HTTPException, Query, Request, 
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from app.auth import DEVICE_COOKIE_NAME, SESSION_COOKIE_NAME, AuthServiceError
 from app.config import Settings
 from app.lookups import LookupService
 from app.sarvam import DOC_AI_MAX_FILE_BYTES, SAARAS_MAX_FILE_BYTES, SarvamClient
 from app.schemas import (
     AnalyzeResponse,
+    AuthStateResponse,
     ErrorDetail,
     ErrorResponse,
     GraphResponse,
@@ -35,8 +37,11 @@ from app.schemas import (
     OverviewResponse,
     PassiveLookupRequest,
     PassiveLookupResponse,
+    PreferencesRequest,
     ReadinessResponse,
     SpeakRequest,
+    UserHistoryResponse,
+    UserOut,
     WarningRequest,
     WarningResponse,
 )
@@ -48,10 +53,11 @@ _REQUEST_ID_SAFE_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 _OPENAPI_TAGS = [
     {"name": "System", "description": "Liveness, readiness, operational telemetry, and static assets."},
+    {"name": "Account", "description": "Google OAuth 2.0 + PKCE sign-in, sessions, view preferences, and personal history."},
     {"name": "Investigation", "description": "Campaign graph, masked message details, and VirusTotal SHA-256 pre-checks."},
     {"name": "Hunt Agent", "description": "8-step read-only passive Sarvam-105B Hunt Agent and SSE live trace stream."},
     {"name": "Reports & Feeds", "description": "10-language warnings, Bulbul v3 speech, STIX 2.1 feed, and passive domain lookups."},
-    {"name": "Ingestion", "description": "Consent-gated live multimodal analysis (Passcode or memory-only BYOK)."},
+    {"name": "Ingestion", "description": "Consent-gated live multimodal analysis (Google session, Passcode, or memory-only BYOK)."},
 ]
 
 _COMMON_ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
@@ -159,6 +165,13 @@ def create_app(
     eval_summary_path: Path | None = None,
     benchmark_summary_path: Path | None = None,
     upload_passcode: str | None = None,
+    google_client_id: str | None = None,
+    google_client_secret: str | None = None,
+    google_redirect_uri: str | None = None,
+    google_http_client: Any = None,
+    guest_device_quota: int | None = None,
+    guest_ip_cap: int | None = None,
+    user_weekly_quota: int | None = None,
     byok_client_factory: Callable[[str], SarvamClient] | None = None,
     rate_limit_max: int | None = None,
     rate_limit_window_seconds: int | None = None,
@@ -189,6 +202,18 @@ def create_app(
         overrides["benchmark_summary_path"] = benchmark_summary_path
     if upload_passcode is not None:
         overrides["upload_passcode"] = upload_passcode
+    if google_client_id is not None:
+        overrides["google_client_id"] = google_client_id
+    if google_client_secret is not None:
+        overrides["google_client_secret"] = google_client_secret
+    if google_redirect_uri is not None:
+        overrides["google_redirect_uri"] = google_redirect_uri
+    if guest_device_quota is not None:
+        overrides["guest_device_quota"] = guest_device_quota
+    if guest_ip_cap is not None:
+        overrides["guest_ip_cap"] = guest_ip_cap
+    if user_weekly_quota is not None:
+        overrides["user_weekly_quota"] = user_weekly_quota
     if rate_limit_max is not None:
         overrides["rate_limit_max"] = rate_limit_max
     if rate_limit_window_seconds is not None:
@@ -209,10 +234,13 @@ def create_app(
         lookup_service=lookup_service,
         live_lookup_service=live_lookup_service,
         byok_client_factory=byok_client_factory,
+        google_http_client=google_http_client,
     )
 
     secrets_to_scrub = tuple(
-        s for s in (cfg.upload_passcode, service.server_sarvam.api_key) if s and len(s) >= 6
+        s
+        for s in (cfg.upload_passcode, cfg.google_client_secret, service.server_sarvam.api_key)
+        if s and len(s) >= 6
     )
     logger = configure_logger(
         "cluehunter.api",
@@ -252,7 +280,7 @@ def create_app(
             CORSMiddleware,
             allow_origins=cfg.cors_origins,
             allow_methods=["GET", "POST", "OPTIONS"],
-            allow_headers=["Content-Type", "X-Demo-Passcode", "X-Sarvam-Api-Key", "X-Request-ID", "If-None-Match"],
+            allow_headers=["Content-Type", "X-Demo-Passcode", "X-Sarvam-Api-Key", "X-Device-ID", "X-Request-ID", "If-None-Match"],
             expose_headers=["X-Request-ID", "X-Process-Time-Ms", "ETag", "X-STIX-Version", "X-ClueHunter-Cached"],
         )
 
@@ -323,6 +351,15 @@ def create_app(
             headers=exc.headers,
         )
 
+    @api.exception_handler(AuthServiceError)
+    async def _handle_auth_error(request: Request, exc: AuthServiceError):
+        return _build_error_response(
+            status_code=exc.status_code,
+            code=exc.code,
+            message=exc.message,
+            request_id=_request_id(request),
+        )
+
     @api.exception_handler(StarletteHTTPException)
     async def _handle_http_exception(request: Request, exc: StarletteHTTPException):
         code_map = {
@@ -362,6 +399,135 @@ def create_app(
 
     def _client_ip(request: Request) -> str:
         return extract_client_ip(request, trust_proxy_headers=cfg.trust_proxy_headers)
+
+    def _is_https(request: Request) -> bool:
+        if cfg.cookie_secure:
+            return True
+        if cfg.trust_proxy_headers and request.headers.get("x-forwarded-proto", "").strip().lower() == "https":
+            return True
+        return request.url.scheme == "https"
+
+    def _set_session_cookie(response: Response, token: str, request: Request) -> None:
+        response.set_cookie(
+            key=SESSION_COOKIE_NAME,
+            value=token,
+            max_age=cfg.session_ttl_days * 86_400,
+            httponly=True,
+            samesite="lax",
+            secure=_is_https(request),
+            path="/",
+        )
+
+    def _current_user(request: Request) -> UserOut | None:
+        return service.auth.resolve_session_user(request.cookies.get(SESSION_COOKIE_NAME))
+
+    def _effective_device_id(request: Request, header_device_id: str | None) -> str | None:
+        # Prefer server-issued HttpOnly device cookie so clearing localStorage cannot reset guest count
+        cookie_dev = service.auth.normalize_device_id(request.cookies.get(DEVICE_COOKIE_NAME))
+        if cookie_dev:
+            return cookie_dev
+        return service.auth.normalize_device_id(header_device_id)
+
+    # ── Google-Only Account & Session Routes ──────────────────────────────────
+
+    @api.get(
+        "/api/auth/me",
+        response_model=AuthStateResponse,
+        tags=["Account"],
+        summary="Current Google session, saved view mode, guest (3/device) & weekly Google (15/week) quota",
+    )
+    def api_auth_me(
+        request: Request,
+        x_device_id: str | None = Header(default=None),
+    ) -> AuthStateResponse:
+        return service.auth.get_auth_state(
+            request.cookies.get(SESSION_COOKIE_NAME),
+            client_ip=_client_ip(request),
+            device_id=_effective_device_id(request, x_device_id),
+        )
+
+    @api.get(
+        "/api/auth/google/start",
+        tags=["Account"],
+        summary="Begin Google OAuth 2.0 + PKCE sign-in / sign-up",
+    )
+    def api_auth_google_start(request: Request):
+        callback_url = str(request.url_for("api_auth_google_callback"))
+        if _is_https(request) and callback_url.startswith("http://"):
+            callback_url = "https://" + callback_url[len("http://") :]
+        try:
+            auth_url = service.auth.start_google_oauth(callback_url=callback_url)
+        except AuthServiceError as exc:
+            accept = request.headers.get("accept", "")
+            if "application/json" in accept and "text/html" not in accept:
+                raise
+            return RedirectResponse(url="/?auth_error=google_not_configured", status_code=302)
+        return RedirectResponse(url=auth_url, status_code=302)
+
+    @api.get(
+        "/api/auth/google/callback",
+        name="api_auth_google_callback",
+        tags=["Account"],
+        summary="Complete Google OAuth 2.0 + PKCE callback and issue HttpOnly session cookie",
+    )
+    def api_auth_google_callback(
+        request: Request,
+        code: str | None = Query(default=None),
+        state: str | None = Query(default=None),
+        error: str | None = Query(default=None),
+    ):
+        if error:
+            return RedirectResponse(url="/?auth_error=cancelled", status_code=302)
+        if not code or not state:
+            return RedirectResponse(url="/?auth_error=missing_params", status_code=302)
+        try:
+            _, session_token = service.auth.complete_google_oauth(code=code, state=state)
+        except AuthServiceError as exc:
+            accept = request.headers.get("accept", "")
+            if "application/json" in accept and "text/html" not in accept:
+                raise
+            return RedirectResponse(url=f"/?auth_error={exc.code.lower()}", status_code=302)
+
+        resp = RedirectResponse(url="/", status_code=302)
+        _set_session_cookie(resp, session_token, request)
+        return resp
+
+    @api.post(
+        "/api/auth/logout",
+        tags=["Account"],
+        summary="Revoke server session and clear HttpOnly session cookie",
+    )
+    def api_auth_logout(request: Request) -> JSONResponse:
+        service.auth.logout(request.cookies.get(SESSION_COOKIE_NAME))
+        resp = JSONResponse(content={"ok": True})
+        resp.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+        return resp
+
+    @api.patch(
+        "/api/auth/preferences",
+        response_model=UserOut,
+        tags=["Account"],
+        summary="Save user's preferred view mode ('simple' or 'advanced')",
+        responses={401: _COMMON_ERROR_RESPONSES[401]},
+    )
+    def api_auth_preferences(body: PreferencesRequest, request: Request) -> UserOut:
+        user = _current_user(request)
+        if user is None:
+            raise AuthServiceError("Sign in with Google to save view preferences.", status_code=401, code="UNAUTHORIZED")
+        return service.auth.update_preferences(user_id=user.id, preferred_view=body.preferred_view)
+
+    @api.get(
+        "/api/auth/history",
+        response_model=UserHistoryResponse,
+        tags=["Account"],
+        summary="List masked summaries of messages submitted by the signed-in user",
+        responses={401: _COMMON_ERROR_RESPONSES[401]},
+    )
+    def api_auth_history(request: Request) -> UserHistoryResponse:
+        user = _current_user(request)
+        if user is None:
+            raise AuthServiceError("Sign in with Google to view your history.", status_code=401, code="UNAUTHORIZED")
+        return service.get_user_history(user.id)
 
     # ── System & Static Routes ────────────────────────────────────────────────
 
@@ -662,6 +828,7 @@ def create_app(
     )
     def api_analyze(
         request: Request,
+        response: Response,
         consent: bool = Form(default=False),
         source_type: str = Form(default="text"),
         language: str = Form(default="unknown"),
@@ -670,6 +837,7 @@ def create_app(
         file: UploadFile | None = File(default=None),
         x_sarvam_api_key: str | None = Header(default=None),
         x_demo_passcode: str | None = Header(default=None),
+        x_device_id: str | None = Header(default=None),
     ) -> AnalyzeResponse:
         upload_filename: str | None = None
         upload_bytes: bytes | None = None
@@ -685,7 +853,8 @@ def create_app(
             else:
                 upload_bytes = chunk
 
-        return service.analyze_submission(
+        effective_dev = _effective_device_id(request, x_device_id)
+        result = service.analyze_submission(
             consent=consent,
             source_type=source_type,
             language=language,
@@ -697,7 +866,21 @@ def create_app(
             client_ip=_client_ip(request),
             byok_key=x_sarvam_api_key,
             demo_passcode=x_demo_passcode,
+            session_user=_current_user(request),
+            device_id=effective_dev,
         )
+        # Anchor device ID in HttpOnly cookie so clearing browser localStorage doesn't reset the 3-check guest allowance
+        if result.auth_mode == "guest" and effective_dev and not request.cookies.get(DEVICE_COOKIE_NAME):
+            response.set_cookie(
+                key=DEVICE_COOKIE_NAME,
+                value=effective_dev,
+                max_age=365 * 86_400,
+                httponly=True,
+                samesite="lax",
+                secure=_is_https(request),
+                path="/",
+            )
+        return result
 
     return api
 

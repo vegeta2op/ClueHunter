@@ -17,6 +17,16 @@ def _env_bool(name: str, default: bool) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _env_optional_int(name: str) -> int | None:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return None
+    try:
+        return int(raw.strip())
+    except ValueError:
+        return None
+
+
 def _env_int(name: str, default: int) -> int:
     raw = os.getenv(name)
     if raw is None or not raw.strip():
@@ -52,19 +62,27 @@ class Settings(BaseModel):
     benchmark_summary_path: Path = Path("data/benchmark_summary.json")
 
     upload_passcode: str = ""
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    google_redirect_uri: str = ""
+    session_ttl_days: int = Field(default=14, ge=1, le=90)
+    cookie_secure: bool = False
+    guest_device_quota: int | None = Field(default=None, ge=1, le=100)
+    guest_ip_cap: int | None = Field(default=None, ge=1, le=500)
+    user_weekly_quota: int | None = Field(default=None, ge=1, le=10_000)
     test_mode: bool = True
     trust_proxy_headers: bool = True
     cors_origins: list[str] = Field(default_factory=list)
     log_level: str = "INFO"
     json_logs: bool = True
 
-    rate_limit_max: int = Field(default=15, ge=1, le=10_000)
+    rate_limit_max: int | None = Field(default=None, ge=1, le=10_000)
     rate_limit_window_seconds: int = Field(default=60, ge=1, le=86_400)
-    daily_server_cap: int = Field(default=100, ge=1, le=100_000)
+    daily_server_cap: int | None = Field(default=None, ge=1, le=100_000)
     max_text_chars: int = Field(default=20_000, ge=256, le=200_000)
     low_clarity_width_px: int = Field(default=360, ge=100, le=2000)
 
-    @field_validator("upload_passcode", mode="before")
+    @field_validator("upload_passcode", "google_client_id", "google_client_secret", "google_redirect_uri", mode="before")
     @classmethod
     def _strip_passcode(cls, value: str | None) -> str:
         return (value or "").strip()
@@ -81,12 +99,20 @@ class Settings(BaseModel):
         return cls(
             db_path=Path(os.getenv("CLUEHUNTER_DB_PATH") or str(DEFAULT_DB_PATH)),
             upload_passcode=os.getenv("CLUEHUNTER_UPLOAD_PASSCODE", "").strip(),
+            google_client_id=os.getenv("GOOGLE_CLIENT_ID", "").strip(),
+            google_client_secret=os.getenv("GOOGLE_CLIENT_SECRET", "").strip(),
+            google_redirect_uri=os.getenv("GOOGLE_REDIRECT_URI", "").strip(),
+            session_ttl_days=_env_int("CLUEHUNTER_SESSION_TTL_DAYS", 14),
+            cookie_secure=_env_bool("CLUEHUNTER_COOKIE_SECURE", False),
+            guest_device_quota=_env_optional_int("CLUEHUNTER_GUEST_DEVICE_QUOTA"),
+            guest_ip_cap=_env_optional_int("CLUEHUNTER_GUEST_IP_CAP"),
+            user_weekly_quota=_env_optional_int("CLUEHUNTER_USER_WEEKLY_QUOTA"),
             test_mode=_env_bool("CLUEHUNTER_TEST_MODE", True),
             trust_proxy_headers=_env_bool("CLUEHUNTER_TRUST_PROXY_HEADERS", True),
             cors_origins=_env_list("CLUEHUNTER_CORS_ORIGINS"),
             log_level=os.getenv("CLUEHUNTER_LOG_LEVEL", "INFO"),
             json_logs=_env_bool("CLUEHUNTER_JSON_LOGS", True),
-            rate_limit_max=_env_int("CLUEHUNTER_RATE_LIMIT_MAX", 15),
+            rate_limit_max=_env_optional_int("CLUEHUNTER_RATE_LIMIT_MAX"),
             rate_limit_window_seconds=_env_int("CLUEHUNTER_RATE_LIMIT_WINDOW_S", 60),
-            daily_server_cap=_env_int("CLUEHUNTER_DAILY_SERVER_CAP", 100),
+            daily_server_cap=_env_optional_int("CLUEHUNTER_DAILY_SERVER_CAP"),
         )

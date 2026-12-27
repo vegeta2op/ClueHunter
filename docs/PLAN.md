@@ -39,7 +39,7 @@ It is done when:
 
 **Lookups are passive only.** ClueHunter never opens a scam link, contacts a scammer, probes their server or runs an APK.
 
-Not being built during the 5-day hackathon: user accounts, native mobile app, WhatsApp bot, real-time call monitoring, model training. *(The hackathon ships a public, mobile-friendly **web app** anyone can try immediately; native mobile and Rust Rune desktop builds are planned post-hackathon in [`docs/FUTURE_ROADMAP.md`](FUTURE_ROADMAP.md).)*
+Not being built during the 5-day hackathon: local email/password accounts, native mobile app, WhatsApp bot, real-time call monitoring, model training. *(The hackathon ships a public, mobile-friendly dual-mode **Simple & Advanced web app** with **Google-only OAuth 2.0 + PKCE** sign-in and optional env-gated guest/weekly quotas; native mobile and Rust Rune desktop builds are planned post-hackathon in [`docs/FUTURE_ROADMAP.md`](FUTURE_ROADMAP.md).)*
 
 ## 3. How it works
 
@@ -243,7 +243,7 @@ cluehunter/
 - [x] Stage 2: Build layered FastAPI backend (`app/config.py`, `app/schemas.py`, `app/security.py`, `app/stix.py`, `app/service.py`, `app/main.py` — SSE hunt streaming, `/api/check-hash/{sha256}`, passcode/BYOK upload, magic-byte validation, 10-lang warnings + Bulbul audio, `/api/feed/stix.json`, `/ready`, `/api/metrics`, `ETag`/`GZip`) + `tests/test_api.py` + `tests/test_backend_hardening.py`
 - [x] Stage 3: Build `web/index.html`, `web/styles.css`, `web/app.js` + vendored `cytoscape.min.js` (guided story bar, mobile-tap evidence list, side-by-side OCR/audio inspector, SSE Hunt Trace player, client-side `<canvas>` JPEG `0.82` compression + SHA-256 pre-check)
 - [x] Stage 4 (local): Package standard multi-arch `Dockerfile` + `.dockerignore` + `docker-compose.yml` (`151 MB`, `42.67 MiB` RAM, non-root `appuser`, `14/14` live container checks passing); *pending: deploy to public HTTPS host & verify on mobile data*
-- [x] Stage 5: Add low-clarity OCR badge, live passive domain lookup box, printable masked 1930 evidence card, write `docs/day3.md`, update `README.md` (163 tests passing)
+- [x] Stage 5: Add Google-only OAuth 2.0 + PKCE sign-in (`app/auth.py`), env-gated quotas (`CLUEHUNTER_GUEST_DEVICE_QUOTA=3`, `CLUEHUNTER_USER_WEEKLY_QUOTA=15`; unlimited when unset), dual **Simple & Advanced** views following `tasteskill.dev` principles (Light/Dark themes, `100dvh`, zero `#000000`), low-clarity OCR badge, live passive domain lookup box, printable masked 1930 card, write `docs/day3.md`, update `README.md` (169 tests passing)
 
 ### 28 December (Day 4): polish, full 40-sample live cache & 1930 report
 - [ ] Run full 40-sample live extraction pass and bundle pre-computed demo cache so public visitors spend ₹0 in Sarvam credits

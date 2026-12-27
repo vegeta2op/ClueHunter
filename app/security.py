@@ -17,7 +17,7 @@ CSP_POLICY = (
     "default-src 'self'; "
     "script-src 'self'; "
     "style-src 'self' 'unsafe-inline'; "
-    "img-src 'self' data: blob:; "
+    "img-src 'self' data: blob: https://lh3.googleusercontent.com; "
     "media-src 'self' blob:; "
     "connect-src 'self'; "
     "object-src 'none'; "
@@ -174,14 +174,14 @@ class RateLimiter:
     def __init__(
         self,
         *,
-        max_requests: int = 15,
+        max_requests: int | None = None,
         window_seconds: int = 60,
-        daily_server_cap: int = 100,
+        daily_server_cap: int | None = None,
         max_tracked_ips: int = 5_000,
     ) -> None:
-        self.max_requests = max(1, int(max_requests))
+        self.max_requests = max(1, int(max_requests)) if max_requests is not None else None
         self.window_seconds = max(1, int(window_seconds))
-        self.daily_server_cap = max(1, int(daily_server_cap))
+        self.daily_server_cap = max(1, int(daily_server_cap)) if daily_server_cap is not None else None
         self.max_tracked_ips = max(10, int(max_tracked_ips))
         self._lock = threading.Lock()
         self._hits: dict[str, deque[float]] = defaultdict(deque)
@@ -200,7 +200,9 @@ class RateLimiter:
                 self._hits.pop(ip, None)
 
     def check_ip(self, client_ip: str) -> int | None:
-        """Record a hit for ``client_ip``. Returns retry-after seconds if over limit, else None."""
+        """Record a hit for ``client_ip``. Returns retry-after seconds if over limit, else None (disabled when unset)."""
+        if self.max_requests is None:
+            return None
         now = time.monotonic()
         cutoff = now - self.window_seconds
         with self._lock:
@@ -218,19 +220,19 @@ class RateLimiter:
             return None
 
     def consume_server_quota(self) -> bool:
-        """Consume 1 unit of daily UTC server-key quota. Returns False when cap is exhausted."""
+        """Consume 1 unit of daily UTC server-key quota. Always True when daily cap env var is unset."""
         today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         with self._lock:
             # Drop prior days to keep dict size O(1)
             for day in list(self._daily_server_calls.keys()):
                 if day != today:
                     self._daily_server_calls.pop(day, None)
-            if self._daily_server_calls[today] >= self.daily_server_cap:
+            if self.daily_server_cap is not None and self._daily_server_calls[today] >= self.daily_server_cap:
                 return False
             self._daily_server_calls[today] += 1
             return True
 
-    def stats(self) -> dict[str, int]:
+    def stats(self) -> dict[str, int | None]:
         """Return non-PII operational quota and active-bucket stats."""
         today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         now = time.monotonic()
@@ -241,7 +243,9 @@ class RateLimiter:
                 "active_rate_limit_ips": len(self._hits),
                 "daily_server_quota_used": used,
                 "daily_server_quota_limit": self.daily_server_cap,
-                "daily_server_quota_remaining": max(0, self.daily_server_cap - used),
+                "daily_server_quota_remaining": (
+                    max(0, self.daily_server_cap - used) if self.daily_server_cap is not None else None
+                ),
             }
 
 

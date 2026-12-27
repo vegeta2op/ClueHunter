@@ -31,7 +31,53 @@ CREATE TABLE IF NOT EXISTS messages (
     text_sha256 TEXT,
     submission_count INTEGER NOT NULL DEFAULT 1,
     last_seen_at TEXT NOT NULL DEFAULT '',
-    ocr_confidence REAL
+    ocr_confidence REAL,
+    submitted_by_user_id TEXT
+);
+
+CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    email TEXT UNIQUE NOT NULL,
+    name TEXT NOT NULL,
+    google_sub TEXT UNIQUE NOT NULL,
+    avatar_url TEXT,
+    auth_provider TEXT NOT NULL DEFAULT 'google',
+    preferred_view TEXT NOT NULL DEFAULT 'simple',
+    created_at TEXT NOT NULL,
+    last_login_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    token_sha256 TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_sessions_user_id
+    ON sessions(user_id);
+
+CREATE TABLE IF NOT EXISTS oauth_states (
+    state TEXT PRIMARY KEY,
+    code_verifier TEXT NOT NULL,
+    redirect_uri TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS user_weekly_usage (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    usage_week TEXT NOT NULL,
+    count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, usage_week)
+);
+
+CREATE TABLE IF NOT EXISTS guest_device_usage (
+    key_sha256 TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    count INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS indicators (
@@ -130,12 +176,14 @@ class ClueStore:
                 ("submission_count", "ALTER TABLE messages ADD COLUMN submission_count INTEGER NOT NULL DEFAULT 1"),
                 ("last_seen_at", "ALTER TABLE messages ADD COLUMN last_seen_at TEXT NOT NULL DEFAULT ''"),
                 ("ocr_confidence", "ALTER TABLE messages ADD COLUMN ocr_confidence REAL"),
+                ("submitted_by_user_id", "ALTER TABLE messages ADD COLUMN submitted_by_user_id TEXT"),
             ]
             for col_name, ddl in migrations:
                 if col_name not in cols:
                     conn.execute(ddl)
             conn.execute("CREATE INDEX IF NOT EXISTS idx_messages_content_sha256 ON messages(content_sha256)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_messages_text_sha256 ON messages(text_sha256)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_messages_submitted_by_user_id ON messages(submitted_by_user_id)")
 
     def save_record(
         self,
@@ -145,6 +193,7 @@ class ClueStore:
         text_sha256: str | None = None,
         ocr_confidence: float | None = None,
         submission_count: int = 1,
+        submitted_by_user_id: str | None = None,
     ) -> None:
         """Insert or replace a MessageRecord with its indicators, cues, and SHA-256 dedup metadata."""
         now = datetime.now(timezone.utc).isoformat()
@@ -158,9 +207,10 @@ class ClueStore:
                 """
                 INSERT INTO messages (
                     id, source_type, origin, language, text, created_at,
-                    content_sha256, text_sha256, submission_count, last_seen_at, ocr_confidence
+                    content_sha256, text_sha256, submission_count, last_seen_at,
+                    ocr_confidence, submitted_by_user_id
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     source_type = excluded.source_type,
                     origin = excluded.origin,
@@ -171,7 +221,8 @@ class ClueStore:
                     text_sha256 = COALESCE(excluded.text_sha256, messages.text_sha256),
                     submission_count = MAX(messages.submission_count, excluded.submission_count),
                     last_seen_at = excluded.last_seen_at,
-                    ocr_confidence = COALESCE(excluded.ocr_confidence, messages.ocr_confidence)
+                    ocr_confidence = COALESCE(excluded.ocr_confidence, messages.ocr_confidence),
+                    submitted_by_user_id = COALESCE(excluded.submitted_by_user_id, messages.submitted_by_user_id)
                 """,
                 (
                     record.id,
@@ -185,6 +236,7 @@ class ClueStore:
                     max(1, int(submission_count)),
                     now,
                     ocr_confidence,
+                    submitted_by_user_id,
                 ),
             )
             conn.execute("DELETE FROM indicators WHERE message_id = ?", (record.id,))
@@ -348,3 +400,237 @@ class ClueStore:
         with self._connect() as conn:
             row = conn.execute("SELECT COUNT(*) AS cnt FROM messages").fetchone()
             return int(row["cnt"])
+
+    def list_record_ids_for_user(self, user_id: str, *, limit: int = 25) -> list[str]:
+        """Return most recent message IDs submitted by a specific signed-in user."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id FROM messages
+                WHERE submitted_by_user_id = ?
+                ORDER BY last_seen_at DESC, created_at DESC
+                LIMIT ?
+                """,
+                (user_id, max(1, int(limit))),
+            ).fetchall()
+        return [str(r["id"]) for r in rows]
+
+    # ── User Accounts, Server-Backed Sessions, OAuth PKCE States & Per-User Quota ──
+
+    def create_user(
+        self,
+        *,
+        user_id: str,
+        email: str,
+        name: str,
+        google_sub: str,
+        avatar_url: str | None = None,
+        preferred_view: str = "simple",
+    ) -> dict[str, Any]:
+        now = datetime.now(timezone.utc).isoformat()
+        norm_email = email.strip().lower()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO users (
+                    id, email, name, google_sub, avatar_url,
+                    auth_provider, preferred_view, created_at, last_login_at
+                )
+                VALUES (?, ?, ?, ?, ?, 'google', ?, ?, ?)
+                """,
+                (
+                    user_id,
+                    norm_email,
+                    name.strip(),
+                    google_sub,
+                    avatar_url,
+                    preferred_view,
+                    now,
+                    now,
+                ),
+            )
+            row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        return dict(row)
+
+    def get_user_by_id(self, user_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        return dict(row) if row is not None else None
+
+    def get_user_by_google_sub(self, google_sub: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM users WHERE google_sub = ?", (google_sub,)).fetchone()
+        return dict(row) if row is not None else None
+
+    def update_user_google_profile(
+        self,
+        user_id: str,
+        *,
+        email: str,
+        name: str,
+        avatar_url: str | None = None,
+    ) -> dict[str, Any] | None:
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                UPDATE users
+                SET email = ?,
+                    name = ?,
+                    avatar_url = COALESCE(?, avatar_url),
+                    last_login_at = ?
+                WHERE id = ?
+                """,
+                (email.strip().lower(), name.strip(), avatar_url, now, user_id),
+            )
+            row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        return dict(row) if row is not None else None
+
+    def update_user_preferred_view(self, user_id: str, preferred_view: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            conn.execute("UPDATE users SET preferred_view = ? WHERE id = ?", (preferred_view, user_id))
+            row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        return dict(row) if row is not None else None
+
+    def create_session(self, *, token_sha256: str, user_id: str, expires_at: str) -> None:
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (now,))
+            conn.execute(
+                """
+                INSERT INTO sessions (token_sha256, user_id, created_at, expires_at, last_seen_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (token_sha256, user_id, now, expires_at, now),
+            )
+
+    def get_user_by_session_sha256(self, token_sha256: str) -> dict[str, Any] | None:
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT u.* FROM sessions s
+                JOIN users u ON u.id = s.user_id
+                WHERE s.token_sha256 = ? AND s.expires_at > ?
+                """,
+                (token_sha256, now),
+            ).fetchone()
+            if row is not None:
+                conn.execute("UPDATE sessions SET last_seen_at = ? WHERE token_sha256 = ?", (now, token_sha256))
+        return dict(row) if row is not None else None
+
+    def delete_session(self, token_sha256: str) -> None:
+        with self._connect() as conn:
+            conn.execute("DELETE FROM sessions WHERE token_sha256 = ?", (token_sha256,))
+
+    def save_oauth_state(
+        self,
+        *,
+        state: str,
+        code_verifier: str,
+        redirect_uri: str,
+        expires_at: str,
+    ) -> None:
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            conn.execute("DELETE FROM oauth_states WHERE expires_at <= ?", (now,))
+            conn.execute(
+                """
+                INSERT INTO oauth_states (state, code_verifier, redirect_uri, created_at, expires_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (state, code_verifier, redirect_uri, now, expires_at),
+            )
+
+    def consume_oauth_state(self, state: str) -> dict[str, Any] | None:
+        """Atomically fetch and delete an unexpired OAuth PKCE state (prevents CSRF & replay)."""
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM oauth_states WHERE state = ? AND expires_at > ?",
+                (state, now),
+            ).fetchone()
+            if row is not None:
+                conn.execute("DELETE FROM oauth_states WHERE state = ?", (state,))
+        return dict(row) if row is not None else None
+
+    def get_user_weekly_usage(self, user_id: str, usage_week: str) -> int:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT count FROM user_weekly_usage WHERE user_id = ? AND usage_week = ?",
+                (user_id, usage_week),
+            ).fetchone()
+        return int(row["count"]) if row is not None else 0
+
+    def increment_user_weekly_usage(self, user_id: str, usage_week: str, limit: int) -> tuple[bool, int]:
+        """Atomically increment per-user weekly count if below ``limit``. Returns ``(allowed, count)``."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT count FROM user_weekly_usage WHERE user_id = ? AND usage_week = ?",
+                (user_id, usage_week),
+            ).fetchone()
+            current = int(row["count"]) if row is not None else 0
+            if current >= limit:
+                return False, current
+            new_count = current + 1
+            conn.execute(
+                """
+                INSERT INTO user_weekly_usage (user_id, usage_week, count)
+                VALUES (?, ?, ?)
+                ON CONFLICT(user_id, usage_week) DO UPDATE SET count = excluded.count
+                """,
+                (user_id, usage_week, new_count),
+            )
+            return True, new_count
+
+    def get_guest_usage(self, key_sha256: str) -> int:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT count FROM guest_device_usage WHERE key_sha256 = ?",
+                (key_sha256,),
+            ).fetchone()
+        return int(row["count"]) if row is not None else 0
+
+    def consume_guest_usage(
+        self,
+        *,
+        device_key_sha256: str,
+        device_limit: int,
+        ip_key_sha256: str,
+        ip_limit: int,
+    ) -> tuple[bool, int]:
+        """Atomically check & increment BOTH (IP + Device ID) and IP guest quotas in one transaction."""
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            dev_row = conn.execute(
+                "SELECT count FROM guest_device_usage WHERE key_sha256 = ?",
+                (device_key_sha256,),
+            ).fetchone()
+            ip_row = conn.execute(
+                "SELECT count FROM guest_device_usage WHERE key_sha256 = ?",
+                (ip_key_sha256,),
+            ).fetchone()
+            dev_count = int(dev_row["count"]) if dev_row is not None else 0
+            ip_count = int(ip_row["count"]) if ip_row is not None else 0
+            if dev_count >= device_limit or ip_count >= ip_limit:
+                return False, dev_count
+
+            new_dev = dev_count + 1
+            new_ip = ip_count + 1
+            conn.execute(
+                """
+                INSERT INTO guest_device_usage (key_sha256, kind, count, updated_at)
+                VALUES (?, 'device', ?, ?)
+                ON CONFLICT(key_sha256) DO UPDATE SET count = excluded.count, updated_at = excluded.updated_at
+                """,
+                (device_key_sha256, new_dev, now),
+            )
+            conn.execute(
+                """
+                INSERT INTO guest_device_usage (key_sha256, kind, count, updated_at)
+                VALUES (?, 'ip', ?, ?)
+                ON CONFLICT(key_sha256) DO UPDATE SET count = excluded.count, updated_at = excluded.updated_at
+                """,
+                (ip_key_sha256, new_ip, now),
+            )
+            return True, new_dev

@@ -7,10 +7,26 @@ ClueHunter is a passive scam-campaign investigation tool built in public for the
 | | |
 |---|---|
 | **Track** | Open Initiative — Sarvam Year-End Hackathon (25–30 Dec 2026) |
-| **Current stage** | **Day 3 Complete (27 Dec):** Full public, mobile-friendly Web App (`app/main.py` + `web/index.html` + vendored Cytoscape.js), layered production backend, 40-sample live pre-computed demo cache (`1.0000` precision / `0.8475` recall / `0.9174` F1), measured compression/codec/latency benchmarks, standard multi-arch `Dockerfile` (`151 MB`, `42.67 MiB` RAM), and **163 automated tests** |
+| **Current stage** | **Day 3 Complete (27 Dec):** Public dual-mode Web App (**Simple View** for citizens + **Advanced View** forensic graph, Light/Dark themes following `tasteskill.dev` principles), **Google-only OAuth 2.0 + PKCE** sign-in, env-gated guest (`3/device`) & weekly (`15/week`) quotas, layered FastAPI backend, 40-sample live cache (`1.0000` precision / `0.8475` recall / `0.9174` F1), standard multi-arch `Dockerfile` (`151 MB`), and **169 automated tests** |
 | **Next (Days 4–5)** | Deploy standard Docker image to a public HTTPS URL & verify on mobile data, submit Sarvam Product Feedback form (`+10 pts`), record 90s demo video (`+10 pts`), feature freeze **29 Dec 8 pm IST** |
 | **Docs & Logs** | [`docs/PLAN.md`](docs/PLAN.md) · [`docs/day1.md`](docs/day1.md) · [`docs/day2.md`](docs/day2.md) · [`docs/day3_plan.md`](docs/day3_plan.md) · [`docs/day3.md`](docs/day3.md) · [`docs/FUTURE_ROADMAP.md`](docs/FUTURE_ROADMAP.md) |
 | **Live demo / Video** | Local Web UI & Docker verified (`docker compose up`); public HTTPS link pending host deploy; 90s demo video scheduled for 29 Dec |
+
+## Dual-Mode Interface (Simple View & Advanced View)
+
+The web UI ([`web/index.html`](web/index.html), [`web/styles.css`](web/styles.css), [`web/app.js`](web/app.js)) follows [`tasteskill.dev`](https://tasteskill.dev) design principles: CSS Grid-first asymmetric layout, `100dvh` mobile viewport safety, dual Light/Dark themes with rich slate neutrals (no pure black), one dominant cobalt accent, vendored Cytoscape.js (strict `script-src 'self'` CSP), and zero `innerHTML` sinks.
+
+- **Simple View (default for everyday users):** A calm two-column desk for checking a suspicious screenshot, short call clip (`<= 30s`), or pasted text in any of 10 Indian languages. Shows a plain-language campaign verdict, highlighted warning signs in the original script, masked indicators, translated alerts with Bulbul v3 playback, a copyable/printable `1930` report card, 1-click demo samples (0 quota used), and personal recent checks when signed in with Google.
+- **Advanced View (1-click toggle for analysts & judges):** Opens the full Cytoscape.js campaign link graph, Guided Investigation Cases, live SSE 8-step Hunt Trace replay, filterable touch-friendly evidence list, live passive RDAP + `crt.sh` domain lookup, STIX 2.1 `TLP:CLEAR` download, and the 40-sample evaluation & benchmark scorecard.
+
+## Google Sign-In & Optional Abuse-Prevention Limits
+
+- **Google-only accounts (`app/auth.py`):** Normal users sign in or sign up with **Google OAuth 2.0 + PKCE (`S256`)** — no local email/password forms and no passwords stored anywhere in SQLite. Server sessions are stored as SHA-256 digests in SQLite and issued in `HttpOnly; SameSite=Lax` cookies (`Secure` automatically over HTTPS). Signed-in users keep their saved `Simple` / `Advanced` view preference and private masked check history (`/api/auth/history`).
+- **Env-gated quotas (enforced only when set):** All usage limits are controlled by environment variables. When omitted or empty, ClueHunter runs with **no limits** for local or self-hosted deployments. For public demo deployments, set them to prevent API credit abuse:
+  - `CLUEHUNTER_GUEST_DEVICE_QUOTA=3` — caps unauthenticated guest checks at **3 per device** (`IP + Device ID`, anchored by an `HttpOnly` `cluehunter_device` cookie so clearing `localStorage` does not reset the count; optional `CLUEHUNTER_GUEST_IP_CAP=6` prevents rotating IDs on a single IP while allowing family devices on shared Wi-Fi).
+  - `CLUEHUNTER_USER_WEEKLY_QUOTA=15` — caps Google-signed-in users at **15 checks per ISO week** (resets Monday 00:00 UTC).
+  - `CLUEHUNTER_RATE_LIMIT_MAX=15` / `CLUEHUNTER_DAILY_SERVER_CAP=100` — optional per-IP burst rate limit and global daily UTC server budget.
+  - **Always free / unlimited:** VirusTotal-style SHA-256 deduplication hits consume `0` checks, all 40 pre-computed demo samples cost `0` checks, and power users supplying their own `X-Sarvam-Api-Key` (BYOK, memory-only) bypass all server quotas.
 
 ## Pipeline Status
 
@@ -122,7 +138,7 @@ pip install -e ".[dev]"
 # Run the web server locally
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 
-# Run all 163 automated tests offline (~2.9s, zero API keys required)
+# Run all 169 automated tests offline (~3.3s, zero API keys required)
 pytest -v
 ```
 
@@ -131,12 +147,18 @@ pytest -v
 | Variable | Default | Purpose |
 |---|---|---|
 | `SARVAM_API_KEY` | *(empty)* | Server Sarvam key sent in `api-subscription-key` (never sent to browser) |
-| `CLUEHUNTER_UPLOAD_PASSCODE` | *(empty)* | Optional passcode unlocking server-funded uploads; leave unset for BYOK-only live uploads |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | *(empty)* | Enables Google-only OAuth 2.0 + PKCE sign-in (`/api/auth/google/callback`) |
+| `GOOGLE_REDIRECT_URI` | *(auto-derived)* | Optional explicit Google OAuth callback URL behind a reverse proxy |
+| `CLUEHUNTER_GUEST_DEVICE_QUOTA` | *(unset = unlimited)* | Set (e.g. `3`) to cap guest checks per `IP + Device ID` before prompting Google Sign-In |
+| `CLUEHUNTER_GUEST_IP_CAP` | *(2x guest quota)* | Optional shared-IP ceiling when `CLUEHUNTER_GUEST_DEVICE_QUOTA` is set |
+| `CLUEHUNTER_USER_WEEKLY_QUOTA` | *(unset = unlimited)* | Set (e.g. `15`) to cap Google-signed-in users per ISO week (resets Monday UTC) |
+| `CLUEHUNTER_RATE_LIMIT_MAX` / `_WINDOW_S` | *(unset = unlimited)* / `60` | Optional per-IP sliding-window burst limit on live API calls |
+| `CLUEHUNTER_DAILY_SERVER_CAP` | *(unset = unlimited)* | Optional global daily UTC cap on server-funded Sarvam calls (BYOK bypasses) |
+| `CLUEHUNTER_UPLOAD_PASSCODE` | *(empty)* | Optional passcode unlocking server-funded uploads alongside Google Sign-In & BYOK |
+| `CLUEHUNTER_COOKIE_SECURE` | `0` *(auto on HTTPS)* | Force `Secure` attribute on session & device cookies |
 | `CLUEHUNTER_TEST_MODE` | `1` (web) / `0` (CLI) | Accepts synthetic `+91 00000 00XXX` phones |
 | `CLUEHUNTER_DB_PATH` | `cluehunter.db` | SQLite WAL database path |
 | `CLUEHUNTER_CACHE_DIR` | `.cache/sarvam` | SHA-256 disk cache for server Sarvam calls (BYOK never writes cache) |
-| `CLUEHUNTER_RATE_LIMIT_MAX` / `_WINDOW_S` | `15` / `60` | Per-IP sliding-window limit on live API calls |
-| `CLUEHUNTER_DAILY_SERVER_CAP` | `100` | Daily UTC cap on server-funded Sarvam calls (BYOK bypasses this cap) |
 | `CLUEHUNTER_TRUST_PROXY_HEADERS` | `1` | Trust first hop of `X-Forwarded-For` behind a reverse proxy (`0` when exposed directly) |
 | `CLUEHUNTER_CORS_ORIGINS` | *(empty)* | Comma-separated CORS allowlist (strict same-origin when unset) |
 
@@ -144,10 +166,11 @@ pytest -v
 
 ### HTTP Endpoints ([`app/main.py`](app/main.py))
 - **System:** `GET /`, `GET /health` (liveness), `GET /ready` (SQLite readiness), `GET /api/metrics` (non-PII telemetry), `GET /docs` (OpenAPI 3.1).
+- **Account (Google-Only):** `GET /api/auth/me`, `GET /api/auth/google/start`, `GET /api/auth/google/callback`, `POST /api/auth/logout`, `PATCH /api/auth/preferences` (`simple` | `advanced`), `GET /api/auth/history`.
 - **Investigation:** `GET /api/overview`, `GET /api/graph` (filtered, `GZip`, `ETag`/`304`), `GET /api/messages/{id}`, `GET /api/check-hash/{sha256}` (VirusTotal zero-byte pre-check `<5ms`).
 - **Hunt Agent:** `POST /api/hunt`, `GET /api/hunt/stream?seed=S-001` (Server-Sent Events replay/live stream).
 - **Reports & Threat Intel:** `POST /api/report/warning` (10 Indian languages + masked `1930` packet), `POST /api/report/speak` (`Bulbul v3` `audio/wav`), `GET /api/feed/stix.json` (STIX 2.1 `TLP:CLEAR`, High-confidence infrastructure only, zero PII, `ETag`/`304`), `POST /api/lookup/passive` (SSRF-validated live RDAP + `crt.sh`).
-- **Live Ingestion:** `POST /api/analyze` (consent-gated, Passcode or memory-only BYOK, magic-byte check, 2-tier `SHA-256` dedup, temp-dir deletion in `finally`).
+- **Live Ingestion:** `POST /api/analyze` (consent-gated, Guest device check / Google session / Passcode / memory-only BYOK, magic-byte check, 2-tier `SHA-256` dedup, temp-dir deletion in `finally`).
 
 ### CLI Commands
 ```bash
@@ -181,6 +204,7 @@ ClueHunter/
 │   └── FUTURE_ROADMAP.md     # Post-hackathon mobile app, Rust Rune desktop, ecosystem intel sharing
 ├── app/
 │   ├── main.py               # FastAPI transport, OpenAPI, middleware, ETag/GZip, SSE, error envelopes
+│   ├── auth.py               # Google-only OAuth 2.0 + PKCE, HttpOnly sessions, env-gated quotas
 │   ├── service.py            # ClueHunterService domain layer (caching, dedup, masking, orchestration)
 │   ├── config.py             # Frozen validated Pydantic Settings
 │   ├── schemas.py            # Typed Pydantic v2 request/response/error contracts
@@ -196,9 +220,9 @@ ClueHunter/
 │   ├── models.py             # Core MessageRecord / Indicator / Cue models
 │   ├── ingest.py / report.py # Batch ingest CLI & masking / 10-lang warnings / Bulbul CLI
 ├── web/
-│   ├── index.html            # Mobile-friendly evidence workbench & printable 1930 card
-│   ├── styles.css            # Daylight Investigative Blueprint stylesheet + @media print
-│   ├── app.js                # Cytoscape graph, SSE Hunt player, SHA-256 pre-check & <canvas> compressor
+│   ├── index.html            # Dual-mode Simple & Advanced workbench, Google Sign-In, printable 1930 card
+│   ├── styles.css            # tasteskill.dev Light/Dark design system (100dvh, CSS Grid, @media print)
+│   ├── app.js                # Simple verdict view, Cytoscape graph, SSE Hunt player, SHA-256 & <canvas>
 │   └── vendor/cytoscape.min.js
 ├── data/
 │   ├── samples/              # S-001..S-040 manifests + 12 PNG screenshots + 6 WAV audio clips
@@ -208,7 +232,7 @@ ClueHunter/
 ├── eval/
 │   ├── score.py              # Pairwise precision/recall/F1 vs exact baseline
 │   └── benchmark.py          # 40-sample cache builder + compression/codec/reasoning benchmarks
-└── tests/                    # 163 automated unit, API, security, and E2E tests
+└── tests/                    # 169 automated unit, auth/quota, API, security, and E2E tests
 ```
 
 ## Known Limitations & Safety

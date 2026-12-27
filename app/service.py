@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from app.agent import HuntResult, HuntStep, run_hunt
+from app.auth import AuthService
 from app.config import Settings
 from app.extract import extract_cues, extract_indicators
 from app.languages import INDIAN_LANGUAGES, SUPPORTED_LANGUAGES, detect_script_language, normalize_language_code
@@ -66,6 +67,9 @@ from app.schemas import (
     ReadinessResponse,
     RecordMetaOut,
     SharedIndicatorOut,
+    UserHistoryItemOut,
+    UserHistoryResponse,
+    UserOut,
     WarningResponse,
 )
 from app.security import OperationalMetrics, RateLimiter, validate_magic_bytes
@@ -350,11 +354,13 @@ class ClueHunterService:
         lookup_service: LookupService | None = None,
         live_lookup_service: LookupService | None = None,
         byok_client_factory: Callable[[str], SarvamClient] | None = None,
+        google_http_client: Any = None,
         limiter: RateLimiter | None = None,
         metrics: OperationalMetrics | None = None,
     ) -> None:
         self.settings = settings
         self.store = store or ClueStore(settings.db_path)
+        self.auth = AuthService(store=self.store, settings=settings, http_client=google_http_client)
         self._owns_sarvam = sarvam_client is None
         self.server_sarvam = sarvam_client or SarvamClient()
         self.graph_lookup = lookup_service or LookupService(fixtures_dir=settings.fixtures_dir, allow_live=False)
@@ -467,6 +473,8 @@ class ClueHunterService:
         *,
         byok_key: str | None,
         demo_passcode: str | None,
+        session_user: UserOut | None = None,
+        device_id: str | None = None,
         require_auth: bool,
     ) -> tuple[SarvamClient, bool, str]:
         cleaned_byok = (byok_key or "").strip()
@@ -481,18 +489,32 @@ class ClueHunterService:
             client_obj.use_cache = False
             return client_obj, True, "byok"
 
-        cleaned_pass = (demo_passcode or "").strip()
-        if (
-            self.settings.upload_passcode
-            and cleaned_pass
-            and hmac.compare_digest(cleaned_pass, self.settings.upload_passcode)
-        ):
-            return self.server_sarvam, False, "passcode"
+        if demo_passcode is not None:
+            cleaned_pass = demo_passcode.strip()
+            if (
+                self.settings.upload_passcode
+                and cleaned_pass
+                and hmac.compare_digest(cleaned_pass, self.settings.upload_passcode)
+            ):
+                return self.server_sarvam, False, "passcode"
+            if require_auth:
+                raise AuthError("Invalid X-Demo-Passcode.")
+
+        if session_user is not None:
+            return self.server_sarvam, False, "session"
+
+        if require_auth and device_id:
+            return self.server_sarvam, False, "guest"
 
         if require_auth:
+            weekly_hint = (
+                f" for {self.settings.user_weekly_quota} checks/week"
+                if self.settings.user_weekly_quota is not None
+                else ""
+            )
             raise AuthError(
-                "Live upload requires either a valid X-Demo-Passcode or your own X-Sarvam-Api-Key (BYOK). "
-                "All 40 pre-computed demo messages, hunt traces, and warnings can be explored freely without a key."
+                f"Free device checkups require a valid X-Device-ID, or sign in with Google{weekly_hint} "
+                "(or use your own X-Sarvam-Api-Key)."
             )
         return self.server_sarvam, False, "server_public"
 
@@ -622,6 +644,9 @@ class ClueHunterService:
             eval_summary=self._eval_summary,
             benchmark_summary=self._benchmark_summary,
             upload_policy={
+                "google_oauth_enabled": self.auth.google_oauth_enabled,
+                "guest_device_quota": self.settings.guest_device_quota,
+                "user_weekly_quota": self.settings.user_weekly_quota,
                 "passcode_enabled": bool(self.settings.upload_passcode),
                 "byok_enabled": True,
                 "consent_required": True,
@@ -1033,6 +1058,35 @@ class ClueHunterService:
             certs=certs,
         )
 
+    def get_user_history(self, user_id: str, *, limit: int = 20) -> UserHistoryResponse:
+        """Return masked summaries of messages submitted by a signed-in user."""
+        snap = self._get_snapshot()
+        ids = self.store.list_record_ids_for_user(user_id, limit=limit)
+        items: list[UserHistoryItemOut] = []
+        for mid in ids:
+            rec = snap.by_id.get(mid)
+            if rec is None:
+                continue
+            camp = snap.camp_by_msg.get(mid)
+            meta = snap.metas.get(mid) or {}
+            preview_full = mask_text_identifiers(rec.text, test_mode=True, defang_urls=True)
+            preview = re.sub(r"\s+", " ", preview_full).strip()
+            if len(preview) > 110:
+                preview = preview[:107].rstrip() + "..."
+            items.append(
+                UserHistoryItemOut(
+                    id=rec.id,
+                    source_type=rec.source_type,
+                    language=rec.language,
+                    campaign_id=camp.id if camp else None,
+                    campaign_confidence=camp.confidence if camp else None,
+                    campaign_possible=camp.possible if camp else False,
+                    text_preview=preview or "(empty message)",
+                    created_at=meta.get("created_at"),
+                )
+            )
+        return UserHistoryResponse(items=items)
+
     def analyze_submission(
         self,
         *,
@@ -1047,6 +1101,8 @@ class ClueHunterService:
         client_ip: str,
         byok_key: str | None,
         demo_passcode: str | None,
+        session_user: UserOut | None = None,
+        device_id: str | None = None,
     ) -> AnalyzeResponse:
         if not consent:
             raise ValidationErrorAPI(
@@ -1059,13 +1115,54 @@ class ClueHunterService:
         if norm_source not in {"text", "screenshot", "audio"}:
             raise ValidationErrorAPI("source_type must be one of: text, screenshot, audio.")
 
+        norm_device_id = self.auth.normalize_device_id(device_id)
         client, should_close, auth_mode = self._resolve_live_client(
             byok_key=byok_key,
             demo_passcode=demo_passcode,
+            session_user=session_user,
+            device_id=norm_device_id,
             require_auth=True,
         )
         try:
             self._enforce_ip_rate_limit(client_ip)
+            quota_remaining: int | None = None
+
+            def _charge_server_and_user_quota() -> None:
+                nonlocal quota_remaining
+                if auth_mode == "byok":
+                    return
+                if auth_mode == "guest":
+                    assert norm_device_id is not None
+                    allowed_guest, rem_guest = self.auth.consume_guest_quota(
+                        client_ip=client_ip, device_id=norm_device_id
+                    )
+                    if not allowed_guest:
+                        weekly_txt = (
+                            f"up to {self.settings.user_weekly_quota} checks per week"
+                            if self.settings.user_weekly_quota is not None
+                            else "unlimited checks"
+                        )
+                        raise ServiceError(
+                            f"You have used all {self.settings.guest_device_quota} free checks on this device. "
+                            f"Sign in with Google for {weekly_txt}, or supply your own Sarvam API key (BYOK).",
+                            status_code=429,
+                            code="GUEST_QUOTA_EXCEEDED",
+                        )
+                    quota_remaining = rem_guest
+                elif auth_mode == "session" and session_user is not None:
+                    allowed_user, rem_user = self.auth.consume_user_weekly_quota(session_user.id)
+                    if not allowed_user:
+                        raise ServiceError(
+                            f"You have reached your weekly limit of {self.settings.user_weekly_quota} checks. "
+                            "Your allowance resets Monday UTC, or supply your own Sarvam API key (BYOK).",
+                            status_code=429,
+                            code="WEEKLY_QUOTA_EXCEEDED",
+                        )
+                    quota_remaining = rem_user
+                if not self.limiter.consume_server_quota():
+                    raise RateLimitError(
+                        "Daily server API budget reached. Provide your own X-Sarvam-Api-Key (BYOK)."
+                    )
 
             cleaned_lang = language.strip()
             if cleaned_lang.lower() in {"", "unknown", "auto"}:
@@ -1108,10 +1205,7 @@ class ClueHunterService:
                         record=self._serialize_message_detail(existing, snap=snap),
                     )
 
-                if auth_mode != "byok" and not self.limiter.consume_server_quota():
-                    raise RateLimitError(
-                        "Daily server API budget reached. Provide your own X-Sarvam-Api-Key (BYOK)."
-                    )
+                _charge_server_and_user_quota()
 
                 extracted_text = raw_text
                 if resolved_lang == "unknown":
@@ -1159,10 +1253,7 @@ class ClueHunterService:
                         record=self._serialize_message_detail(existing_file, snap=snap),
                     )
 
-                if auth_mode != "byok" and not self.limiter.consume_server_quota():
-                    raise RateLimitError(
-                        "Daily server API budget reached. Provide your own X-Sarvam-Api-Key (BYOK)."
-                    )
+                _charge_server_and_user_quota()
 
                 with tempfile.TemporaryDirectory(prefix="cluehunter_upload_") as tmpdir:
                     temp_path = Path(tmpdir) / f"upload{ext}"
@@ -1263,6 +1354,7 @@ class ClueHunterService:
                 content_sha256=content_sha,
                 text_sha256=text_sha,
                 ocr_confidence=ocr_confidence,
+                submitted_by_user_id=session_user.id if session_user is not None else None,
             )
             self.invalidate_cache()
             snap = self._get_snapshot()
@@ -1271,6 +1363,7 @@ class ClueHunterService:
                 dedup_tier=None,
                 submission_count=1,
                 auth_mode=auth_mode,  # type: ignore[arg-type]
+                quota_remaining=quota_remaining,
                 low_clarity_ocr=low_clarity_ocr,
                 ocr_warnings=ocr_warnings,
                 record=self._serialize_message_detail(new_record, snap=snap),

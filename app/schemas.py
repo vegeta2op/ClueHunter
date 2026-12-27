@@ -48,6 +48,44 @@ class PassiveLookupRequest(BaseModel):
     domain: str = Field(..., min_length=3, max_length=255, examples=["sarvam.ai"])
 
 
+class PreferencesRequest(BaseModel):
+    preferred_view: Literal["simple", "advanced"]
+
+
+class UserOut(BaseModel):
+    id: str
+    email: str
+    name: str
+    avatar_url: str | None = None
+    auth_provider: Literal["google"] = "google"
+    preferred_view: Literal["simple", "advanced"] = "simple"
+
+
+class AuthStateResponse(BaseModel):
+    authenticated: bool
+    user: UserOut | None = None
+    google_oauth_enabled: bool
+    guest_quota_limit: int | None = None
+    guest_quota_remaining: int | None = None
+    user_weekly_quota_limit: int | None = None
+    user_weekly_quota_remaining: int | None = None
+
+
+class UserHistoryItemOut(BaseModel):
+    id: str
+    source_type: Literal["text", "screenshot", "audio"]
+    language: str
+    campaign_id: str | None = None
+    campaign_confidence: Literal["High", "Medium", "Low"] | None = None
+    campaign_possible: bool = False
+    text_preview: str
+    created_at: str | None = None
+
+
+class UserHistoryResponse(BaseModel):
+    items: list[UserHistoryItemOut]
+
+
 # ── Shared Domain Output Models (Strictly Masked & Defanged) ──────────────────
 
 
@@ -157,8 +195,8 @@ class MetricsResponse(BaseModel):
     graph_cache_misses: int
     active_rate_limit_ips: int
     daily_server_quota_used: int
-    daily_server_quota_limit: int
-    daily_server_quota_remaining: int
+    daily_server_quota_limit: int | None = None
+    daily_server_quota_remaining: int | None = None
 
 
 class LanguageInfoOut(BaseModel):
@@ -285,7 +323,8 @@ class AnalyzeResponse(BaseModel):
     dedup_hit: bool
     dedup_tier: Literal["content_sha256", "text_sha256"] | None = None
     submission_count: int
-    auth_mode: Literal["byok", "passcode"]
+    auth_mode: Literal["byok", "passcode", "session", "guest"]
+    quota_remaining: int | None = None
     low_clarity_ocr: bool = False
     ocr_warnings: list[str] = Field(default_factory=list)
     record: MessageDetailResponse
