@@ -111,7 +111,7 @@ One record per message:
 | Strength | Evidence | Effect |
 |---|---|---|
 | Strong | Same UPI ID, phone number, email address or domain | Links two messages alone, but a group with no warning sign in any message is not a campaign |
-| Medium | Domains share a certificate, or share a registrar and were registered within 48 hours | Needs a second medium signal or a script match |
+| Medium | Domains share a certificate, share a registrar and were registered within 48 hours, or the links open pages built the same way | Needs a second medium signal or a script match |
 | Weak | Same script: matching cues in a similar order | Never links by itself |
 | Ignored | URL shorteners, shared hosting, common registrars alone | No effect |
 
@@ -140,7 +140,7 @@ Each turn, the model sees the current evidence and returns one action as JSON:
 | `find_similar_script` | Finds messages with matching cues |
 | `rdap_lookup` | Gets domain registration date and registrar |
 | `cert_lookup` | Searches certificate transparency logs |
-| `feed_check` | Checks a public phishing feed (optional) |
+| `feed_check` | Asks Cloudflare's security DNS whether it blocks the site as phishing or malware |
 | `finish` | Ends the hunt with a summary |
 
 **Limits:** 8 steps, no repeated actions, 10-second timeout per lookup, every response cached. Save the full trace, because showing the hunt step by step is the best part of the demo.

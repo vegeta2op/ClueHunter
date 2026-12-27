@@ -267,6 +267,8 @@ class LinkAnalysisOut(BaseModel):
     page_title: str | None = None
     page_summary: str | None = None
     page_note: str | None = None
+    blocked_by: str | None = None
+    same_page_sites: int = 0
     form_flags: list[str] = Field(default_factory=list)
     red_flags: list[str] = Field(default_factory=list)
     ai_findings: list[str] = Field(default_factory=list)

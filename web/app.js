@@ -821,12 +821,14 @@
 
   function buildLinkFacts(lk) {
     const facts = [];
+    if (lk.blocked_by) facts.push(`${lk.blocked_by} blocks this website as harmful.`);
     if (lk.final_domain_defanged) facts.push(`Leads to ${lk.final_domain_defanged}.`);
     if (lk.domain_age_days !== null && lk.domain_age_days !== undefined) facts.push(`The domain is ${plural(lk.domain_age_days, "day")} old.`);
     if (lk.page_summary) facts.push(`What the page shows: ${lk.page_summary}`);
     else if (lk.page_note) facts.push(lk.page_note);
     else if (lk.page_title) facts.push(`The page is titled "${lk.page_title}".`);
     if (lk.form_flags && lk.form_flags.length) facts.push(`The page asks for: ${lk.form_flags.join(", ")}.`);
+    if (lk.same_page_sites) facts.push(`This page is built like ${lk.same_page_sites === 1 ? "one on another website" : `pages on ${lk.same_page_sites} other websites`} we checked.`);
     facts.push(lk.ai_analyzed ? "Checked by fixed rules and AI." : "Checked by fixed rules only.");
     return facts.join(" ");
   }

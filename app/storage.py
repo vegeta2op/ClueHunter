@@ -12,7 +12,7 @@ from collections import defaultdict
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Iterator, Sequence
 
 from app.models import Cue, Indicator, MessageRecord
 
@@ -139,6 +139,16 @@ CREATE TABLE IF NOT EXISTS link_analyses (
 
 CREATE INDEX IF NOT EXISTS idx_link_analyses_analyzed_at
     ON link_analyses(analyzed_at);
+
+CREATE TABLE IF NOT EXISTS link_pages (
+    target_sha256 TEXT NOT NULL REFERENCES link_analyses(target_sha256) ON DELETE CASCADE,
+    fingerprint TEXT NOT NULL,
+    site TEXT NOT NULL,
+    PRIMARY KEY (target_sha256, fingerprint)
+);
+
+CREATE INDEX IF NOT EXISTS idx_link_pages_fingerprint
+    ON link_pages(fingerprint);
 """
 
 
@@ -820,6 +830,8 @@ class ClueStore:
         risk_level: str,
         payload: dict[str, Any],
         analyzed_at: str,
+        site: str = "",
+        page_fingerprints: Sequence[str] = (),
     ) -> None:
         """Upsert a sandboxed link analysis JSON record keyed by canonical target SHA-256."""
         with self._connect() as conn:
@@ -846,6 +858,50 @@ class ClueStore:
                     analyzed_at,
                 ),
             )
+            conn.execute("DELETE FROM link_pages WHERE target_sha256 = ?", (target_sha256,))
+            conn.executemany(
+                "INSERT OR IGNORE INTO link_pages (target_sha256, fingerprint, site) VALUES (?, ?, ?)",
+                [(target_sha256, fingerprint, site) for fingerprint in page_fingerprints],
+            )
+
+    def update_link_payload(self, target_sha256: str, payload: dict[str, Any]) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE link_analyses SET payload_json = ? WHERE target_sha256 = ?",
+                (json.dumps(payload, ensure_ascii=False), target_sha256),
+            )
+
+    def find_page_copies(self, fingerprints: Sequence[str], *, site: str) -> dict[str, str]:
+        """Other websites with the same page, and the risk level each was given (its highest)."""
+        if not fingerprints:
+            return {}
+        marks = ",".join("?" for _ in fingerprints)
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT p.site, MAX(CASE a.risk_level WHEN 'high' THEN 2 WHEN 'medium' THEN 1 ELSE 0 END) AS risk
+                FROM link_pages p JOIN link_analyses a USING (target_sha256)
+                WHERE p.fingerprint IN ({marks}) AND p.site != ?
+                GROUP BY p.site
+                """,
+                (*fingerprints, site),
+            ).fetchall()
+        return {str(row["site"]): ("low", "medium", "high")[row["risk"]] for row in rows}
+
+    def list_shared_pages(self) -> dict[str, dict[str, str]]:
+        """``{link: {fingerprint: website}}`` for every page that more than one link opens."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT target_sha256, fingerprint, site FROM link_pages WHERE fingerprint IN (
+                    SELECT fingerprint FROM link_pages GROUP BY fingerprint HAVING COUNT(*) > 1
+                )
+                """
+            ).fetchall()
+        out: dict[str, dict[str, str]] = {}
+        for row in rows:
+            out.setdefault(str(row["target_sha256"]), {})[str(row["fingerprint"])] = str(row["site"])
+        return out
 
     def delete_link_analyses(self, target_sha256s: list[str]) -> None:
         with self._connect() as conn:

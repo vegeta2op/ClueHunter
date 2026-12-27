@@ -7,7 +7,7 @@ ClueHunter is a passive scam-campaign investigation tool built in public for the
 | | |
 |---|---|
 | **Track** | Open Initiative — Sarvam Year-End Hackathon (25–30 Dec 2026) |
-| **Current stage** | **Day 3 Complete (27 Dec):** Public dual-mode Web App (**Simple View** + **Advanced View** forensic graph, Light/Dark themes), **Hybrid Sandboxed AI Link Analysis** (passive by default + opt-in isolated anti-SSRF subprocess + Sarvam-105B), **Google-only OAuth 2.0 + PKCE** sign-in, optional local **HTTP Basic Auth**, env-gated guest (`3/device`) & weekly (`15/week`) quotas, layered FastAPI backend, 40-sample live cache (`1.0000` precision / `0.8475` recall / `0.9174` F1), standard multi-arch `Dockerfile` (`155 MB`), a [security test of every endpoint](docs/day3.md#security-test-owasp-top-102025), and **382 automated tests** |
+| **Current stage** | **Day 3 Complete (27 Dec):** Public dual-mode Web App (**Simple View** + **Advanced View** forensic graph, Light/Dark themes), **Hybrid Sandboxed AI Link Analysis** (passive by default + opt-in isolated anti-SSRF subprocess + Sarvam-105B), **Google-only OAuth 2.0 + PKCE** sign-in, optional local **HTTP Basic Auth**, env-gated guest (`3/device`) & weekly (`15/week`) quotas, layered FastAPI backend, 40-sample live cache (`1.0000` precision / `0.8475` recall / `0.9174` F1), standard multi-arch `Dockerfile` (`155 MB`), a [security test of every endpoint](docs/day3.md#security-test-owasp-top-102025), and **417 automated tests** |
 | **Next (Days 4–5)** | Deploy standard Docker image to a public HTTPS URL & verify on mobile data, submit Sarvam Product Feedback form (`+10 pts`), record 90s demo video (`+10 pts`), feature freeze **29 Dec 8 pm IST** |
 | **Docs & Logs** | [`docs/PLAN.md`](docs/PLAN.md) · [`docs/day1.md`](docs/day1.md) · [`docs/day2.md`](docs/day2.md) · [`docs/day3_plan.md`](docs/day3_plan.md) · [`docs/day3.md`](docs/day3.md) · [`docs/FUTURE_ROADMAP.md`](docs/FUTURE_ROADMAP.md) |
 | **Live demo / Video** | Local Web UI & Docker verified (`docker compose up`); public HTTPS link pending host deploy; 90s demo video scheduled for 29 Dec |
@@ -32,6 +32,8 @@ Whenever a message contains a `url`, `domain`, or `apk_link` indicator, ClueHunt
 - **Separate Page Opener (`CLUEHUNTER_OPENER_URL`, recommended for public sites):** The same page rules, run on another machine ([`opener/server.py`](opener/server.py)) that has no database and no API keys. The scammer's server sees that machine's address, not yours. ClueHunter never waits for a sleeping opener and never falls back to opening the page itself. The check continues without it, and a short link is checked again the next time its result is viewed. See [Run the page opener on Render](#run-the-page-opener-on-render).
 - **Judged by where it leads:** A link's result is about the last stop that is neither a shortener nor a known genuine site. A scam page that sends checkers on to the real bank, or hides behind `google.com/url?q=...`, is still flagged.
 - **The page counts, not only the address:** When a page is opened, its text goes to the AI and the result says what the page shows. The rules look for a known name on somebody else's website, requests for OTPs, PINs or cards, forms that send data to another website, pages that stay blank until their code runs, and shortened links that hide a website under 90 days old. A login box alone is not a warning sign.
+- **Cloudflare's blocklist:** The website's name (never the message or the full link) is looked up in Cloudflare's free security DNS, which refuses known phishing and malware sites. A match turns the link red and says who blocks it. Known genuine sites are not looked up, saved links are asked about again once a day, and "not blocked" is never shown as good news. In a test on 27 Dec 2026 it blocked 62 of 75 phishing sites that were online, but only 10 of 21 with Indian-looking names.
+- **Pages built from the same scam kit:** Each opened page gets a fingerprint of its form fields with its layout or file names, never its texts. When another website has the same one, the result says so, and a copy of a page rated high risk is riskier on websites up to a year old. In the graph this is a medium signal: kits are sold to many scammers, so messages are joined only if their wording matches too. A page whose code reports to a Telegram bot is flagged as well.
 - **The AI must give a reason that holds up:** It can raise the risk only for a named warning sign that is checked against the page and the address. It can never lower the result below the rules.
 - **Sarvam-105B AI Synthesis + Prompt-Injection Risk Floor:** Sends defanged, `<UNTRUSTED_LINK_EVIDENCE>`-fenced metadata to `sarvam-105b` (`reasoning_effort="none"`, deterministic fallback when offline) for a plain-English verdict. Code enforces a **deterministic risk floor** so prompt injections embedded in a URL or webpage title can never downgrade a detected phishing or APK link.
 
@@ -155,7 +157,7 @@ pip install -e ".[dev]"
 # Run the web server locally
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 
-# Run all 382 automated tests offline (~25s, zero API keys required)
+# Run all 417 automated tests offline (~25s, zero API keys required)
 pytest -v
 ```
 
@@ -278,12 +280,13 @@ ClueHunter/
 │   └── benchmark.py          # 40-sample cache builder + compression/codec/reasoning benchmarks
 ├── opener/                   # Page opener that runs on its own machine (standard library only)
 ├── render.yaml               # Render Blueprint for the page opener
-└── tests/                    # 382 automated unit, sandbox, auth/quota, API, security, and E2E tests
+└── tests/                    # 417 automated unit, sandbox, auth/quota, API, security, and E2E tests
 ```
 
 ## Known Limitations & Safety
 
 - **Small wording test:** On 24 messages written for this test and set aside while the rules were tuned (12 scams, 12 genuine, each checked twice), scams came back red 22 of 24 times and genuine messages came back without a warning 24 of 24 times. The previous version scored 4 and 14. This is too small to be an accuracy claim.
+- **Page copies need a form:** On a public research set ([PhreshPhish](https://huggingface.co/datasets/phreshphish/phreshphish), 8,870 pages) about 30% of phishing pages had enough form fields for a fingerprint. In one half of it, 102 of 1,735 phishing pages matched a copy on another website, and no genuine page matched a phishing one. That count leaves out PDF viewer pages, which are skipped. Links checked while the page opener is asleep get no fingerprint.
 - **Pages built by JavaScript stay unread:** The opener never runs a page's code, so it can only report that such a page is blank.
 - **Synthetic evaluation set:** All 40 bundled records (`S-001`..`S-040`) are synthetic data with `.example` domains and `+91 00000 00XXX` numbers. Real-world precision/recall on consented live user reports is not yet measured.
 - **ASR repeated-zero drift:** Live Saaras v4 clips passed 3/3 on `priya` voices and drifted on 3/3 `shubh` clips (`S-018`, `S-023`, `S-035`), preserved honestly in the published recall score (`0.8475`).

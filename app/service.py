@@ -17,6 +17,7 @@ from array import array
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, NoReturn
 from urllib.parse import urlsplit
@@ -49,7 +50,7 @@ from app.link_sandbox import (
     extract_link_targets_from_record,
     normalize_link_target,
 )
-from app.lookups import LookupService, is_ignored_shortener, validate_domain_for_lookup
+from app.lookups import LookupService, is_ignored_shortener, registered_domain, validate_domain_for_lookup
 from app.models import Cue, Indicator, MessageRecord, SourceType
 from app.report import (
     build_campaign_warning,
@@ -239,6 +240,11 @@ def _remask_url(value: str) -> str:
     return public_url(value.replace("[.]", ".").replace("hxxp", "http"))
 
 
+def _link_host(link: dict[str, Any]) -> str:
+    """The website a saved link result is about: where it leads, or its own address."""
+    return str(link.get("final_domain_defanged") or link.get("domain_defanged") or "").replace("[.]", ".")
+
+
 def _host_only(indicator: Indicator) -> Indicator:
     """Drop the path and query of a URL, which can carry personal details of whoever received it."""
     if indicator.type not in {"url", "apk_link"}:
@@ -398,6 +404,7 @@ def build_1930_report_packet(
 
 # A real message has a handful of links. One stuffed with thousands would freeze the graph for everybody.
 MAX_INDICATORS_PER_TYPE = 30
+BLOCKLIST_RECHECK_AFTER = timedelta(hours=24)
 # Masking a full-length message takes time, and the graph masks every readable one for a 130-character preview
 PREVIEW_SOURCE_CHARS = 2_000
 
@@ -529,7 +536,9 @@ class ClueHunterService:
             records = self.store.list_records()
             metas = self.store.list_record_metas()
             by_id = {r.id: r for r in records}
-            linking = link_records(records, lookup_service=self.graph_lookup, use_cache=True)
+            linking = link_records(
+                records, lookup_service=self.graph_lookup, use_cache=True, pages_by_message=self._pages_by_message(records)
+            )
             linking = drop_harmless_groups(
                 linking,
                 {r.id for r in records if not r.cues and not metas.get(r.id, {}).get("analysis_incomplete")},
@@ -567,6 +576,16 @@ class ClueHunterService:
                 etag=f'W/"graph-{etag_hash}"',
             )
             return self._snapshot
+
+    def _pages_by_message(self, records: list[MessageRecord]) -> dict[str, dict[str, str]]:
+        shared = self.store.list_shared_pages()
+        pages: dict[str, dict[str, str]] = {}
+        for rec in records if shared else []:
+            for target in extract_link_targets_from_record(rec):
+                found = shared.get(normalize_link_target(target)[2])
+                if found:
+                    pages.setdefault(rec.id, {}).update(found)
+        return pages
 
     def invalidate_cache(self) -> None:
         with self._state_lock:
@@ -837,6 +856,9 @@ class ClueHunterService:
         for key in ("url_defanged", "final_url_defanged"):
             if data.get(key):
                 data[key] = _remask_url(str(data[key]))
+        fingerprints, age = data.get("page_fingerprints") or [], data.get("domain_age_days")
+        if fingerprints and not (age is not None and age > 365):  # scammers copy genuine pages, so say nothing on old sites
+            data["same_page_sites"] = len(self.store.find_page_copies(fingerprints, site=registered_domain(_link_host(data))))
         data["redirect_chain_defanged"] = [_remask_url(str(u)) for u in data.get("redirect_chain_defanged") or []]
         return LinkAnalysisOut.model_validate(data)
 
@@ -849,6 +871,23 @@ class ClueHunterService:
         if not self._opens_pages or (self._opener is not None and not self._opener.awake):
             return False
         return cached_row.get("sandbox_mode") == "passive_sandbox" and bool(cached_row.get("is_shortener"))
+
+    def _blocklist_is_due(self, cached_row: dict[str, Any]) -> bool:
+        """New scam sites reach blocklists hours or days late, so ask again about saved results once a day."""
+        if cached_row.get("fixture") or cached_row.get("blocked_by") or not self.live_lookup.allow_live:
+            return False
+        checked_at = str(cached_row.get("blocklist_checked_at") or "")
+        return checked_at < (datetime.now(timezone.utc) - BLOCKLIST_RECHECK_AFTER).isoformat()
+
+    def _is_newly_blocked(self, digest: str, cached_row: dict[str, Any]) -> bool:
+        if not self._blocklist_is_due(cached_row):
+            return False
+        hosts = {_link_host(cached_row), str(cached_row.get("domain_defanged") or "").replace("[.]", ".")}
+        if any(self.live_lookup.feed_check(host).get("listed") for host in sorted(hosts)):
+            return True
+        cached_row["blocklist_checked_at"] = datetime.now(timezone.utc).isoformat()
+        self.store.update_link_payload(digest, cached_row)
+        return False
 
     def _load_cached_links_for_record(self, rec: MessageRecord) -> tuple[list[LinkAnalysisOut], bool]:
         targets = extract_link_targets_from_record(rec)
@@ -869,7 +908,7 @@ class ClueHunterService:
             if row is None:
                 missing_or_upgradeable = True
                 continue
-            if self._needs_recheck(row):
+            if self._needs_recheck(row) or self._blocklist_is_due(row):
                 missing_or_upgradeable = True
             try:
                 out.append(self._to_link_out(row, cached=True))
@@ -896,7 +935,11 @@ class ClueHunterService:
         canonical, host, digest = normalize_link_target(raw_target)
         if not force_refresh:
             cached_row = self.store.get_link_analysis(digest)
-            if cached_row is not None and not self._needs_recheck(cached_row):
+            if (
+                cached_row is not None
+                and not self._needs_recheck(cached_row)
+                and not self._is_newly_blocked(digest, cached_row)
+            ):
                 return self._to_link_out(cached_row, cached=True), False
 
         if server_funded and sarvam_client is not None and not self.limiter.consume_server_quota():
@@ -915,6 +958,7 @@ class ClueHunterService:
             use_cache=use_cache,
             active_runner=self._active_sandbox_runner,
             urlscan_http_client=self._urlscan_http_client,
+            find_copies=lambda pages, site: list(self.store.find_page_copies(pages, site=site).values()),
         )
         # Keep only verdicts the AI took part in, so an outage does not freeze a rule-only answer forever
         if persist_to_store and (result.ai_analyzed or result.fixture):
@@ -925,7 +969,11 @@ class ClueHunterService:
                 risk_level=result.risk_level,
                 payload=result.model_dump(),
                 analyzed_at=result.analyzed_at,
+                site=registered_domain(_link_host(result.model_dump())),
+                page_fingerprints=result.page_fingerprints,
             )
+            if result.page_fingerprints:
+                self.invalidate_cache()  # the page can join this message to others in the graph
         return self._to_link_out(result, cached=False), True
 
     def _ensure_links_analyzed_for_record(
@@ -1257,7 +1305,11 @@ class ClueHunterService:
 
         if not force_refresh:
             cached_row = self.store.get_link_analysis(digest)
-            if cached_row is not None and not self._needs_recheck(cached_row):
+            if (
+                cached_row is not None
+                and not self._needs_recheck(cached_row)
+                and not self._blocklist_is_due(cached_row)
+            ):
                 return self._to_link_out(cached_row, cached=True)
 
         self._enforce_ip_rate_limit(client_ip)

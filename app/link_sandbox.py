@@ -3,7 +3,7 @@
 Default mode (``passive_sandbox``):
 - Never opens or contacts the scammer's server directly.
 - Runs deterministic URL deception checks (shorteners, brand lookalikes, punycode, APK lures, suspicious TLDs),
-  passive RDAP domain age + registrar lookup, passive Certificate Transparency (crt.sh), local phishing feeds,
+  passive RDAP domain age + registrar lookup, passive Certificate Transparency (crt.sh), Cloudflare's blocklist,
   and optional passive urlscan.io search index lookups.
 - Synthesizes a plain-English risk verdict via Sarvam-105B inside a prompt-injection fence, with a hard
   deterministic risk floor so hostile webpage/URL text can never downgrade a clear threat.
@@ -49,10 +49,11 @@ RiskLevel = Literal["high", "medium", "low"]
 SandboxMode = Literal["passive_sandbox", "active_sandbox"]
 
 # Raise this when the link rules change, so results saved under the old rules are worked out again.
-RULES_VERSION = 2
+RULES_VERSION = 3
 SHORTENER_FLAG = "Uses a URL shortener that hides the real destination website."
 
 _RISK_ORDER: dict[RiskLevel, int] = {"low": 0, "medium": 1, "high": 2}
+_FINGERPRINT_RE = re.compile(r"[0-9a-f]{32}")
 _FENCE_RE = re.compile(r"<\s*/?\s*UNTRUSTED_LINK_EVIDENCE\s*>", re.IGNORECASE)
 
 # High-value Indian financial, government, courier, and utility brands frequently impersonated in scams
@@ -244,6 +245,9 @@ class LinkAnalysisResult(BaseModel):
     page_title: str | None = None
     page_summary: str | None = None
     page_note: str | None = None
+    page_fingerprints: list[str] = Field(default_factory=list)
+    blocked_by: str | None = None
+    blocklist_checked_at: str | None = None
     rules_version: int = RULES_VERSION
     form_flags: list[str] = Field(default_factory=list)
     red_flags: list[str] = Field(default_factory=list)
@@ -723,8 +727,13 @@ def analyze_link_in_sandbox(
     use_cache: bool = True,
     active_runner: Callable[..., dict[str, Any]] | None = None,
     urlscan_http_client: httpx.Client | None = None,
+    find_copies: Callable[[list[str], str], list[str]] | None = None,
 ) -> LinkAnalysisResult:
-    """Run hybrid sandbox link analysis (static + passive RDAP/CT/urlscan + optional isolated worker + Sarvam-105B)."""
+    """Run hybrid sandbox link analysis (static + passive RDAP/CT/urlscan + optional isolated worker + Sarvam-105B).
+
+    ``find_copies`` takes a page's fingerprints and its website, and returns the risk levels of earlier results for
+    the same page on other websites.
+    """
     canonical_url, host, target_sha = normalize_link_target(raw_target)
     static_info = inspect_url_statically(canonical_url, host)
     red_flags: list[str] = list(static_info["red_flags"])
@@ -799,7 +808,13 @@ def analyze_link_in_sandbox(
         page_note = f"It then sent us on to {defang_url(last_host)}, so we could not read its own page."
     elif isinstance(active_result.get("signals"), dict):
         signals = active_result["signals"]
+    page_fingerprints: list[str] = []
     if signals:
+        if not is_well_known_site(final_host):
+            found = signals.get("page_fingerprints")
+            page_fingerprints = [
+                f for f in (found if isinstance(found, list) else []) if isinstance(f, str) and _FINGERPRINT_RE.fullmatch(f)
+            ][:2]
         page_text = str(signals.get("visible_text_snippet") or "")[:1_200]
         if signals.get("page_title"):
             page_title = mask_text_identifiers(str(signals["page_title"]), test_mode=True, defang_urls=True)
@@ -819,11 +834,13 @@ def analyze_link_in_sandbox(
             red_flags.append(page_note)
             risk_points += 1
 
-    # Step 2: Passive RDAP + Certificate Transparency + feed + optional passive urlscan search (on destination host)
+    # Step 2: Passive RDAP + Certificate Transparency + blocklist + optional passive urlscan search (on destination host)
     lookup_host = final_host
     rdap: dict[str, Any] = {}
     certs: dict[str, Any] = {}
-    feed: dict[str, Any] = {}
+    blocked_by: str | None = None
+    blocked_host = ""
+    blocklist_checked_at: str | None = None
     urlscan: dict[str, Any] = {"available": False, "matches": 0}
 
     is_ip_host = False
@@ -834,10 +851,10 @@ def analyze_link_in_sandbox(
         pass
 
     if not is_ip_host:
-        with ThreadPoolExecutor(max_workers=4) as pool:
+        with ThreadPoolExecutor(max_workers=5) as pool:
             rdap_fut = pool.submit(lookup_service.rdap_lookup, lookup_host, use_cache=use_cache)
             cert_fut = pool.submit(lookup_service.cert_lookup, lookup_host, use_cache=use_cache)
-            feed_fut = pool.submit(lookup_service.feed_check, lookup_host)
+            blocklist_futs = {h: pool.submit(lookup_service.feed_check, h) for h in dict.fromkeys((lookup_host, host))}
             us_fut = (
                 pool.submit(
                     _passive_urlscan_search,
@@ -850,7 +867,12 @@ def analyze_link_in_sandbox(
             )
             rdap = rdap_fut.result()
             certs = cert_fut.result()
-            feed = feed_fut.result()
+            for checked_host, future in blocklist_futs.items():
+                answer = future.result()
+                if answer.get("listed") and not blocked_by:
+                    blocked_by = str((answer.get("feeds_checked") or ["A phishing blocklist"])[0])
+                    blocked_host = checked_host
+            blocklist_checked_at = datetime.now(timezone.utc).isoformat()
             if us_fut is not None:
                 urlscan = us_fut.result()
 
@@ -900,24 +922,35 @@ def analyze_link_in_sandbox(
             impersonated_brand = impersonated_brand or claimed_brand
             risk_points += 3
 
-    # Check shared SANs across suspicious domains in CT logs
+    # Password boxes and forms that post to a Telegram bot belong to scam kits. Shops only use one for "call me back".
+    if signals.get("sends_to_telegram_bot") and not trusted_official:
+        red_flags.append("The page sends what visitors type to a Telegram chat, as many phishing kits do.")
+        risk_points += 5 if form_flags else 3
+
+    # Scammers copy one page to many addresses. They also copy real banks, so a match says nothing against an old site.
+    if page_fingerprints and find_copies is not None and not is_established:
+        if "high" in find_copies(page_fingerprints, registered_domain(final_host)):
+            red_flags.append("The page is built like one on another website that we rated high risk.")
+            risk_points += 2
+
+    # Other websites on the same certificate. A site's own subdomains (streak.zerodha.com) are not other websites.
     if cert_list and not trusted_official:
         all_sans = {
-            san
+            registered_domain(san)
             for c in cert_list
             if isinstance(c, dict)
             for san in (c.get("san_domains") or [])
-            if isinstance(san, str) and san != lookup_host
-        }
+            if isinstance(san, str)
+        } - {registered_domain(lookup_host)}
         if len(all_sans) >= 2:
             red_flags.append(
-                f"TLS certificate is shared with {len(all_sans)} other domain(s) (common in multi-domain scam clusters)."
+                f"TLS certificate is shared with {len(all_sans)} other websites (common in multi-domain scam clusters)."
             )
             risk_points += 2
 
-    feed_listed = bool(feed.get("listed"))
+    feed_listed = blocked_by is not None
     if feed_listed:
-        red_flags.append("Domain appears on a phishing/scam threat feed.")
+        red_flags.append(f"{blocked_by} blocks {defang_url(blocked_host)} as a harmful website.")
         risk_points += 5
 
     urlscan_malicious = int(urlscan.get("malicious_hits") or 0)
@@ -1055,6 +1088,9 @@ def analyze_link_in_sandbox(
             else None
         ),
         page_note=page_note,
+        page_fingerprints=page_fingerprints,
+        blocked_by=blocked_by,
+        blocklist_checked_at=blocklist_checked_at,
         form_flags=form_flags,
         red_flags=red_flags,
         ai_findings=[

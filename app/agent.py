@@ -103,7 +103,7 @@ AVAILABLE ACTIONS:
 - "find_similar_script": argument must be an allowed message ID (e.g. "S-024"). Finds messages with matching cue tactics.
 - "rdap_lookup": argument must be an allowed non-shortener domain. Gets registration date and registrar (and finds other messages registered within 48h at the same registrar).
 - "cert_lookup": argument must be an allowed non-shortener domain. Gets TLS certificate SANs/fingerprints (and finds other messages whose domains share a certificate).
-- "feed_check": argument must be an allowed domain/url/apk_link. Checks passive phishing feed cache.
+- "feed_check": argument must be an allowed domain/url/apk_link. Asks whether Cloudflare blocks the site as phishing or malware.
 - "finish": ends the hunt. Put a concise, neutral 1-2 sentence campaign summary in "argument".
 
 OUTPUT FORMAT:

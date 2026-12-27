@@ -2,7 +2,8 @@
 
 Implements docs/PLAN.md Section 5 exactly:
 - Strong: same UPI ID, phone number, or non-shortener domain -> links two messages alone.
-- Medium: domains share a TLS certificate, OR share a registrar and were registered within 48h
+- Medium: domains share a TLS certificate, OR share a registrar and were registered within 48h, OR the links open
+          pages built the same way (scam kits are sold to many people, so this proves no shared operator)
           -> requires a second medium signal OR a matching script (weak) signal.
 - Weak:   same script (matching cues in a similar order) -> never links by itself.
 - Ignored: URL shorteners, official bank/government domains, shared platforms (YouTube, WhatsApp),
@@ -38,6 +39,9 @@ RDAP_TIMING_WINDOW_HOURS = 48.0
 # its first few messages instead of to each other: the same campaign, without millions of lines.
 MAX_FULLY_LINKED = 40
 HUB_MESSAGES = 5
+
+
+PagesByMessage = dict[str, dict[str, str]]  # message ID -> fingerprint of a page its links open -> that page's website
 
 
 class EvidenceItem(BaseModel):
@@ -212,6 +216,7 @@ def evaluate_pair(
     *,
     rdap_by_domain: dict[str, dict],
     certs_by_domain: dict[str, dict],
+    pages_by_message: PagesByMessage | None = None,
 ) -> LinkEdge | None:
     """Apply deterministic Strong / Medium / Weak / Ignored linking rules to a message pair."""
     strong_items: list[EvidenceItem] = []
@@ -308,6 +313,25 @@ def evaluate_pair(
                                 fixture=is_fix,
                             )
                         )
+
+    # 2c. Links that open copies of one page. A page has two fingerprints, but matching on both is still one signal.
+    pages_a = (pages_by_message or {}).get(rec_a.id) or {}
+    pages_b = (pages_by_message or {}).get(rec_b.id) or {}
+    copies = sorted((pages_a[fp], pages_b[fp]) for fp in pages_a.keys() & pages_b.keys())
+    if copies:
+        site_a, site_b = copies[0]
+        medium_items.append(
+            EvidenceItem(
+                strength="medium",
+                kind="same_page_build",
+                value=" and ".join(sorted({site_a, site_b})),
+                detail=(
+                    f"Both links open the same page on {site_a}"
+                    if site_a == site_b
+                    else f"The pages on {site_a} and {site_b} are built the same way (form fields with layout or files)"
+                ),
+            )
+        )
 
     # 3. Weak evidence: matching script (never links by itself)
     script_item = compute_script_match(rec_a, rec_b)
@@ -443,10 +467,11 @@ def _candidate_pairs(
     *,
     rdap_by_domain: dict[str, dict],
     certs_by_domain: dict[str, dict],
+    pages_by_message: PagesByMessage,
 ) -> list[tuple[int, int]]:
     """Return index pairs that share at least one linkable signal.
 
-    ``evaluate_pair`` can only link messages with a common UPI/phone/domain, certificate, or registrar, so
+    ``evaluate_pair`` can only link messages with a common UPI/phone/domain, certificate, registrar, or page, so
     bucketing on those keys gives the same campaigns as comparing every pair without the quadratic cost.
     """
     strong: dict[tuple[str, str], list[int]] = defaultdict(list)
@@ -455,6 +480,8 @@ def _candidate_pairs(
     listed_on_cert: dict[str, set[int]] = defaultdict(set)
     window = RDAP_TIMING_WINDOW_HOURS * 3600
     for idx, rec in enumerate(records):
+        for fingerprint in pages_by_message.get(rec.id) or {}:
+            strong[("page", fingerprint)].append(idx)
         for ind_type, values in _extract_strong_sets(rec).items():
             for value in values:
                 strong[(ind_type, value)].append(idx)
@@ -495,6 +522,7 @@ def link_records(
     *,
     lookup_service: LookupService | None = None,
     use_cache: bool = True,
+    pages_by_message: PagesByMessage | None = None,
 ) -> LinkingResult:
     """Deterministically link ``records`` into campaigns using Strong, Medium, and Weak rules."""
     service = lookup_service or LookupService(allow_live=False)
@@ -532,12 +560,16 @@ def link_records(
 
     ordered = sorted(records, key=lambda r: r.id)
     edges: list[LinkEdge] = []
-    for i, j in _candidate_pairs(ordered, rdap_by_domain=rdap_by_domain, certs_by_domain=certs_by_domain):
+    pages = pages_by_message or {}
+    for i, j in _candidate_pairs(
+        ordered, rdap_by_domain=rdap_by_domain, certs_by_domain=certs_by_domain, pages_by_message=pages
+    ):
         edge = evaluate_pair(
             ordered[i],
             ordered[j],
             rdap_by_domain=rdap_by_domain,
             certs_by_domain=certs_by_domain,
+            pages_by_message=pages,
         )
         if edge is not None:
             edges.append(edge)

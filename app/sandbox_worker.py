@@ -9,6 +9,7 @@ Executed via ``python -I -m app.sandbox_worker`` with stripped environment varia
 
 from __future__ import annotations
 
+import hashlib
 import http.client
 import ipaddress
 import json
@@ -52,6 +53,22 @@ _SCRIPT_JUMP_RE = re.compile(
     r"""\blocation(?:\.href)?\s*(?:=|\.(?:replace|assign)\()\s*["']((?:https?:)?/[^"'\s]+)["']""", re.IGNORECASE
 )
 _PHONE_RE = re.compile(r"\b(phone|mobile|whatsapp|contact[\s_-]?no)\b", re.IGNORECASE)
+_TELEGRAM_BOT_RE = re.compile(r"\bapi\.telegram\.org/bot", re.IGNORECASE)
+
+# What a page is built from. A scam kit is copied to many addresses with only its texts and colours changed.
+_LAYOUT_TAGS = frozenset(
+    "header nav main section article aside footer form fieldset label input select textarea button img video iframe "
+    "table ul ol h1 h2 h3 h4".split()
+)
+_CHANGING_PART_RE = re.compile(r"[0-9a-f]{8,}|\d+")  # version numbers and random codes in names
+_NOT_FILLED_IN = frozenset({"hidden", "submit", "button", "reset", "image", "search", "checkbox", "radio", "range", "color"})
+_SEARCH_FIELD_RE = re.compile(r"search|find|query|keyword|^[qs]$")
+_FILE_NAME_RE = re.compile(r".\.[a-z0-9]{2,5}$")
+# The WordPress login, the cPanel webmail login and the PDF viewer look the same on every website that uses them
+_SHARED_FORMS = frozenset({"wp-login.php", "webmail-logo.svg", "viewer.mjs"})
+MIN_FIELDS_AND_LAYOUT = 8
+MIN_FIELDS_AND_FILES = 5
+MAX_FINGERPRINT_PARTS = 400
 
 
 def apply_process_rlimits() -> None:
@@ -191,10 +208,15 @@ class _SanitizedHTMLParser(HTMLParser):
         self.script_count = 0
         self.script_text = ""
         self._in_script = False
+        self.uses_telegram_bot = False
+        self.field_names: set[str] = set()
+        self.file_names: set[str] = set()
+        self.layout: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         t = tag.lower()
         attr_map = {k.lower(): (v or "") for k, v in attrs}
+        self._note_build(t, attr_map)
         if t in {"script", "style", "noscript", "svg", "template"}:
             self._skip_depth += 1
             if t == "script":
@@ -256,6 +278,38 @@ class _SanitizedHTMLParser(HTMLParser):
                 if resolved not in self.apk_links and len(self.apk_links) < 5:
                     self.apk_links.append(resolved)
 
+    def _note_build(self, tag: str, attrs: dict[str, str]) -> None:
+        """Collect what the page is built from: form fields, file names and layout, never its texts."""
+        if tag in _LAYOUT_TAGS and self.layout[-1:] != [tag] and len(self.layout) < MAX_FINGERPRINT_PARTS:
+            self.layout.append(tag)
+        if tag in {"input", "select", "textarea"}:
+            kind = attrs.get("type", "").lower() or ("text" if tag == "input" else tag)
+            name = _stable_name(attrs.get("name") or attrs.get("id") or "")
+            if kind not in _NOT_FILLED_IN and not _SEARCH_FIELD_RE.search(name) and len(self.field_names) < MAX_FINGERPRINT_PARTS:
+                self.field_names.add(f"{kind}:{name}")
+        source = attrs.get("href" if tag == "link" else "action" if tag == "form" else "src", "")
+        if tag == "form" and _TELEGRAM_BOT_RE.search(source):
+            self.uses_telegram_bot = True
+        if tag in {"link", "script", "img", "form"} and source and not source.startswith(("data:", "blob:")):
+            name = _stable_name(urlparse(source).path.rstrip("/").rpartition("/")[2])
+            if _FILE_NAME_RE.search(name) and len(self.file_names) < MAX_FINGERPRINT_PARTS:
+                self.file_names.add(name)
+
+    def fingerprints(self) -> list[str]:
+        """Two copies of one page share at least one of these: fields with layout, or fields with file names.
+
+        Copies often differ in one of the two. Empty when a page has too little to tell it from unrelated ones.
+        """
+        fields = sorted(self.field_names)
+        if all(f.startswith("select:") for f in fields) or self.file_names & _SHARED_FORMS:
+            return []
+        builds = []
+        if len(fields) + len(self.layout) >= MIN_FIELDS_AND_LAYOUT:
+            builds.append(["layout", *fields, *self.layout])
+        if len(fields) + len(self.file_names) >= MIN_FIELDS_AND_FILES:
+            builds.append(["files", *fields, *sorted(self.file_names)])
+        return [hashlib.sha256("\n".join(parts).encode("utf-8", "replace")).hexdigest()[:32] for parts in builds]
+
     def handle_endtag(self, tag: str) -> None:
         t = tag.lower()
         if t == "script":
@@ -266,6 +320,8 @@ class _SanitizedHTMLParser(HTMLParser):
             self._in_title = False
 
     def handle_data(self, data: str) -> None:
+        if self._in_script and _TELEGRAM_BOT_RE.search(data):
+            self.uses_telegram_bot = True
         if self._in_script and len(self.script_text) < MAX_SCRIPT_CHARS:
             self.script_text += data[:MAX_SCRIPT_CHARS]
         if self._skip_depth > 0:
@@ -277,6 +333,10 @@ class _SanitizedHTMLParser(HTMLParser):
             self.title_parts.append(cleaned)
         elif sum(len(p) for p in self.text_parts) < MAX_VISIBLE_TEXT_CHARS:
             self.text_parts.append(cleaned)
+
+
+def _stable_name(name: str) -> str:
+    return _CHANGING_PART_RE.sub("#", name.strip().lower())[:80]
 
 
 def parse_html_signals(html_text: str, base_url: str) -> dict[str, Any]:
@@ -308,6 +368,8 @@ def parse_html_signals(html_text: str, base_url: str) -> dict[str, Any]:
         "has_phone_field": parser.has_phone_field,
         "form_actions": parser.form_actions,
         "apk_links_found": parser.apk_links,
+        "sends_to_telegram_bot": parser.uses_telegram_bot,
+        "page_fingerprints": parser.fingerprints(),
     }
 
 

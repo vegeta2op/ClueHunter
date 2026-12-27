@@ -12,12 +12,16 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 
 DEFAULT_FIXTURES_DIR = Path("data/fixtures")
 DEFAULT_LOOKUP_CACHE_DIR = Path(".cache/lookups")
 LOOKUP_TIMEOUT_SECONDS = 10.0
+BLOCKLIST_URL = "https://security.cloudflare-dns.com/dns-query"  # refuses names Cloudflare knows as phishing or malware
+BLOCKLIST_NAME = "Cloudflare"
+BLOCKLIST_TIMEOUT_SECONDS = 4.0
 
 # Per docs/PLAN.md Section 5: URL shorteners have no linking effect.
 IGNORED_URL_SHORTENERS: frozenset[str] = frozenset(
@@ -445,13 +449,38 @@ class LookupService:
                 client.close()
 
     def feed_check(self, domain_or_indicator: str) -> dict[str, Any]:
-        """Passive local/cached phishing feed check (never probes target host)."""
+        """Ask Cloudflare whether it blocks this website as phishing or malware.
+
+        Only the website's name is sent, and the website itself is never contacted. Sites of known organisations are
+        not asked about, so a mistake on Cloudflare's side can never turn a real bank into a scam. "Not listed" says
+        nothing about safety: new scam sites are usually missing.
+        """
         key = domain_or_indicator.strip().lower()
-        if key in self._feed_fixtures:
-            return {**self._feed_fixtures[key], "query": key, "fixture": True}
-        return {
-            "query": key,
-            "listed": False,
-            "feeds_checked": ["local_passive_fixture"],
-            "fixture": key.endswith(".example"),
-        }
+        host = normalize_lookup_domain((urlparse(key if "://" in key else f"//{key}").hostname) or "")
+        for known in (key, host):
+            if known in self._feed_fixtures:
+                return {**self._feed_fixtures[known], "query": key, "fixture": True}
+        result = {"query": key, "listed": False, "feeds_checked": [], "fixture": host.endswith(".example")}
+        if result["fixture"] or not self.allow_live or is_well_known_site(host):
+            return result
+        try:
+            validate_domain_for_lookup(host)
+        except ValueError:
+            return result
+        client, own = self._get_client()
+        try:
+            resp = client.get(
+                BLOCKLIST_URL,
+                params={"name": host, "type": "A"},
+                headers={"Accept": "application/dns-json"},
+                timeout=BLOCKLIST_TIMEOUT_SECONDS,
+            )
+            resp.raise_for_status()
+            answers = resp.json().get("Answer") or []
+            listed = any(isinstance(a, dict) and a.get("data") == "0.0.0.0" for a in answers)
+            return {**result, "listed": listed, "feeds_checked": [BLOCKLIST_NAME]}
+        except (httpx.HTTPError, ValueError, AttributeError, TypeError) as exc:
+            return {**result, "error": f"Blocklist check failed: {type(exc).__name__}"}
+        finally:
+            if own:
+                client.close()

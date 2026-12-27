@@ -227,6 +227,24 @@ def test_a_short_link_that_was_followed_to_an_old_harmless_site_is_fine() -> Non
     assert not any("hides the real destination" in flag for flag in result.red_flags)
 
 
+def test_a_sites_own_subdomains_are_not_other_websites_on_its_certificate() -> None:
+    """zerodha.com was "some risk" because its certificates also name streak.zerodha.com and others."""
+
+    class Certificates(Lookups):
+        names: list[str] = []
+
+        def cert_lookup(self, domain: str, **_: Any) -> dict[str, Any]:
+            return {"certificates": [{"san_domains": self.names}]}
+
+    def flags(*names: str) -> list[str]:
+        lookups = Certificates(4000)
+        lookups.names = ["acme.in", *names]
+        return analyze_link_in_sandbox("https://acme.in/", lookup_service=lookups, allow_live_passive=False).red_flags  # type: ignore[arg-type]
+
+    assert flags("mail.acme.in", "shop.acme.in", "a.b.acme.in") == []
+    assert any("shared with 2 other websites" in f for f in flags("evil-one.in", "www.evil-one.in", "evil-two.in"))
+
+
 def test_an_old_shop_may_take_cards_but_a_new_site_may_not() -> None:
     page = "<title>Checkout</title><form><input type=password><input name=card_number></form>"
     assert _check(page, age=3000).risk_level == "low"
