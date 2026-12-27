@@ -371,3 +371,53 @@ def test_dual_view_tasteskill_ui_audit_and_google_only_controls(tmp_path: Path) 
     assert "100dvh" in css
     assert '[data-theme="dark"]' in css
     assert "#000000" not in css.lower()  # tasteskill.dev: zero pure black
+
+
+def test_optional_local_basic_auth_gate_and_health_exemption(tmp_path: Path) -> None:
+    app = create_app(
+        store=ClueStore(":memory:"),
+        sarvam_client=_mock_sarvam(tmp_path),
+        basic_auth_username="localadmin",
+        basic_auth_password="super-local-password",
+    )
+    client = TestClient(app)
+
+    # Health & readiness probes stay exempt so Docker HEALTHCHECK works cleanly
+    assert client.get("/health").status_code == 200
+    assert client.get("/ready").status_code == 200
+
+    # UI and API routes reject unauthenticated requests with RFC 7617 WWW-Authenticate header
+    r_no_auth = client.get("/")
+    assert r_no_auth.status_code == 401
+    assert 'Basic realm="ClueHunter"' in r_no_auth.headers.get("www-authenticate", "")
+    assert r_no_auth.json()["error"]["code"] == "BASIC_AUTH_REQUIRED"
+    assert client.get("/api/graph").status_code == 401
+
+    # Wrong credentials or malformed base64 rejected
+    wrong_hdr = {"Authorization": "Basic " + base64.b64encode(b"localadmin:wrongpass").decode()}
+    assert client.get("/api/graph", headers=wrong_hdr).status_code == 401
+    assert client.get("/api/graph", headers={"Authorization": "Basic !!!not-base64!!!"}).status_code == 401
+
+    # Valid Basic Auth unlocks UI, API, and POST /api/analyze directly
+    good_hdr = {"Authorization": "Basic " + base64.b64encode(b"localadmin:super-local-password").decode()}
+    assert client.get("/", headers=good_hdr).status_code == 200
+    assert client.get("/api/graph", headers=good_hdr).status_code == 200
+
+    r_an = client.post(
+        "/api/analyze",
+        data={"consent": "true", "source_type": "text", "text": "Local self-hosted check kyc.help@fakebank"},
+        headers=good_hdr,
+    )
+    assert r_an.status_code == 200
+    assert r_an.json()["auth_mode"] == "basic_auth"
+
+
+def test_partial_basic_auth_env_stays_disabled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CLUEHUNTER_BASIC_AUTH_USERNAME", "onlyuser")
+    monkeypatch.delenv("CLUEHUNTER_BASIC_AUTH_PASSWORD", raising=False)
+    cfg = Settings.from_env()
+    assert cfg.basic_auth_enabled is False
+
+    client = TestClient(create_app(settings=cfg, store=ClueStore(":memory:"), sarvam_client=_mock_sarvam(tmp_path)))
+    assert client.get("/").status_code == 200
+

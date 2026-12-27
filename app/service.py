@@ -475,6 +475,7 @@ class ClueHunterService:
         demo_passcode: str | None,
         session_user: UserOut | None = None,
         device_id: str | None = None,
+        basic_auth_ok: bool = False,
         require_auth: bool,
     ) -> tuple[SarvamClient, bool, str]:
         cleaned_byok = (byok_key or "").strip()
@@ -502,6 +503,9 @@ class ClueHunterService:
 
         if session_user is not None:
             return self.server_sarvam, False, "session"
+
+        if basic_auth_ok:
+            return self.server_sarvam, False, "basic_auth"
 
         if require_auth and device_id:
             return self.server_sarvam, False, "guest"
@@ -1103,6 +1107,7 @@ class ClueHunterService:
         demo_passcode: str | None,
         session_user: UserOut | None = None,
         device_id: str | None = None,
+        basic_auth_ok: bool = False,
     ) -> AnalyzeResponse:
         if not consent:
             raise ValidationErrorAPI(
@@ -1121,6 +1126,7 @@ class ClueHunterService:
             demo_passcode=demo_passcode,
             session_user=session_user,
             device_id=norm_device_id,
+            basic_auth_ok=basic_auth_ok,
             require_auth=True,
         )
         try:

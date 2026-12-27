@@ -323,7 +323,7 @@ class AnalyzeResponse(BaseModel):
     dedup_hit: bool
     dedup_tier: Literal["content_sha256", "text_sha256"] | None = None
     submission_count: int
-    auth_mode: Literal["byok", "passcode", "session", "guest"]
+    auth_mode: Literal["byok", "passcode", "session", "guest", "basic_auth"]
     quota_remaining: int | None = None
     low_clarity_ocr: bool = False
     ocr_warnings: list[str] = Field(default_factory=list)

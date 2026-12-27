@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import hmac
 import json
 import logging
 import re
@@ -153,6 +155,30 @@ def validate_magic_bytes(data: bytes, extension: str) -> None:
         return
 
     raise ValueError(f"Unsupported extension '{ext}' for signature validation.")
+
+
+def verify_basic_auth_header(
+    authorization_header: str | None,
+    *,
+    expected_username: str,
+    expected_password: str,
+) -> bool:
+    """Validate an HTTP Basic Authorization header in constant time (RFC 7617)."""
+    if not authorization_header or not expected_username or not expected_password:
+        return False
+    parts = authorization_header.strip().split(" ", 1)
+    if len(parts) != 2 or parts[0].lower() != "basic":
+        return False
+    try:
+        decoded = base64.b64decode(parts[1].strip(), validate=True).decode("utf-8")
+    except Exception:
+        return False
+    if ":" not in decoded:
+        return False
+    provided_user, provided_pass = decoded.split(":", 1)
+    user_ok = hmac.compare_digest(provided_user.encode("utf-8"), expected_username.encode("utf-8"))
+    pass_ok = hmac.compare_digest(provided_pass.encode("utf-8"), expected_password.encode("utf-8"))
+    return user_ok and pass_ok
 
 
 def extract_client_ip(request: Request, *, trust_proxy_headers: bool = True) -> str:

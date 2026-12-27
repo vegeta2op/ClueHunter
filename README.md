@@ -7,7 +7,7 @@ ClueHunter is a passive scam-campaign investigation tool built in public for the
 | | |
 |---|---|
 | **Track** | Open Initiative — Sarvam Year-End Hackathon (25–30 Dec 2026) |
-| **Current stage** | **Day 3 Complete (27 Dec):** Public dual-mode Web App (**Simple View** for citizens + **Advanced View** forensic graph, Light/Dark themes following `tasteskill.dev` principles), **Google-only OAuth 2.0 + PKCE** sign-in, env-gated guest (`3/device`) & weekly (`15/week`) quotas, layered FastAPI backend, 40-sample live cache (`1.0000` precision / `0.8475` recall / `0.9174` F1), standard multi-arch `Dockerfile` (`151 MB`), and **169 automated tests** |
+| **Current stage** | **Day 3 Complete (27 Dec):** Public dual-mode Web App (**Simple View** for citizens + **Advanced View** forensic graph, Light/Dark themes following `tasteskill.dev` principles), **Google-only OAuth 2.0 + PKCE** sign-in, optional local **HTTP Basic Auth**, env-gated guest (`3/device`) & weekly (`15/week`) quotas, layered FastAPI backend, 40-sample live cache (`1.0000` precision / `0.8475` recall / `0.9174` F1), standard multi-arch `Dockerfile` (`151 MB`), and **171 automated tests** |
 | **Next (Days 4–5)** | Deploy standard Docker image to a public HTTPS URL & verify on mobile data, submit Sarvam Product Feedback form (`+10 pts`), record 90s demo video (`+10 pts`), feature freeze **29 Dec 8 pm IST** |
 | **Docs & Logs** | [`docs/PLAN.md`](docs/PLAN.md) · [`docs/day1.md`](docs/day1.md) · [`docs/day2.md`](docs/day2.md) · [`docs/day3_plan.md`](docs/day3_plan.md) · [`docs/day3.md`](docs/day3.md) · [`docs/FUTURE_ROADMAP.md`](docs/FUTURE_ROADMAP.md) |
 | **Live demo / Video** | Local Web UI & Docker verified (`docker compose up`); public HTTPS link pending host deploy; 90s demo video scheduled for 29 Dec |
@@ -22,6 +22,7 @@ The web UI ([`web/index.html`](web/index.html), [`web/styles.css`](web/styles.cs
 ## Google Sign-In & Optional Abuse-Prevention Limits
 
 - **Google-only accounts (`app/auth.py`):** Normal users sign in or sign up with **Google OAuth 2.0 + PKCE (`S256`)** — no local email/password forms and no passwords stored anywhere in SQLite. Server sessions are stored as SHA-256 digests in SQLite and issued in `HttpOnly; SameSite=Lax` cookies (`Secure` automatically over HTTPS). Signed-in users keep their saved `Simple` / `Advanced` view preference and private masked check history (`/api/auth/history`).
+- **Optional HTTP Basic Auth for local/self-hosted installs:** Set both `CLUEHUNTER_BASIC_AUTH_USERNAME` and `CLUEHUNTER_BASIC_AUTH_PASSWORD` to put the whole local app behind standard browser HTTP Basic Auth (constant-time `hmac.compare_digest` check; `/health` and `/ready` stay exempt so Docker healthchecks keep working). Leave unset for normal public access.
 - **Env-gated quotas (enforced only when set):** All usage limits are controlled by environment variables. When omitted or empty, ClueHunter runs with **no limits** for local or self-hosted deployments. For public demo deployments, set them to prevent API credit abuse:
   - `CLUEHUNTER_GUEST_DEVICE_QUOTA=3` — caps unauthenticated guest checks at **3 per device** (`IP + Device ID`, anchored by an `HttpOnly` `cluehunter_device` cookie so clearing `localStorage` does not reset the count; optional `CLUEHUNTER_GUEST_IP_CAP=6` prevents rotating IDs on a single IP while allowing family devices on shared Wi-Fi).
   - `CLUEHUNTER_USER_WEEKLY_QUOTA=15` — caps Google-signed-in users at **15 checks per ISO week** (resets Monday 00:00 UTC).
@@ -138,7 +139,7 @@ pip install -e ".[dev]"
 # Run the web server locally
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 
-# Run all 169 automated tests offline (~3.3s, zero API keys required)
+# Run all 171 automated tests offline (~3.4s, zero API keys required)
 pytest -v
 ```
 
@@ -154,6 +155,7 @@ pytest -v
 | `CLUEHUNTER_USER_WEEKLY_QUOTA` | *(unset = unlimited)* | Set (e.g. `15`) to cap Google-signed-in users per ISO week (resets Monday UTC) |
 | `CLUEHUNTER_RATE_LIMIT_MAX` / `_WINDOW_S` | *(unset = unlimited)* / `60` | Optional per-IP sliding-window burst limit on live API calls |
 | `CLUEHUNTER_DAILY_SERVER_CAP` | *(unset = unlimited)* | Optional global daily UTC cap on server-funded Sarvam calls (BYOK bypasses) |
+| `CLUEHUNTER_BASIC_AUTH_USERNAME` / `_PASSWORD` | *(unset = disabled)* | Optional single-user HTTP Basic Auth gate for local / private self-hosted runs (`/health` & `/ready` stay exempt) |
 | `CLUEHUNTER_UPLOAD_PASSCODE` | *(empty)* | Optional passcode unlocking server-funded uploads alongside Google Sign-In & BYOK |
 | `CLUEHUNTER_COOKIE_SECURE` | `0` *(auto on HTTPS)* | Force `Secure` attribute on session & device cookies |
 | `CLUEHUNTER_TEST_MODE` | `1` (web) / `0` (CLI) | Accepts synthetic `+91 00000 00XXX` phones |
@@ -232,7 +234,7 @@ ClueHunter/
 ├── eval/
 │   ├── score.py              # Pairwise precision/recall/F1 vs exact baseline
 │   └── benchmark.py          # 40-sample cache builder + compression/codec/reasoning benchmarks
-└── tests/                    # 169 automated unit, auth/quota, API, security, and E2E tests
+└── tests/                    # 171 automated unit, auth/quota, API, security, and E2E tests
 ```
 
 ## Known Limitations & Safety

@@ -45,7 +45,7 @@ from app.schemas import (
     WarningRequest,
     WarningResponse,
 )
-from app.security import CSP_POLICY, configure_logger, extract_client_ip
+from app.security import CSP_POLICY, configure_logger, extract_client_ip, verify_basic_auth_header
 from app.service import ALLOWED_MEDIA_FILENAME_RE, ClueHunterService, ServiceError
 from app.storage import ClueStore
 
@@ -165,6 +165,8 @@ def create_app(
     eval_summary_path: Path | None = None,
     benchmark_summary_path: Path | None = None,
     upload_passcode: str | None = None,
+    basic_auth_username: str | None = None,
+    basic_auth_password: str | None = None,
     google_client_id: str | None = None,
     google_client_secret: str | None = None,
     google_redirect_uri: str | None = None,
@@ -202,6 +204,10 @@ def create_app(
         overrides["benchmark_summary_path"] = benchmark_summary_path
     if upload_passcode is not None:
         overrides["upload_passcode"] = upload_passcode
+    if basic_auth_username is not None:
+        overrides["basic_auth_username"] = basic_auth_username
+    if basic_auth_password is not None:
+        overrides["basic_auth_password"] = basic_auth_password
     if google_client_id is not None:
         overrides["google_client_id"] = google_client_id
     if google_client_secret is not None:
@@ -239,7 +245,12 @@ def create_app(
 
     secrets_to_scrub = tuple(
         s
-        for s in (cfg.upload_passcode, cfg.google_client_secret, service.server_sarvam.api_key)
+        for s in (
+            cfg.upload_passcode,
+            cfg.basic_auth_password,
+            cfg.google_client_secret,
+            service.server_sarvam.api_key,
+        )
         if s and len(s) >= 6
     )
     logger = configure_logger(
@@ -289,12 +300,36 @@ def create_app(
 
     # ── Request Lifecycle, Observability & Security Headers Middleware ────────
 
+    _BASIC_AUTH_EXEMPT_PATHS = frozenset({"/health", "/ready"})
+
     @api.middleware("http")
     async def _request_lifecycle_middleware(request: Request, call_next):
         incoming_rid = (request.headers.get("x-request-id") or "").strip()
         rid = incoming_rid if _REQUEST_ID_SAFE_RE.match(incoming_rid) else uuid.uuid4().hex[:16]
         request.state.request_id = rid
+        request.state.basic_auth_ok = False
         t0 = time.perf_counter()
+
+        # Optional HTTP Basic Auth gate for local / private self-hosted deployments
+        if cfg.basic_auth_enabled and request.url.path not in _BASIC_AUTH_EXEMPT_PATHS and request.method != "OPTIONS":
+            ok = verify_basic_auth_header(
+                request.headers.get("authorization"),
+                expected_username=cfg.basic_auth_username,
+                expected_password=cfg.basic_auth_password,
+            )
+            if not ok:
+                duration_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+                service.metrics.record_http(401)
+                resp = _build_error_response(
+                    status_code=401,
+                    code="BASIC_AUTH_REQUIRED",
+                    message="Basic authentication required.",
+                    request_id=rid,
+                    headers={"WWW-Authenticate": 'Basic realm="ClueHunter", charset="UTF-8"'},
+                )
+                resp.headers["X-Process-Time-Ms"] = f"{duration_ms:.2f}"
+                return resp
+            request.state.basic_auth_ok = True
 
         try:
             response = await call_next(request)
@@ -868,6 +903,7 @@ def create_app(
             demo_passcode=x_demo_passcode,
             session_user=_current_user(request),
             device_id=effective_dev,
+            basic_auth_ok=bool(getattr(request.state, "basic_auth_ok", False)),
         )
         # Anchor device ID in HttpOnly cookie so clearing browser localStorage doesn't reset the 3-check guest allowance
         if result.auth_mode == "guest" and effective_dev and not request.cookies.get(DEVICE_COOKIE_NAME):

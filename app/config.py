@@ -62,6 +62,8 @@ class Settings(BaseModel):
     benchmark_summary_path: Path = Path("data/benchmark_summary.json")
 
     upload_passcode: str = ""
+    basic_auth_username: str = ""
+    basic_auth_password: str = ""
     google_client_id: str = ""
     google_client_secret: str = ""
     google_redirect_uri: str = ""
@@ -82,10 +84,22 @@ class Settings(BaseModel):
     max_text_chars: int = Field(default=20_000, ge=256, le=200_000)
     low_clarity_width_px: int = Field(default=360, ge=100, le=2000)
 
-    @field_validator("upload_passcode", "google_client_id", "google_client_secret", "google_redirect_uri", mode="before")
+    @field_validator(
+        "upload_passcode",
+        "basic_auth_username",
+        "basic_auth_password",
+        "google_client_id",
+        "google_client_secret",
+        "google_redirect_uri",
+        mode="before",
+    )
     @classmethod
     def _strip_passcode(cls, value: str | None) -> str:
         return (value or "").strip()
+
+    @property
+    def basic_auth_enabled(self) -> bool:
+        return bool(self.basic_auth_username and self.basic_auth_password)
 
     @field_validator("log_level", mode="before")
     @classmethod
@@ -99,6 +113,8 @@ class Settings(BaseModel):
         return cls(
             db_path=Path(os.getenv("CLUEHUNTER_DB_PATH") or str(DEFAULT_DB_PATH)),
             upload_passcode=os.getenv("CLUEHUNTER_UPLOAD_PASSCODE", "").strip(),
+            basic_auth_username=os.getenv("CLUEHUNTER_BASIC_AUTH_USERNAME", "").strip(),
+            basic_auth_password=os.getenv("CLUEHUNTER_BASIC_AUTH_PASSWORD", "").strip(),
             google_client_id=os.getenv("GOOGLE_CLIENT_ID", "").strip(),
             google_client_secret=os.getenv("GOOGLE_CLIENT_SECRET", "").strip(),
             google_redirect_uri=os.getenv("GOOGLE_REDIRECT_URI", "").strip(),
