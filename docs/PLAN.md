@@ -110,7 +110,7 @@ One record per message:
 
 | Strength | Evidence | Effect |
 |---|---|---|
-| Strong | Same UPI ID, phone number or domain | Links two messages alone |
+| Strong | Same UPI ID, phone number, email address or domain | Links two messages alone, but a group with no warning sign in any message is not a campaign |
 | Medium | Domains share a certificate, or share a registrar and were registered within 48 hours | Needs a second medium signal or a script match |
 | Weak | Same script: matching cues in a similar order | Never links by itself |
 | Ignored | URL shorteners, shared hosting, common registrars alone | No effect |

@@ -282,6 +282,25 @@ class MessageLinkAnalysisResponse(BaseModel):
     links: list[LinkAnalysisOut] = Field(default_factory=list)
 
 
+class SeenBeforeOut(BaseModel):
+    """How often other people sent in the same or a similar message. Counts only, and demo messages never count."""
+
+    other_people: int = Field(default=0, description="Other people who sent in this same message.")
+    since: str | None = Field(
+        default=None, description="Day it was first sent in. Left out for one other person, whom a date could give away."
+    )
+    similar_messages: int = Field(
+        default=0, description="Other people's messages that share a clue with this one or have nearly the same wording."
+    )
+
+
+class SenderOut(BaseModel):
+    """The sender an email shows. Senders can be faked, so no warnings never means it is genuine."""
+
+    address: str = Field(description="Masked sender address.")
+    warnings: list[str] = Field(default_factory=list)
+
+
 class MessageDetailResponse(BaseModel):
     id: str
     source_type: Literal["text", "screenshot", "audio"]
@@ -308,6 +327,8 @@ class MessageDetailResponse(BaseModel):
     )
     redacted: bool = Field(default=False, description="Text is hidden because the viewer did not submit it.")
     can_delete: bool = False
+    seen_before: SeenBeforeOut | None = Field(default=None, description="Left out when the text is hidden from the viewer.")
+    sender: SenderOut | None = Field(default=None, description="Only for emails, and only for whoever can read the text.")
 
 
 class DeleteResponse(BaseModel):

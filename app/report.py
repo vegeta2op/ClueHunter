@@ -41,6 +41,12 @@ def mask_upi(upi: str) -> str:
     return f"{prefix}•••@{psp}"
 
 
+def mask_email(address: str) -> str:
+    """Keep the first letter and the domain, which shows where a mail came from without naming a person."""
+    local, _, host = address.strip().rpartition("@")
+    return f"{local[:1]}•••@{host}"
+
+
 def defang_url(url_or_domain: str) -> str:
     """Render a URL or domain non-clickable as plain text (hxxp/hxxps + [.])."""
     defanged = _URL_SCHEME_RE.sub(lambda m: m.group(0).lower().replace("http", "hxxp"), url_or_domain)
@@ -70,7 +76,7 @@ _CURRENCY_RE = re.compile(r"(?:\brs\b|\binr\b|₹|rupees)", re.IGNORECASE)
 
 def _mask_personal_numbers(text: str) -> str:
     """Mask emails, PAN cards, Aadhaar/card/account numbers, and one-time codes (ASCII or Indic digits)."""
-    masked = _EMAIL_RE.sub(lambda m: f"{m.group(1)[0]}•••@{m.group(2)}", text)
+    masked = _EMAIL_RE.sub(lambda m: mask_email(m.group(0)), text)
     masked = _PAN_CARD_RE.sub(lambda m: f"{m.group(0)[:2]}•••••••{m.group(0)[-1]}", masked)
 
     ascii_text = normalize_unicode_digits(masked)  # same length, so spans line up with ``masked``
@@ -95,6 +101,8 @@ def mask_indicator(indicator: Indicator, *, defang: bool = False) -> dict[str, s
         value = mask_phone(indicator.value)
     elif indicator.type == "upi":
         value = mask_upi(indicator.value)
+    elif indicator.type == "email":
+        value = mask_email(indicator.value)
     elif defang and indicator.type in {"url", "apk_link", "domain"}:
         value = public_url(indicator.value)
     else:

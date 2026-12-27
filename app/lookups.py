@@ -41,7 +41,7 @@ IGNORED_URL_SHORTENERS: frozenset[str] = frozenset(
 OFFICIAL_ROOTS: frozenset[str] = frozenset(
     {
         "bank.in", "gov.in", "nic.in",
-        "sbi.co.in", "onlinesbi.sbi", "bank.sbi", "hdfcbank.com", "icicibank.com", "axisbank.com", "kotak.com",
+        "sbi.co.in", "onlinesbi.sbi", "bank.sbi", "sbicard.com", "hdfcbank.com", "icicibank.com", "axisbank.com", "kotak.com",
         "canarabank.com", "pnbindia.in", "bankofbaroda.in", "unionbankofindia.co.in", "rbi.org.in",
         "npci.org.in", "paytm.com", "phonepe.com", "irctc.co.in",
         "delhivery.com", "bluedart.com", "dtdc.in", "dtdc.com",
@@ -57,6 +57,19 @@ SHARED_PLATFORM_ROOTS: frozenset[str] = frozenset(
         "facebook.com", "fb.com", "instagram.com", "x.com", "twitter.com", "linkedin.com",
         "gmail.com", "outlook.com", "yahoo.com", "microsoft.com", "apple.com", "forms.gle", "g.co",
         "amazon.in", "amazon.com", "flipkart.com", "truecaller.com", "zoom.us", "github.com",
+        "swiggy.com", "swiggy.in", "zomato.com", "blinkit.com", "bigbasket.com", "myntra.com", "ajio.com",
+        "meesho.com", "nykaa.com", "uber.com", "olacabs.com", "makemytrip.com", "goibibo.com", "bookmyshow.com",
+        "jio.com", "airtel.in", "airtel.com", "myvi.in", "netflix.com", "hotstar.com", "spotify.com",
+        "naukri.com", "indeed.com", "substack.com", "medium.com", "list-manage.com", "sendgrid.net",
+    }
+)
+
+# Anybody can open an account here, so the address itself, not its domain, points to one person.
+FREE_MAIL_HOSTS: frozenset[str] = frozenset(
+    {
+        "gmail.com", "googlemail.com", "outlook.com", "outlook.in", "hotmail.com", "live.com", "msn.com",
+        "yahoo.com", "yahoo.in", "yahoo.co.in", "ymail.com", "rediffmail.com", "icloud.com", "aol.com",
+        "proton.me", "protonmail.com", "zohomail.in", "zohomail.com", "gmx.com", "mail.com", "yandex.com",
     }
 )
 
@@ -95,6 +108,12 @@ def is_non_attributable_domain(domain: str) -> bool:
     """True when sharing ``domain`` cannot show that two messages come from the same scammer."""
     host = normalize_lookup_domain(domain)
     return is_ignored_shortener(host) or _under(host, OFFICIAL_ROOTS) or _under(host, SHARED_PLATFORM_ROOTS)
+
+
+def is_attributable_email(address: str) -> bool:
+    """True when two messages using ``address`` probably come from one sender (big companies' addresses get faked)."""
+    host = address.rpartition("@")[2].lower()
+    return host in FREE_MAIL_HOSTS or not is_non_attributable_domain(host)
 
 
 def validate_domain_for_lookup(domain: str) -> str:

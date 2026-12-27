@@ -486,6 +486,16 @@ class ClueStore:
                 (record_id, owner_key, now),
             )
 
+    def count_other_submitters(self, record_id: str, owner_keys: tuple[str, ...]) -> int:
+        """How many people sent this message in, leaving out whoever holds ``owner_keys``."""
+        placeholders = ",".join("?" for _ in owner_keys)
+        with self._connect() as conn:
+            row = conn.execute(
+                f"SELECT COUNT(*) AS n FROM message_submitters WHERE message_id = ? AND owner_key NOT IN ({placeholders})",
+                (record_id, *owner_keys),
+            ).fetchone()
+        return int(row["n"])
+
     def list_record_ids_for_owners(self, owner_keys: tuple[str, ...], *, limit: int | None = None) -> list[str]:
         """Return message IDs submitted under any of ``owner_keys``, most recent first."""
         if not owner_keys:

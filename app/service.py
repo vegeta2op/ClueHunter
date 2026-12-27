@@ -13,19 +13,28 @@ import re
 import tempfile
 import threading
 import time
+from array import array
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, NoReturn
 from urllib.parse import urlsplit
 
 from app.agent import HuntResult, HuntStep, run_hunt
 from app.auth import AuthService
 from app.config import Settings
-from app.extract import extract_cues, extract_indicators
+from app.extract import extract_cues, extract_indicators, has_enough_to_check, looks_like_message
 from app.languages import INDIAN_LANGUAGES, SUPPORTED_LANGUAGES, detect_message_language, normalize_language_code
-from app.link import IMPERSONATION_WORDS, Campaign, EvidenceItem, LinkEdge, LinkingResult, link_records
+from app.link import (
+    IMPERSONATION_WORDS,
+    Campaign,
+    EvidenceItem,
+    LinkEdge,
+    LinkingResult,
+    drop_harmless_groups,
+    link_records,
+)
 from app.link_sandbox import (
     LinkAnalysisResult,
     analyze_link_in_sandbox,
@@ -40,6 +49,7 @@ from app.report import (
     defang_url,
     generate_spoken_warning,
     mask_indicator,
+    mask_email,
     mask_phone,
     mask_text_identifiers,
     mask_upi,
@@ -78,6 +88,8 @@ from app.schemas import (
     PassiveLookupResponse,
     ReadinessResponse,
     RecordMetaOut,
+    SeenBeforeOut,
+    SenderOut,
     SharedIndicatorOut,
     UserHistoryItemOut,
     UserHistoryResponse,
@@ -87,6 +99,8 @@ from app.schemas import (
 from app.security import LoginThrottle, OperationalMetrics, RateLimiter, validate_magic_bytes
 from app.stix import build_stix_bundle
 from app.storage import ClueStore, compute_bytes_sha256, compute_text_sha256
+from app.sender import check_sender
+from app.wording import same_wording, wording_sketch
 
 ALLOWED_MEDIA_FILENAME_RE = re.compile(r"^S-\d{3}\.(png|wav)$")
 SHA256_HEX_RE = re.compile(r"^[0-9a-fA-F]{64}$")
@@ -155,6 +169,13 @@ class ValidationErrorAPI(ServiceError):
         super().__init__(message, status_code=400, code=code)
 
 
+class NotAMessageError(ServiceError):
+    """There is nothing to judge, so nothing is stored and no verdict is given."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, status_code=400, code="NOT_A_MESSAGE")
+
+
 class AuthError(ServiceError):
     def __init__(self, message: str) -> None:
         super().__init__(message, status_code=401, code="UNAUTHORIZED")
@@ -198,6 +219,8 @@ def _mask_indicator_value(ind_type: str, value: str, *, defang: bool = True) -> 
         return mask_phone(value)
     if ind_type == "upi":
         return mask_upi(value)
+    if ind_type == "email":
+        return mask_email(value)
     if defang and ind_type in {"domain", "url", "apk_link"}:
         return public_url(value)
     return value
@@ -224,6 +247,8 @@ def mask_evidence_item(item: EvidenceItem) -> EvidenceOut:
             val = mask_phone(val)
         elif item.kind == "shared_upi":
             val = mask_upi(val)
+        elif item.kind == "shared_email":
+            val = mask_email(val)
         elif item.kind == "shared_domain":
             val = defang_url(val)
         else:
@@ -449,6 +474,7 @@ class ClueHunterService:
 
         self._state_lock = threading.Lock()
         self._snapshot: _GraphSnapshot | None = None
+        self._wording: dict[str, tuple[int, array[int]]] = {}  # message ID -> hash of its text, wording sketch
 
     def close(self) -> None:
         if self._owns_sarvam:
@@ -487,6 +513,10 @@ class ClueHunterService:
             metas = self.store.list_record_metas()
             by_id = {r.id: r for r in records}
             linking = link_records(records, lookup_service=self.graph_lookup, use_cache=True)
+            linking = drop_harmless_groups(
+                linking,
+                {r.id for r in records if not r.cues and not metas.get(r.id, {}).get("analysis_incomplete")},
+            )
             # link_records numbers clusters by size; swap in permanent numbers so IDs survive new reports
             numbers = self.store.assign_campaign_numbers([c.message_ids for c in linking.campaigns])
             linking = linking.model_copy(
@@ -543,6 +573,32 @@ class ClueHunterService:
     def _can_read(rec: MessageRecord, viewer: Viewer, owned: set[str]) -> bool:
         return rec.origin == "synthetic" or viewer.sees_all or rec.id in owned
 
+    def _wording_of(self, rec: MessageRecord) -> array[int]:
+        cached = self._wording.get(rec.id)
+        if cached is None or cached[0] != hash(rec.text):
+            cached = self._wording[rec.id] = (hash(rec.text), wording_sketch(rec.text))
+        return cached[1]
+
+    def _seen_before(self, rec: MessageRecord, *, snap: _GraphSnapshot, viewer: Viewer) -> SeenBeforeOut:
+        """Count what other people sent in. Never affects the verdict, or repeat reports could frame a real message."""
+        people = self.store.count_other_submitters(rec.id, viewer.owner_keys)
+        created = str((snap.metas.get(rec.id) or {}).get("created_at") or "")
+        linked = {e.target if e.source == rec.id else e.source for e in snap.linking.edges if rec.id in (e.source, e.target)}
+        mine = self._owned_ids(viewer) | {rec.id}
+        wording = self._wording_of(rec)
+        similar = sum(
+            1
+            for other in snap.records
+            if other.origin == "real"
+            and other.id not in mine
+            and (other.id in linked or same_wording(wording, self._wording_of(other)))
+        )
+        return SeenBeforeOut(
+            other_people=people,
+            since=created[:10] or None if people > 1 and rec.origin == "real" else None,
+            similar_messages=similar,
+        )
+
     def _find_record(self, record_id: str, snap: _GraphSnapshot) -> MessageRecord:
         rec = snap.by_id.get(record_id) or snap.by_id.get(record_id.strip().upper())
         if rec is None:
@@ -586,7 +642,7 @@ class ClueHunterService:
                     indicators.append(ind)
                 elif ind.type == "phone":
                     indicators.append(ind.model_copy(update={"value": stand_in(ind.value)}))
-                elif ind.type == "upi":
+                elif ind.type in {"upi", "email"}:
                     bank = ind.value.lower().rpartition("@")[2]
                     indicators.append(ind.model_copy(update={"value": f"{stand_in(ind.value.lower())}@{bank}"}))
             cues = [
@@ -613,6 +669,7 @@ class ClueHunterService:
             }
             mine = {normalize_link_target(t)[2] for t in extract_link_targets_from_record(rec)}
             self.store.delete_link_analyses(sorted(mine - in_use))
+            self._wording.pop(rec.id, None)
         self.invalidate_cache()
         return DeleteResponse(deleted=deleted)
 
@@ -688,6 +745,7 @@ class ClueHunterService:
         rec: MessageRecord,
         *,
         snap: _GraphSnapshot,
+        viewer: Viewer,
         redacted: bool = False,
         can_delete: bool = False,
     ) -> MessageDetailResponse:
@@ -717,6 +775,7 @@ class ClueHunterService:
         ]
         lang_name = SUPPORTED_LANGUAGES[rec.language].name if rec.language in SUPPORTED_LANGUAGES else rec.language
         link_analyses, has_unanalyzed_links = ([], False) if redacted else self._load_cached_links_for_record(rec)
+        sender = None if redacted else check_sender(rec.text)
         return MessageDetailResponse(
             id=rec.id,
             source_type=rec.source_type,
@@ -751,6 +810,8 @@ class ClueHunterService:
             analysis_incomplete=bool(meta.get("analysis_incomplete")),
             redacted=redacted,
             can_delete=can_delete,
+            seen_before=None if redacted else self._seen_before(rec, snap=snap, viewer=viewer),
+            sender=SenderOut(address=mask_email(sender.address), warnings=sender.warnings) if sender else None,
         )
 
     def _to_link_out(self, raw: dict[str, Any] | LinkAnalysisResult, *, cached: bool) -> LinkAnalysisOut:
@@ -1105,7 +1166,7 @@ class ClueHunterService:
         rec = self._find_record(record_id, snap)
         readable = self._can_read(rec, viewer, self._owned_ids(viewer))
         return self._serialize_message_detail(
-            rec, snap=snap, redacted=not readable, can_delete=readable and rec.origin == "real"
+            rec, snap=snap, viewer=viewer, redacted=not readable, can_delete=readable and rec.origin == "real"
         )
 
     def analyze_message_links(
@@ -1558,6 +1619,7 @@ class ClueHunterService:
             if session_user is not None
             else self.auth.device_owner_key(norm_device_id) if norm_device_id else None
         )
+        viewer = self.viewer_for(user=session_user, device_id=norm_device_id, sees_all=basic_auth_ok)
         refund: Callable[[], None] | None = None
         try:
             self._enforce_ip_rate_limit(client_ip)
@@ -1569,6 +1631,12 @@ class ClueHunterService:
                     refund()
                     refund = None
                     quota_remaining = None if quota_remaining is None else quota_remaining + 1
+
+            def _refuse(reason: str) -> NoReturn:
+                """The AI has already done its work, so keep the charge or blank files would be free AI calls."""
+                nonlocal refund
+                charged, refund = refund is not None, None
+                raise NotAMessageError(f"{reason} This used one check." if charged else reason)
 
             def _replay(existing: MessageRecord, tier: str) -> AnalyzeResponse:
                 (self.metrics.record_dedup_tier1 if tier == "content_sha256" else self.metrics.record_dedup_tier2)()
@@ -1587,6 +1655,7 @@ class ClueHunterService:
                     record=self._serialize_message_detail(
                         existing,
                         snap=self._get_snapshot(),
+                        viewer=viewer,
                         can_delete=existing.origin == "real" and owner_key is not None,
                     ),
                 )
@@ -1658,6 +1727,11 @@ class ClueHunterService:
                 if len(raw_text) > self.settings.max_text_chars:
                     raise PayloadTooLargeError(
                         f"Text exceeds maximum length of {self.settings.max_text_chars} characters."
+                    )
+
+                if not has_enough_to_check(raw_text, extract_indicators(raw_text, test_mode=self.settings.test_mode)):
+                    raise NotAMessageError(
+                        "That's too short to check. Paste the whole message, or a link, phone number or UPI ID."
                     )
 
                 content_sha = compute_text_sha256(raw_text)
@@ -1742,16 +1816,11 @@ class ClueHunterService:
                                 )
                             if ocr_confidence is not None and ocr_confidence < 0.7:
                                 low_clarity_ocr = True
-                            if not extracted_text.strip():
-                                low_clarity_ocr = True
-                                ocr_warnings.append("No readable text was extracted from this image.")
                         else:
                             stt = client.transcribe_audio(
                                 temp_path, language_code=resolved_lang, use_cache=use_disk_cache
                             )
                             extracted_text = stt["transcript"]
-                            if stt.get("empty_transcript") or not extracted_text.strip():
-                                ocr_warnings.append("No speech was detected in this audio clip.")
                             detected = stt.get("language_code")
                             if resolved_lang == "unknown":
                                 if detected:
@@ -1778,6 +1847,12 @@ class ClueHunterService:
             # Novel message -> deterministic regex + fast Sarvam-105B (reasoning_effort="none")
             self.metrics.record_novel_analysis()
             indicators = _limit_indicators(extract_indicators(extracted_text, test_mode=self.settings.test_mode))
+            if not has_enough_to_check(extracted_text, indicators):
+                _refuse(
+                    "We couldn't find a message in this picture. Add a clear screenshot that shows the whole message."
+                    if norm_source == "screenshot"
+                    else "We couldn't hear a message in this recording. Try one where the caller speaks clearly."
+                )
             cue_meta: dict[str, Any] = {}
             cues = extract_cues(
                 extracted_text,
@@ -1789,6 +1864,12 @@ class ClueHunterService:
             cues_failed = bool(cue_meta.get("cues_failed"))
             if cues_failed:
                 _refund_personal_quota()
+            elif not cues and not indicators and not looks_like_message(extracted_text, client, use_cache=use_disk_cache):
+                # Only asked when nothing suspicious was found, so this can never hide a warning
+                _refuse(
+                    "This doesn't look like a message someone sent you, so we can't say whether it's safe. "
+                    "Add the message, email or link you're unsure about."
+                )
             record_id = retry_of.id if retry_of is not None else self.store.allocate_user_record_id()
             source_typed: SourceType = norm_source  # type: ignore[assignment]
             new_record = MessageRecord(
@@ -1806,7 +1887,7 @@ class ClueHunterService:
                 text_sha256=text_sha,
                 ocr_confidence=ocr_confidence,
                 submitted_by_user_id=session_user.id if session_user is not None else None,
-                analysis_incomplete=cues_failed or not extracted_text.strip(),
+                analysis_incomplete=cues_failed,
             )
             submission_count = self.store.increment_submission(record_id) if retry_of is not None else 1
             if owner_key is not None:
@@ -1829,7 +1910,9 @@ class ClueHunterService:
                 quota_remaining=quota_remaining,
                 low_clarity_ocr=low_clarity_ocr,
                 ocr_warnings=ocr_warnings,
-                record=self._serialize_message_detail(new_record, snap=snap, can_delete=owner_key is not None),
+                record=self._serialize_message_detail(
+                    new_record, snap=snap, viewer=viewer, can_delete=owner_key is not None
+                ),
             )
         except Exception:
             if refund is not None:

@@ -22,7 +22,7 @@
   };
 
   const TYPE_NAMES = { screenshot: "screenshot", audio: "call", text: "text" };
-  const CLUE_NAMES = { phone: "Phone", upi: "UPI ID", url: "Link", domain: "Domain", apk_link: "App file" };
+  const CLUE_NAMES = { phone: "Phone", upi: "UPI ID", email: "Email", url: "Link", domain: "Domain", apk_link: "App file" };
 
   // Names for the campaigns in the demo set, found through one known member. Other campaigns are named by what they share.
   const DEMO_CAMPAIGN_NAMES = {
@@ -610,7 +610,8 @@
   function verdictFor(msg, { linkCheckFailed = false } = {}) {
     const links = msg.link_analyses || [];
     const risky = links.filter((l) => l.risk_level !== "low");
-    const signs = new Set((msg.cues || []).map((c) => c.type)).size + risky.length;
+    const badSender = Boolean(msg.sender && msg.sender.warnings.length);
+    const signs = new Set((msg.cues || []).map((c) => c.type)).size + risky.length + (badSender ? 1 : 0);
     const camp = state.fullGraph && state.fullGraph.campaigns.find((c) => c.id === msg.campaign_id);
     const others = (camp ? camp.size : msg.edges.length + 1) - 1;
     const known = msg.campaign_id && knownCampaignName(msg.campaign_id);
@@ -685,6 +686,48 @@
       action: "Still check any payment or account request in your official app.",
       reason: "We found no pressure tactics, risky links or matching campaigns. That does not prove it is genuine.",
     };
+  }
+
+  /** Whether other people sent this in too: counts only, never who. Null when there is nothing useful to say. */
+  function seenBefore(msg) {
+    const seen = msg.seen_before;
+    if (!seen) return null;
+    const people = seen.other_people;
+    const similar = seen.similar_messages;
+    if (!people && !similar && msg.origin === "synthetic") return null;
+
+    const camp = state.fullGraph && state.fullGraph.campaigns.find((c) => c.id === msg.campaign_id);
+    const matchesDemo = msg.origin === "real" && Boolean(camp && camp.message_ids.some(isDemo));
+    if (!people && !similar) {
+      return {
+        title: "Not seen before",
+        text: `Nobody else has sent this in yet.${matchesDemo ? " The messages it matches are our own examples." : ""}`,
+      };
+    }
+    const parts = [];
+    if (people === 1) parts.push("Someone else has sent in this same message.");
+    if (people > 1) parts.push(`${people} other people have sent in this same message${seen.since ? `. It was first seen on ${dayText(seen.since)}` : ""}.`);
+    if (people && similar) parts.push(`We have also had ${similar === 1 ? "a similar one" : `${similar} similar ones`}.`);
+    if (!people) {
+      parts.push(`Nobody else has sent in this exact message, but ${similar === 1 ? "someone else sent in a similar one" : `we have had ${similar} similar ones`}.`);
+    }
+    return { title: "Seen before", text: parts.join(" ") };
+  }
+
+  function dayText(isoDay) {
+    return new Date(`${isoDay}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  }
+
+  function buildSeenBefore(msg, verdict) {
+    const seen = seenBefore(msg);
+    if (!seen) return null;
+    const section = el("section");
+    section.appendChild(el("h2", "heading", seen.title));
+    let more = "";
+    if (seen.title === "Seen before" && verdict.tier === "safe") more = " That alone doesn't make it a scam.";
+    if (seen.title === "Not seen before" && verdict.tier === "caution" && !msg.campaign_id) more = " That doesn't make it safe, because new scams start this way.";
+    section.appendChild(el("p", "", seen.text + more));
+    return section;
   }
 
   function buildVerdictPanel(msg, verdict) {
@@ -769,6 +812,20 @@
 
   function uncheckedLinksText(msg) {
     return `${plural(msg.unchecked_link_count, "link")} could not be checked, so don't open ${msg.unchecked_link_count === 1 ? "it" : "them"}.`;
+  }
+
+  /** Senders are easy to fake, so a clean one is never presented as good news. */
+  function senderText(msg) {
+    return msg.sender.warnings.join(" ") || "Senders can be faked, so this does not prove the email is real.";
+  }
+
+  function buildSender(msg) {
+    if (!msg.sender) return null;
+    const section = el("section");
+    section.appendChild(el("h2", "heading", "Who sent it"));
+    section.appendChild(el("p", "reason-link", msg.sender.address));
+    section.appendChild(el("p", "", senderText(msg)));
+    return section;
   }
 
   function buildLinksSection(msg, linkCheckFailed) {
@@ -933,9 +990,12 @@
     if (uploadExtra && uploadExtra.low_clarity_ocr) {
       main.appendChild(el("p", "warn-box", "The screenshot is small or blurry, so some words may be misread."));
     }
-    [buildReasons(msg, isDanger), buildLinksSection(msg, linkCheckFailed), msg.campaign_id ? buildWarnSection(msg) : null]
+    const sender = buildSender(msg);
+    const badSender = sender && msg.sender.warnings.length > 0;
+    [badSender ? sender : null, buildReasons(msg, isDanger), buildLinksSection(msg, linkCheckFailed), msg.campaign_id ? buildWarnSection(msg) : null]
       .filter(Boolean)
       .forEach((section) => main.appendChild(section));
+    const seen = buildSeenBefore(msg, verdict);
     if (main.children.length === 1) {
       const section = el("section");
       section.appendChild(el("h2", "heading", "What we checked"));
@@ -950,13 +1010,15 @@
       );
       main.appendChild(section);
     }
+    if (sender && !badSender) main.appendChild(sender);
+    if (seen) main.firstChild.after(seen);
     answer.appendChild(main);
     answer.appendChild(buildSource(msg, isDanger));
     container.appendChild(answer);
 
     const foot = el("div", "answer-foot");
     const label = msg.origin === "synthetic" ? `Example ${msg.id}` : `Check ${msg.id}`;
-    foot.appendChild(el("span", "note", uploadExtra && uploadExtra.dedup_hit ? `${label}. Seen before, so this did not use a check.` : label));
+    foot.appendChild(el("span", "note", uploadExtra && uploadExtra.dedup_hit ? `${label}. Already checked, so this did not use a check.` : label));
     const actions = el("div", "button-row");
     if (msg.can_delete) actions.appendChild(buildDeleteButton(msg, () => resetSimpleToComposer({ focus: true })));
     actions.appendChild(makeButton("btn-link", "Open graph and evidence", () => switchView("advanced", { focusRecordId: msg.id })));
@@ -1431,8 +1493,12 @@
     const where = msg.campaign_id
       ? `In ${campaignName(msg.campaign_id)} (${msg.campaign_id}), ${confidenceText(msg.campaign_confidence, msg.campaign_possible)}.`
       : "Not linked to any campaign.";
-    const seen = msg.meta && msg.meta.submission_count > 1 ? ` Sent in ${msg.meta.submission_count} times.` : "";
-    head.appendChild(el("p", "note", where + seen));
+    const seen = seenBefore(msg);
+    // Counts are all a stranger may see of a private message
+    const times = msg.redacted && msg.meta && msg.meta.submission_count > 1 ? ` Sent in ${msg.meta.submission_count} times.` : "";
+    head.appendChild(el("p", "note", where + times));
+    if (seen) head.appendChild(el("p", "note", seen.text));
+    if (msg.sender) head.appendChild(el("p", "note", `From ${msg.sender.address}. ${senderText(msg)}`));
     container.appendChild(head);
 
     if (msg.analysis_incomplete) {
@@ -1888,6 +1954,42 @@
   }
 
   /** The file's extension decides how it is checked. Null means we cannot read it. */
+  /** Copying an email keeps its words but loses where the buttons go, so list those addresses under the text. */
+  function hiddenLinks(html, plain) {
+    const found = new Map();
+    new DOMParser().parseFromString(html, "text/html").querySelectorAll("a[href]").forEach((link) => {
+      try {
+        let url = new URL(link.getAttribute("href"));
+        // Gmail and Outlook wrap links in their own address
+        const wrapped = /(^|\.)google\.com$/.test(url.hostname) && url.pathname === "/url" ? url.searchParams.get("q")
+          : /\.safelinks\.protection\.outlook\.com$/.test(url.hostname) ? url.searchParams.get("url") : null;
+        if (wrapped) url = new URL(wrapped);
+        const host = url.hostname.replace(/^www\./, "");
+        if (!/^https?:$/.test(url.protocol) || found.has(host) || plain.toLowerCase().includes(host)) return;
+        if (/(^|\.)(facebook|instagram|twitter|x|linkedin|youtube)\.com$/.test(host)) return; // footer icons
+        const label = link.textContent.replace(/\s+/g, " ").trim().slice(0, 40);
+        // The part after "?" often identifies the reader, so it is left out
+        found.set(host, `${label ? `${label}: ` : ""}${url.origin}${url.pathname}`);
+      } catch (_) {
+        // not a web address
+      }
+    });
+    return found.size ? `\n\nLinks hidden in this message:\n${[...found.values()].slice(0, 10).join("\n")}` : "";
+  }
+
+  function pasteWithHiddenLinks(evt) {
+    const data = evt.clipboardData;
+    const plain = data ? data.getData("text/plain") : "";
+    const extra = plain && data.types.includes("text/html") ? hiddenLinks(data.getData("text/html"), plain) : "";
+    if (!extra) return;
+    evt.preventDefault();
+    const box = evt.target;
+    // execCommand keeps undo working; setRangeText is the fallback
+    if (!document.execCommand("insertText", false, plain.trimEnd() + extra)) {
+      box.setRangeText(plain.trimEnd() + extra, box.selectionStart, box.selectionEnd, "end");
+    }
+  }
+
   function modalityForFile(file) {
     if (/\.(png|jpe?g|pdf)$/i.test(file.name)) return "screenshot";
     if (/\.(wav|mp3|ogg|opus|m4a|flac|aac|webm)$/i.test(file.name)) return "audio";
@@ -1979,8 +2081,11 @@
     const modality = modalityForFile(file);
     if (!modality) {
       clearSelectedFile();
-      errEl.textContent = `${file.name} can't be checked. Use PNG, JPG or PDF for a screenshot, or a WAV, MP3, OGG or M4A recording.`;
+      errEl.textContent = /\.(eml|msg)$/i.test(file.name)
+        ? "Email files can't be checked. Open the email, copy all of it and paste it here."
+        : `${file.name} can't be checked. Use PNG, JPG or PDF for a screenshot, or a WAV, MP3, OGG or M4A recording.`;
       errEl.classList.remove("hidden");
+      errEl.scrollIntoView({ block: "nearest" });
       return;
     }
     errEl.classList.add("hidden");
@@ -2132,6 +2237,8 @@
         errEl.appendChild(upgradeLink);
       }
       errEl.classList.remove("hidden");
+      errEl.scrollIntoView({ block: "nearest" }); // on phones it would be off the screen
+      if (err.code === "NOT_A_MESSAGE") await loadAuthState(); // it may have used a check
     } finally {
       submitBtn.disabled = false;
     }
@@ -2287,8 +2394,11 @@
       if (evt.clipboardData && evt.clipboardData.files.length) {
         evt.preventDefault();
         takeFiles(evt.clipboardData.files);
+        return;
       }
+      pasteWithHiddenLinks(evt);
     });
+    on("adv-upload-text", "paste", pasteWithHiddenLinks);
     on("simple-check-form", "submit", submitSimpleCheck);
 
     const box = document.getElementById("drop-zone");

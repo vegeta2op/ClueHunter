@@ -113,7 +113,8 @@ Reading or deleting another person's message, session reuse after logout or expi
 ### Not covered
 
 - The live Sarvam API, real Google sign-in and a public deployment. A09 alerting does not exist yet, and A08 build and release steps were not reviewed.
-- Someone who submits exactly the same text as another person can tell that it was sent before, because duplicates share one record.
+- Someone who submits the same or nearly the same text as another person is told that it was sent before (**Seen before**, added on purpose after this test). They see a count and never who, and no date when it was only one other person. The sender of a one-off message could still use this to learn that it was reported.
+- A fake sender address can only be spotted by what it says. SPF, DKIM and DMARC results are not checked, because pasted emails do not carry them.
 - A flood of submissions can still delay other people's checks, though not the pages or the graph.
 - Dependencies have minimum versions but no lock file.
 

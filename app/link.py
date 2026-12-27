@@ -20,7 +20,13 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.lookups import LookupService, is_non_attributable_domain, normalize_lookup_domain
+from app.lookups import (
+    FREE_MAIL_HOSTS,
+    LookupService,
+    is_attributable_email,
+    is_non_attributable_domain,
+    normalize_lookup_domain,
+)
 from app.models import MessageRecord
 
 EvidenceStrength = Literal["strong", "medium", "weak"]
@@ -182,12 +188,17 @@ def compute_script_match(rec_a: MessageRecord, rec_b: MessageRecord) -> Evidence
 
 
 def _extract_strong_sets(record: MessageRecord) -> dict[str, set[str]]:
-    result: dict[str, set[str]] = {"upi": set(), "phone": set(), "domain": set()}
+    result: dict[str, set[str]] = {"upi": set(), "phone": set(), "email": set(), "domain": set()}
     for ind in record.indicators:
         if ind.type == "upi":
             result["upi"].add(ind.value.lower())
         elif ind.type == "phone":
             result["phone"].add(ind.value)
+        elif ind.type == "email" and is_attributable_email(ind.value):
+            result["email"].add(ind.value)
+            host = ind.value.rpartition("@")[2]
+            if host not in FREE_MAIL_HOSTS:
+                result["domain"].add(normalize_lookup_domain(host))
         elif ind.type == "domain":
             norm = normalize_lookup_domain(ind.value)
             if not is_non_attributable_domain(norm):
@@ -209,8 +220,13 @@ def evaluate_pair(
     sets_a = _extract_strong_sets(rec_a)
     sets_b = _extract_strong_sets(rec_b)
 
-    # 1. Strong evidence: same UPI, phone, or non-shortener domain
-    for ind_type, label in (("upi", "shared_upi"), ("phone", "shared_phone"), ("domain", "shared_domain")):
+    # 1. Strong evidence: same UPI, phone, email address, or non-shortener domain
+    for ind_type, label in (
+        ("upi", "shared_upi"),
+        ("phone", "shared_phone"),
+        ("email", "shared_email"),
+        ("domain", "shared_domain"),
+    ):
         for val in sorted(sets_a[ind_type] & sets_b[ind_type]):
             strong_items.append(
                 EvidenceItem(
@@ -390,11 +406,9 @@ def _group_campaigns(records: list[MessageRecord], edges: list[LinkEdge]) -> Lin
         for mid in comp_ids:
             rec = records_by_id[mid]
             langs.add(rec.language)
-            seen_inds = {(i.type, i.value) for i in rec.indicators if i.type in {"upi", "phone", "domain"}}
-            for pair in seen_inds:
-                if pair[0] == "domain" and is_non_attributable_domain(pair[1]):
-                    continue
-                ind_counts[pair] += 1
+            for ind_type, values in _extract_strong_sets(rec).items():
+                for value in values:
+                    ind_counts[(ind_type, value)] += 1
             for cue_type in {c.type for c in rec.cues}:
                 tactic_counts[cue_type] += 1
 
@@ -486,13 +500,7 @@ def link_records(
     service = lookup_service or LookupService(allow_live=False)
 
     # Pre-fetch passive RDAP & CT metadata once per unique non-shortener domain
-    all_domains: set[str] = set()
-    for rec in records:
-        for ind in rec.indicators:
-            if ind.type == "domain":
-                norm = normalize_lookup_domain(ind.value)
-                if not is_non_attributable_domain(norm):
-                    all_domains.add(norm)
+    all_domains = {domain for rec in records for domain in _extract_strong_sets(rec)["domain"]}
 
     def _safe_rdap(dom: str) -> dict:
         try:
@@ -535,6 +543,20 @@ def link_records(
             edges.append(edge)
 
     return _group_campaigns(ordered, edges)
+
+
+def drop_harmless_groups(linking: LinkingResult, harmless: set[str]) -> LinkingResult:
+    """Ungroup messages when none of the group shows a warning sign, such as two newsletters from one paper."""
+    campaigns = [c for c in linking.campaigns if not harmless.issuperset(c.message_ids)]
+    if len(campaigns) == len(linking.campaigns):
+        return linking
+    grouped = {mid for c in campaigns for mid in c.message_ids}
+    dropped = {mid for c in linking.campaigns for mid in c.message_ids} - grouped
+    return LinkingResult(
+        campaigns=campaigns,
+        edges=[e for e in linking.edges if e.source in grouped],
+        unlinked_ids=sorted({*linking.unlinked_ids, *dropped}),
+    )
 
 
 def link_records_baseline_exact(records: list[MessageRecord]) -> LinkingResult:

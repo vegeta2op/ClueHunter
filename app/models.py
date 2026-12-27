@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, field_validator
 
 SourceType = Literal["text", "screenshot", "audio"]
 OriginType = Literal["synthetic", "real"]
-IndicatorType = Literal["phone", "upi", "domain", "url", "apk_link"]
+IndicatorType = Literal["phone", "upi", "email", "domain", "url", "apk_link"]
 CueType = Literal[
     "urgency",
     "threat",

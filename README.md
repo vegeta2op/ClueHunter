@@ -7,7 +7,7 @@ ClueHunter is a passive scam-campaign investigation tool built in public for the
 | | |
 |---|---|
 | **Track** | Open Initiative — Sarvam Year-End Hackathon (25–30 Dec 2026) |
-| **Current stage** | **Day 3 Complete (27 Dec):** Public dual-mode Web App (**Simple View** + **Advanced View** forensic graph, Light/Dark themes), **Hybrid Sandboxed AI Link Analysis** (passive by default + opt-in isolated anti-SSRF subprocess + Sarvam-105B), **Google-only OAuth 2.0 + PKCE** sign-in, optional local **HTTP Basic Auth**, env-gated guest (`3/device`) & weekly (`15/week`) quotas, layered FastAPI backend, 40-sample live cache (`1.0000` precision / `0.8475` recall / `0.9174` F1), standard multi-arch `Dockerfile` (`155 MB`), a [security test of every endpoint](docs/day3.md#security-test-owasp-top-102025), and **255 automated tests** |
+| **Current stage** | **Day 3 Complete (27 Dec):** Public dual-mode Web App (**Simple View** + **Advanced View** forensic graph, Light/Dark themes), **Hybrid Sandboxed AI Link Analysis** (passive by default + opt-in isolated anti-SSRF subprocess + Sarvam-105B), **Google-only OAuth 2.0 + PKCE** sign-in, optional local **HTTP Basic Auth**, env-gated guest (`3/device`) & weekly (`15/week`) quotas, layered FastAPI backend, 40-sample live cache (`1.0000` precision / `0.8475` recall / `0.9174` F1), standard multi-arch `Dockerfile` (`155 MB`), a [security test of every endpoint](docs/day3.md#security-test-owasp-top-102025), and **309 automated tests** |
 | **Next (Days 4–5)** | Deploy standard Docker image to a public HTTPS URL & verify on mobile data, submit Sarvam Product Feedback form (`+10 pts`), record 90s demo video (`+10 pts`), feature freeze **29 Dec 8 pm IST** |
 | **Docs & Logs** | [`docs/PLAN.md`](docs/PLAN.md) · [`docs/day1.md`](docs/day1.md) · [`docs/day2.md`](docs/day2.md) · [`docs/day3_plan.md`](docs/day3_plan.md) · [`docs/day3.md`](docs/day3.md) · [`docs/FUTURE_ROADMAP.md`](docs/FUTURE_ROADMAP.md) |
 | **Live demo / Video** | Local Web UI & Docker verified (`docker compose up`); public HTTPS link pending host deploy; 90s demo video scheduled for 29 Dec |
@@ -16,7 +16,9 @@ ClueHunter is a passive scam-campaign investigation tool built in public for the
 
 The web UI ([`web/index.html`](web/index.html), [`web/styles.css`](web/styles.css), [`web/app.js`](web/app.js)) follows [`tasteskill.dev`](https://tasteskill.dev) design rules: one question first, plain words, four text sizes with nothing under 14px, controls at least 44px high, and red, amber and green used only for verdicts. Light is the default and dark is a toggle. The bundled [Anek](https://github.com/EkType/Anek) typeface (open licence) covers English and nine Indian scripts, and the browser downloads only the scripts on screen. There is no build step, no request to another site for fonts or scripts, and no `innerHTML`.
 
-- **Simple View (default):** One box takes pasted text, a screenshot or a call recording (`<= 30s`) in English or 10 Indian languages. The answer replaces it: a red, amber or green verdict, what to do now (including **Call 1930**), the exact words that gave the message away, the link check, and a warning to share in 10 languages with audio and a printable `1930` report. The message sits beside the verdict with those words marked. A check that did not finish is always amber.
+- **Simple View (default):** One box takes pasted text, a screenshot or a call recording (`<= 30s`) in English or 10 Indian languages. The answer replaces it: a red, amber or green verdict, what to do now (including **Call 1930**), the exact words that gave the message away, the link check, and a warning to share in 10 languages with audio and a printable `1930` report. The message sits beside the verdict with those words marked. A check that did not finish is always amber. **Seen before** says how many other people sent in the same message, or one with nearly the same wording and a new link or number. It shows counts only, never who, leaves out demo messages, and never changes the verdict.
+- **Emails:** The sender is a clue, and **Who sent it** warns when a sender uses the name of a bank, government office or big company from a free or unknown address, or when replies go somewhere else. A sender is never called genuine, because senders can be faked. The reader's own address is never used as a clue. Pasting an email also lists the links hidden behind its buttons. `.eml` files are not supported.
+- **Things that are not messages:** A greeting, a photo without text, a silent recording, code or a recipe gets a short explanation instead of a verdict, and is not stored or shown on the graph. The AI is only asked whether something is a message when no warning sign, link, number or address was found, so this cannot hide a warning.
 - **Advanced View (for analysts and judges):** Lists campaigns by name beside a Cytoscape.js graph that opens one campaign at a time. Choosing a message highlights its links and shows its evidence. It also has guided cases, a live 8-step hunt that ends by opening the campaign it found, language, type and confidence filters, campaign warnings, a link checker, the STIX 2.1 feed, accuracy results, and checks with your own Sarvam API key. **Show demo data** hides the 40 built-in messages, so only messages people sent in are left. It is on by default and each browser remembers the choice.
 
 ## Hybrid Sandboxed Link Analysis (Auto on New + Lazy Backfill on Old)
@@ -149,7 +151,7 @@ pip install -e ".[dev]"
 # Run the web server locally
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 
-# Run all 255 automated tests offline (~25s, zero API keys required)
+# Run all 309 automated tests offline (~25s, zero API keys required)
 pytest -v
 ```
 
@@ -236,6 +238,8 @@ ClueHunter/
 │   ├── link_sandbox.py       # Hybrid sandboxed link analyzer (static + passive RDAP/CT/urlscan + Sarvam-105B)
 │   ├── sandbox_worker.py     # Isolated subprocess worker (RLIMITs, DNS-pinned anti-SSRF, no JS/APK)
 │   ├── link.py               # Deterministic Strong/Medium/Weak/Ignored linker & exact baseline
+│   ├── sender.py             # Checks whether an email's sender adds up (fixed rules)
+│   ├── wording.py            # "Seen before": compares wording, ignoring links and numbers
 │   ├── agent.py              # 8-step read-only Hunt Agent with allowlists & deterministic fallback
 │   ├── storage.py            # SQLite WAL store with 2-tier SHA-256 dedup & bulk queries
 │   ├── languages.py          # 10 Indian languages registry, aliases, script detector
@@ -256,7 +260,7 @@ ClueHunter/
 ├── eval/
 │   ├── score.py              # Pairwise precision/recall/F1 vs exact baseline
 │   └── benchmark.py          # 40-sample cache builder + compression/codec/reasoning benchmarks
-└── tests/                    # 255 automated unit, sandbox, auth/quota, API, security, and E2E tests
+└── tests/                    # 309 automated unit, sandbox, auth/quota, API, security, and E2E tests
 ```
 
 ## Known Limitations & Safety

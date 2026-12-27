@@ -140,7 +140,7 @@ def _allowed_arguments_from_records(records: list[MessageRecord]) -> dict[str, s
     for rec in records:
         message_ids.add(rec.id)
         for ind in rec.indicators:
-            norm_val = ind.value.lower() if ind.type in {"upi", "domain"} else ind.value
+            norm_val = ind.value.lower() if ind.type in {"upi", "email", "domain"} else ind.value
             if ind.type == "domain":
                 norm_val = normalize_lookup_domain(ind.value)
                 if is_non_attributable_domain(norm_val):
@@ -149,7 +149,7 @@ def _allowed_arguments_from_records(records: list[MessageRecord]) -> dict[str, s
                 feed_targets.add(norm_val)
             elif ind.type in {"url", "apk_link"}:
                 feed_targets.add(ind.value)
-            if ind.type in {"upi", "phone", "domain"}:
+            if ind.type in {"upi", "phone", "email", "domain"}:
                 indicators.add(f"{ind.type}:{norm_val}")
                 indicator_values.add(norm_val)
 
@@ -182,7 +182,7 @@ def _normalize_indicator_arg(arg: str, allowed: dict[str, set[str]]) -> tuple[st
         ind_val = ind_val.strip()
         if ind_type == "domain":
             ind_val = normalize_lookup_domain(ind_val)
-        elif ind_type == "upi":
+        elif ind_type in {"upi", "email"}:
             ind_val = ind_val.lower()
         elif ind_type == "phone":
             ind_val = _canonicalize_phone_candidate(ind_val)

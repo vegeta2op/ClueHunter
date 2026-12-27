@@ -119,9 +119,11 @@ def test_ai_outage_is_reported_and_retried_instead_of_looking_clean(tmp_path: Pa
     assert [c["type"] for c in second["record"]["cues"]] == ["threat"]
 
 
-def test_unreadable_screenshot_is_incomplete_not_clean(tmp_path: Path) -> None:
+def test_unreadable_screenshot_never_gets_a_clean_result(tmp_path: Path) -> None:
     client = TestClient(_app(tmp_path, StubSarvam(tmp_path, ocr_text="")))
-    assert _send_png(client).json()["record"]["analysis_incomplete"] is True
+    response = _send_png(client)
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "NOT_A_MESSAGE"
 
 
 # ── Privacy ───────────────────────────────────────────────────────────────────
@@ -152,7 +154,7 @@ def test_submitted_text_is_visible_only_to_submitters(tmp_path: Path) -> None:
 def test_graph_etag_differs_between_viewers(tmp_path: Path) -> None:
     app = _app(tmp_path)
     owner, stranger = TestClient(app), TestClient(app)
-    _send(owner, "private words")
+    _send(owner, "some private words")
     tag = owner.get("/api/graph", headers=GUEST).headers["etag"]
     assert stranger.get("/api/graph", headers={**OTHER, "If-None-Match": tag}).status_code == 200
 
@@ -359,7 +361,7 @@ def test_link_checks_respect_daily_cap_and_degrade(tmp_path: Path) -> None:
 def test_spoofed_forwarded_for_cannot_reset_guest_quota(tmp_path: Path) -> None:
     app = _app(tmp_path, guest_device_quota=3)
     codes = [
-        _send(TestClient(app), f"m{i}", {"X-Device-ID": f"device_{i:08d}", "X-Forwarded-For": f"9.9.9.{i}, 49.36.1.1"}).status_code
+        _send(TestClient(app), f"test message {i}", {"X-Device-ID": f"device_{i:08d}", "X-Forwarded-For": f"9.9.9.{i}, 49.36.1.1"}).status_code
         for i in range(10)
     ]
     assert codes.count(200) == 6  # default IP ceiling is 2x the device quota
@@ -369,7 +371,7 @@ def test_directly_exposed_server_ignores_forwarded_for(tmp_path: Path) -> None:
     def codes(app: Any) -> list[int]:
         return [
             _send(
-                TestClient(app, client=("49.36.1.1", 5000)), f"m{i}",
+                TestClient(app, client=("49.36.1.1", 5000)), f"test message {i}",
                 {"X-Device-ID": f"device_{i:08d}", "X-Forwarded-For": f"9.9.9.{i}"},
             ).status_code
             for i in range(8)
@@ -407,11 +409,11 @@ def test_failed_check_does_not_consume_quota(tmp_path: Path) -> None:
 def test_two_server_processes_never_share_a_record_id(tmp_path: Path) -> None:
     db = tmp_path / "shared.db"
     ids = [
-        _send(TestClient(app), f"message {i}").json()["record"]["id"]
+        _send(TestClient(app), f"message number {i}").json()["record"]["id"]
         for i, app in enumerate([_app(tmp_path, store=ClueStore(db)), _app(tmp_path, store=ClueStore(db))])
     ]
     assert len(set(ids)) == 2
-    assert ClueStore(db).get_record(ids[0]).text == "message 0"  # type: ignore[union-attr]
+    assert ClueStore(db).get_record(ids[0]).text == "message number 0"  # type: ignore[union-attr]
 
 
 def test_oauth_callback_requires_the_browser_that_started_it(tmp_path: Path) -> None:

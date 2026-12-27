@@ -135,7 +135,7 @@ def _login_app(tmp_path: Path, **kw: Any) -> TestClient:
 
 def test_other_websites_cannot_act_through_a_logged_in_browser(tmp_path: Path) -> None:
     client = _login_app(tmp_path)
-    form = {"consent": "true", "source_type": "text", "text": "forged"}
+    form = {"consent": "true", "source_type": "text", "text": "a forged request"}
     for headers in (EVIL, {"Origin": "https://evil.example"}, {"Origin": "null"}, {"Origin": "http://["}):
         resp = client.post("/api/analyze", data=form, headers=headers, auth=LOGIN)
         assert resp.status_code == 403 and resp.json()["error"]["code"] == "CROSS_SITE_BLOCKED", headers
@@ -171,10 +171,10 @@ def test_changing_the_forwarded_address_does_not_allow_endless_guesses(tmp_path:
 
 def test_upload_passcode_guessing_is_slowed_down(tmp_path: Path) -> None:
     client = TestClient(_app(tmp_path, upload_passcode="right-passcode"))
-    guess = [_send(client, "hi", {**GUEST, "X-Demo-Passcode": f"g{i}"}).status_code for i in range(12)]
+    guess = [_send(client, "hi, call me back", {**GUEST, "X-Demo-Passcode": f"g{i}"}).status_code for i in range(12)]
     assert guess == [401] * 10 + [429] * 2
-    assert _send(client, "hi", {**GUEST, "X-Demo-Passcode": "right-passcode"}).status_code == 429
-    assert _send(client, "hi", GUEST).status_code == 200
+    assert _send(client, "hi, call me back", {**GUEST, "X-Demo-Passcode": "right-passcode"}).status_code == 429
+    assert _send(client, "hi, call me back", GUEST).status_code == 200
 
 
 # ── Overload ──────────────────────────────────────────────────────────────────
