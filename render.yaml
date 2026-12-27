@@ -1,0 +1,17 @@
+# Runs only the page opener on Render (New > Blueprint). ClueHunter itself is deployed separately.
+services:
+  - type: web
+    name: cluehunter-opener
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./opener/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    buildFilter:
+      paths:
+        - opener/**
+        - app/sandbox_worker.py
+    envVars:
+      - key: CLUEHUNTER_OPENER_TOKEN
+        sync: false # Render asks for it once; use the same value in ClueHunter's own settings

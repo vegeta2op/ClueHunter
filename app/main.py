@@ -194,6 +194,9 @@ def create_app(
     sandbox_proxy_url: str | None = None,
     urlscan_api_key: str | None = None,
     active_sandbox_runner: Callable[..., dict[str, Any]] | None = None,
+    opener_url: str | None = None,
+    opener_token: str | None = None,
+    opener_http_client: Any = None,
     urlscan_http_client: Any = None,
     guest_device_quota: int | None = None,
     guest_ip_cap: int | None = None,
@@ -242,6 +245,10 @@ def create_app(
         overrides["active_sandbox_enabled"] = active_sandbox_enabled
     if sandbox_proxy_url is not None:
         overrides["sandbox_proxy_url"] = sandbox_proxy_url
+    if opener_url is not None:
+        overrides["opener_url"] = opener_url
+    if opener_token is not None:
+        overrides["opener_token"] = opener_token
     if urlscan_api_key is not None:
         overrides["urlscan_api_key"] = urlscan_api_key
     if guest_device_quota is not None:
@@ -272,6 +279,7 @@ def create_app(
         byok_client_factory=byok_client_factory,
         google_http_client=google_http_client,
         active_sandbox_runner=active_sandbox_runner,
+        opener_http_client=opener_http_client,
         urlscan_http_client=urlscan_http_client,
     )
 
@@ -281,6 +289,7 @@ def create_app(
             cfg.upload_passcode,
             cfg.basic_auth_password,
             cfg.google_client_secret,
+            cfg.opener_token,
             service.server_sarvam.api_key,
         )
         if s and len(s) >= 6

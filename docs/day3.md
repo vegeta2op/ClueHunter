@@ -101,6 +101,7 @@ Every endpoint was attacked on throwaway local copies with their own databases a
 | A06 Insecure design | 60 slow submissions at once made everyone else wait 17 s for the graph | Slow routes share 24 of the 40 worker threads: 0.04 s |
 | A06 Insecure design | 300 open live hunts kept page loads at about 6 s | The stream pauses without holding a thread: about 0.1 s once they have started |
 | A06 Insecure design | One message stuffed with thousands of links slowed graph linking for everyone | 30 indicators per type, and very large groups link to a few hub messages |
+| A06 Insecure design | A scam link inside `google.com/url?q=...` got "low risk", and with page opening on, a scam page that sent the checker to the real bank did too (found after the main test) | The result is about the last stop that is not a shortener or a known genuine site |
 | A07 Authentication | Unlimited password and passcode guesses | Ten wrong tries lock the address out for up to five minutes |
 | A09 Logging | Failed logins were missing from the application log; plain-text logs skipped secret redaction | Both fixed |
 | A10 Exceptional conditions | Odd headers, null bytes, very long paths and broken WAV files returned 500 | Clean 4xx replies |

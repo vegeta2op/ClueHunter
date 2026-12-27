@@ -27,7 +27,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any, Callable, Literal
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, urlparse
 
 import httpx
 from pydantic import BaseModel, Field, ValidationError
@@ -609,6 +609,33 @@ def _run_sarvam_link_ai(
     return None
 
 
+def _sends_on_to(url: str) -> str | None:
+    """The address inside a genuine site's own "take me there" link, such as google.com/url?q=... or /amp/s/..."""
+    parsed = urlparse(url)
+    if not is_official_domain(parsed.hostname or ""):
+        return None
+    for _, value in parse_qsl(parsed.query):
+        if re.match(r"https?://", value, re.IGNORECASE):
+            return value
+    amp = re.match(r"/amp/(?:s/)?([^/]+\.[^/]+.*)", parsed.path)
+    return f"https://{amp.group(1)}" if amp else None
+
+
+def _stop_to_judge(stops: list[str]) -> str:
+    """Pick the address the verdict is about: the last stop that is neither a shortener nor a known genuine site.
+
+    Scam sites send checkers on to the real bank, so a genuine last stop must not clear an unknown one before it.
+    """
+    for stop in reversed([s for stop in stops for s in (stop, _sends_on_to(stop)) if s]):
+        try:
+            _, host, _ = normalize_link_target(stop)
+        except ValueError:
+            continue
+        if not is_ignored_shortener(host) and not is_official_domain(host):
+            return stop
+    return stops[-1]
+
+
 def analyze_link_in_sandbox(
     raw_target: str,
     *,
@@ -636,8 +663,7 @@ def analyze_link_in_sandbox(
     # Step 1: Optional env-gated isolated active subprocess sandbox (never runs on synthetic .example domains)
     active_result: dict[str, Any] | None = None
     active_executed = False
-    final_url = canonical_url
-    final_host = host
+    stops = [canonical_url]
     redirect_chain_defanged: list[str] = []
     page_title: str | None = None
     form_flags: list[str] = []
@@ -645,43 +671,49 @@ def analyze_link_in_sandbox(
     sandbox_mode: SandboxMode = "passive_sandbox"
 
     if active_sandbox and not host.endswith(".example"):
-        sandbox_mode = "active_sandbox"
         runner = active_runner or run_isolated_active_subprocess
         active_result = runner(canonical_url, proxy_url=sandbox_proxy)
-        active_executed = bool(active_result.get("executed"))
+        if active_result.get("executed"):
+            sandbox_mode = "active_sandbox"
+            active_executed = bool(active_result.get("reachable"))
         if active_result.get("redirect_chain"):
             redirect_chain_defanged = [
                 public_url(str(hop.get("url", "")))
                 for hop in active_result["redirect_chain"]
                 if isinstance(hop, dict) and hop.get("url")
             ]
+            stops += [
+                str(hop["url"]) for hop in active_result["redirect_chain"] if isinstance(hop, dict) and hop.get("url")
+            ]
         if active_result.get("final_url"):
-            try:
-                f_url, f_host, _ = normalize_link_target(str(active_result["final_url"]))
-                final_url = f_url
-                final_host = f_host
-            except ValueError:
-                pass
+            stops.append(str(active_result["final_url"]))
         if active_result.get("binary_download_detected"):
             binary_download = True
             is_apk = True
             red_flags.append("Sandbox detected a direct binary/APK file download response (blocked, never downloaded).")
             risk_points += 4
 
-        # If a shortener unwrapped to a different destination domain, run static checks on the real destination too!
-        if final_host != host:
-            red_flags.append(f"Shortened link redirects to {defang_url(final_host)}.")
-            dest_static = inspect_url_statically(final_url, final_host)
-            for flag in dest_static["red_flags"]:
-                if flag not in red_flags:
-                    red_flags.append(flag)
-            risk_points += int(dest_static["risk_points"])
-            if not impersonated_brand and dest_static["impersonated_brand"]:
-                impersonated_brand = dest_static["impersonated_brand"]
-            if dest_static["is_apk_download"]:
-                is_apk = True
-            trusted_official = bool(dest_static["trusted_official_root"])
+    try:
+        final_url, final_host, _ = normalize_link_target(_stop_to_judge(stops))
+    except ValueError:
+        final_url, final_host = canonical_url, host
+    if final_host != host:
+        # The address in the message is not where people end up, so check that one with the same rules
+        red_flags.append(f"{'Shortened link' if is_shortener else 'This link'} redirects to {defang_url(final_host)}.")
+        dest_static = inspect_url_statically(final_url, final_host)
+        for flag in dest_static["red_flags"]:
+            if flag not in red_flags:
+                red_flags.append(flag)
+        risk_points += int(dest_static["risk_points"])
+        if not impersonated_brand and dest_static["impersonated_brand"]:
+            impersonated_brand = dest_static["impersonated_brand"]
+        if dest_static["is_apk_download"]:
+            is_apk = True
+        trusted_official = bool(dest_static["trusted_official_root"])
 
+    # Only read the page if it belongs to the address being judged, not to the real bank a scam site hid behind
+    page_is_judged = normalize_lookup_domain(urlparse(stops[-1]).hostname or "") == final_host
+    if active_result and page_is_judged:
         signals = active_result.get("signals") if isinstance(active_result.get("signals"), dict) else {}
         if signals.get("page_title"):
             page_title = mask_text_identifiers(str(signals["page_title"]), test_mode=True, defang_urls=True)
@@ -826,7 +858,7 @@ def analyze_link_in_sandbox(
     }
     if active_result and isinstance(active_result.get("signals"), dict):
         snippet = active_result["signals"].get("visible_text_snippet")
-        if snippet:
+        if snippet and page_is_judged:
             ai_evidence_payload["sandbox_visible_text_excerpt"] = mask_text_identifiers(
                 str(snippet)[:400], test_mode=True, defang_urls=True
             )

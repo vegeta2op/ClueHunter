@@ -99,6 +99,7 @@ from app.schemas import (
 from app.security import LoginThrottle, OperationalMetrics, RateLimiter, validate_magic_bytes
 from app.stix import build_stix_bundle
 from app.storage import ClueStore, compute_bytes_sha256, compute_text_sha256
+from app.remote_opener import RemoteOpener
 from app.sender import check_sender
 from app.wording import same_wording, wording_sketch
 
@@ -442,6 +443,7 @@ class ClueHunterService:
         byok_client_factory: Callable[[str], SarvamClient] | None = None,
         google_http_client: Any = None,
         active_sandbox_runner: Callable[..., dict[str, Any]] | None = None,
+        opener_http_client: Any = None,
         urlscan_http_client: Any = None,
         limiter: RateLimiter | None = None,
         metrics: OperationalMetrics | None = None,
@@ -454,7 +456,11 @@ class ClueHunterService:
         self.graph_lookup = lookup_service or LookupService(fixtures_dir=settings.fixtures_dir, allow_live=False)
         self.live_lookup = live_lookup_service or LookupService(fixtures_dir=settings.fixtures_dir, allow_live=True)
         self._byok_factory = byok_client_factory
-        self._active_sandbox_runner = active_sandbox_runner
+        self._opener = RemoteOpener.from_settings(
+            settings.opener_url, settings.opener_token, http_client=opener_http_client
+        )
+        self._active_sandbox_runner = active_sandbox_runner or self._opener
+        self._opens_pages = settings.active_sandbox_enabled or self._opener is not None
         self._urlscan_http_client = urlscan_http_client
         self.limiter = limiter or RateLimiter(
             max_requests=settings.rate_limit_max,
@@ -479,6 +485,8 @@ class ClueHunterService:
     def close(self) -> None:
         if self._owns_sarvam:
             self.server_sarvam.close()
+        if self._opener is not None:
+            self._opener.close()
 
     def _seed_demo_records_if_empty(self) -> None:
         raw = _load_json_if_exists(self.settings.demo_records_path)
@@ -824,8 +832,8 @@ class ClueHunterService:
         return LinkAnalysisOut.model_validate(data)
 
     def _needs_active_upgrade(self, cached_row: dict[str, Any]) -> bool:
-        """If active sandbox was recently enabled on the server, allow upgrading old passive shortener rows."""
-        if not self.settings.active_sandbox_enabled:
+        """Short links saved without opening them are checked again once a page opener is available."""
+        if not self._opens_pages or (self._opener is not None and not self._opener.awake):
             return False
         if cached_row.get("fixture"):
             return False
@@ -888,7 +896,7 @@ class ClueHunterService:
             canonical,
             lookup_service=lookup_svc,
             sarvam_client=sarvam_client,
-            active_sandbox=self.settings.active_sandbox_enabled,
+            active_sandbox=self._opens_pages,
             sandbox_proxy=self.settings.sandbox_proxy_url,
             urlscan_api_key=self.settings.urlscan_api_key,
             allow_live_passive=lookup_svc.allow_live,
@@ -983,6 +991,8 @@ class ClueHunterService:
         )
 
     def overview(self) -> OverviewResponse:
+        if self._opener is not None:
+            self._opener.wake()  # somebody opened the site, so have it ready before they send a link
         snap = self._get_snapshot()
         lang_list = [
             LanguageInfoOut(
@@ -1027,8 +1037,8 @@ class ClueHunterService:
                 "max_audio_mb": SAARAS_MAX_FILE_BYTES // (1024 * 1024),
                 "max_audio_seconds": int(SAARAS_MAX_DURATION_SECONDS),
                 "recommended_image_floor_px": self.settings.low_clarity_width_px,
-                "active_sandbox_enabled": self.settings.active_sandbox_enabled,
-                "sandbox_mode": "active_sandbox" if self.settings.active_sandbox_enabled else "passive_sandbox",
+                "active_sandbox_enabled": self._opens_pages,
+                "sandbox_mode": "active_sandbox" if self._opens_pages else "passive_sandbox",
             },
         )
 
@@ -1182,7 +1192,7 @@ class ClueHunterService:
         """Analyze any unanalyzed links on an existing message (or refresh all), caching in SQLite."""
         rec = self._find_readable_record(record_id, self._get_snapshot(), viewer)
 
-        mode = "active_sandbox" if self.settings.active_sandbox_enabled else "passive_sandbox"
+        mode = "active_sandbox" if self._opens_pages else "passive_sandbox"
         cached_list, has_unanalyzed = self._load_cached_links_for_record(rec)
         if not force_refresh and not has_unanalyzed:
             return MessageLinkAnalysisResponse(

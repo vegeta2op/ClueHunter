@@ -7,7 +7,7 @@ ClueHunter is a passive scam-campaign investigation tool built in public for the
 | | |
 |---|---|
 | **Track** | Open Initiative — Sarvam Year-End Hackathon (25–30 Dec 2026) |
-| **Current stage** | **Day 3 Complete (27 Dec):** Public dual-mode Web App (**Simple View** + **Advanced View** forensic graph, Light/Dark themes), **Hybrid Sandboxed AI Link Analysis** (passive by default + opt-in isolated anti-SSRF subprocess + Sarvam-105B), **Google-only OAuth 2.0 + PKCE** sign-in, optional local **HTTP Basic Auth**, env-gated guest (`3/device`) & weekly (`15/week`) quotas, layered FastAPI backend, 40-sample live cache (`1.0000` precision / `0.8475` recall / `0.9174` F1), standard multi-arch `Dockerfile` (`155 MB`), a [security test of every endpoint](docs/day3.md#security-test-owasp-top-102025), and **309 automated tests** |
+| **Current stage** | **Day 3 Complete (27 Dec):** Public dual-mode Web App (**Simple View** + **Advanced View** forensic graph, Light/Dark themes), **Hybrid Sandboxed AI Link Analysis** (passive by default + opt-in isolated anti-SSRF subprocess + Sarvam-105B), **Google-only OAuth 2.0 + PKCE** sign-in, optional local **HTTP Basic Auth**, env-gated guest (`3/device`) & weekly (`15/week`) quotas, layered FastAPI backend, 40-sample live cache (`1.0000` precision / `0.8475` recall / `0.9174` F1), standard multi-arch `Dockerfile` (`155 MB`), a [security test of every endpoint](docs/day3.md#security-test-owasp-top-102025), and **350 automated tests** |
 | **Next (Days 4–5)** | Deploy standard Docker image to a public HTTPS URL & verify on mobile data, submit Sarvam Product Feedback form (`+10 pts`), record 90s demo video (`+10 pts`), feature freeze **29 Dec 8 pm IST** |
 | **Docs & Logs** | [`docs/PLAN.md`](docs/PLAN.md) · [`docs/day1.md`](docs/day1.md) · [`docs/day2.md`](docs/day2.md) · [`docs/day3_plan.md`](docs/day3_plan.md) · [`docs/day3.md`](docs/day3.md) · [`docs/FUTURE_ROADMAP.md`](docs/FUTURE_ROADMAP.md) |
 | **Live demo / Video** | Local Web UI & Docker verified (`docker compose up`); public HTTPS link pending host deploy; 90s demo video scheduled for 29 Dec |
@@ -29,6 +29,8 @@ Whenever a message contains a `url`, `domain`, or `apk_link` indicator, ClueHunt
 - **Nothing skipped silently:** At most four links per message are checked, riskiest first, so a scam link cannot hide behind harmless ones. `unchecked_link_count` reports the rest, including addresses with lookalike letters that cannot be read, and the verdict is then never green.
 - **Passive Sandbox Mode (Default — zero direct contact with scammer servers):** Runs static URL deception checks (URL shorteners like `bit.ly`, direct `.apk`/executable downloads, punycode/IDN homographs, Indian bank/UPI/govt impersonation against an official root allowlist, suspicious TLDs, victim-tracking query params), passive RDAP domain age + registrar, passive Certificate Transparency (`crt.sh`) shared-SAN inspection, local feeds, and passive `urlscan.io` public index search.
 - **Opt-In Isolated Active Subprocess (`CLUEHUNTER_ACTIVE_SANDBOX=1` for self-hosted servers):** Spawns `python -I -m app.sandbox_worker` with stripped environment variables (zero API keys, zero DB paths), Linux `RLIMIT_AS` (256 MiB) / `RLIMIT_CPU` (5s) / `RLIMIT_FSIZE` (0 bytes, no disk writes), DNS-pinned anti-SSRF validation on every hop (blocks private, loopback, Docker, CGNAT, and `169.254.169.254` cloud-metadata IPs), no JS, no cookies, no binary/APK downloads (128 KB HTML cap), and optional `CLUEHUNTER_SANDBOX_PROXY` egress routing. Unwraps shorteners like `bit.ly`, extracts sanitized `<title>` and OTP/UPI/password/card form signals, and runs passive RDAP/CT on the real destination domain.
+- **Separate Page Opener (`CLUEHUNTER_OPENER_URL`, recommended for public sites):** The same page rules, run on another machine ([`opener/server.py`](opener/server.py)) that has no database and no API keys. The scammer's server sees that machine's address, not yours. ClueHunter never waits for a sleeping opener and never falls back to opening the page itself. The check continues without it, and a short link is checked again the next time its result is viewed. See [Run the page opener on Render](#run-the-page-opener-on-render).
+- **Judged by where it leads:** A link's result is about the last stop that is neither a shortener nor a known genuine site. A scam page that sends checkers on to the real bank, or hides behind `google.com/url?q=...`, is still flagged.
 - **Sarvam-105B AI Synthesis + Prompt-Injection Risk Floor:** Sends defanged, `<UNTRUSTED_LINK_EVIDENCE>`-fenced metadata to `sarvam-105b` (`reasoning_effort="none"`, deterministic fallback when offline) for a plain-English verdict. Code enforces a **deterministic risk floor** so prompt injections embedded in a URL or webpage title can never downgrade a detected phishing or APK link.
 
 ## Google Sign-In & Optional Abuse-Prevention Limits
@@ -151,7 +153,7 @@ pip install -e ".[dev]"
 # Run the web server locally
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 
-# Run all 309 automated tests offline (~25s, zero API keys required)
+# Run all 350 automated tests offline (~25s, zero API keys required)
 pytest -v
 ```
 
@@ -170,6 +172,8 @@ pytest -v
 | `CLUEHUNTER_BASIC_AUTH_USERNAME` / `_PASSWORD` | *(unset = disabled)* | Optional single-user HTTP Basic Auth gate for local / private self-hosted runs (`/health` & `/ready` stay exempt) |
 | `CLUEHUNTER_ACTIVE_SANDBOX` | `0` *(passive only)* | Set `1` on self-hosted servers to enable the isolated no-JS anti-SSRF subprocess for unwrapping shorteners & reading landing HTML |
 | `CLUEHUNTER_SANDBOX_PROXY` | *(empty)* | Optional HTTP/HTTPS egress proxy for `CLUEHUNTER_ACTIVE_SANDBOX=1` so your server IP stays hidden |
+| `CLUEHUNTER_OPENER_URL` | *(empty)* | `https://` address of a separate page opener. Turns page opening on, so `CLUEHUNTER_ACTIVE_SANDBOX` is not needed |
+| `CLUEHUNTER_OPENER_TOKEN` | *(empty)* | Password shared with the page opener, at least 32 characters. Without it the opener stays off |
 | `URLSCAN_API_KEY` | *(empty)* | Optional `urlscan.io` key for higher-rate passive public index searches |
 | `CLUEHUNTER_UPLOAD_PASSCODE` | *(empty)* | Optional passcode unlocking server-funded uploads alongside Google Sign-In & BYOK |
 | `CLUEHUNTER_COOKIE_SECURE` | `0` *(auto on HTTPS)* | Force `Secure` attribute on session & device cookies |
@@ -180,6 +184,15 @@ pytest -v
 | `CLUEHUNTER_TRUST_PROXY_HEADERS` | `1` | Read the client IP from `X-Forwarded-For`, but only when the connection comes from a private address (PaaS or local proxy) |
 | `CLUEHUNTER_TRUSTED_PROXY_HOPS` | *(unset)* | Number of proxies in front of the app. Needed only when the proxy connects from a public address, e.g. Cloudflare |
 | `CLUEHUNTER_CORS_ORIGINS` | *(empty)* | Comma-separated CORS allowlist (strict same-origin when unset) |
+
+### Run the page opener on Render
+
+1. Make a password: `openssl rand -hex 32`.
+2. In Render, choose **New > Blueprint** and connect this repository. [`render.yaml`](render.yaml) describes the service. Paste the password when Render asks for `CLUEHUNTER_OPENER_TOKEN`.
+3. In ClueHunter's own settings, add `CLUEHUNTER_OPENER_URL` (the service's `https://....onrender.com` address) and the same `CLUEHUNTER_OPENER_TOKEN`, then redeploy.
+4. Open `https://....onrender.com/health`. It should show `{"service": "cluehunter-opener"}`.
+
+Render's free plan sleeps after 15 quiet minutes and needs about a minute to start. Opening ClueHunter wakes it. Opening a page tells its owner that somebody looked at it, and a link made for one person can show that their message was checked.
 
 ## Web API & CLI Reference
 
@@ -237,6 +250,7 @@ ClueHunter/
 │   ├── lookups.py            # Passive RDAP (rdap.org), CT (crt.sh), and local fixtures
 │   ├── link_sandbox.py       # Hybrid sandboxed link analyzer (static + passive RDAP/CT/urlscan + Sarvam-105B)
 │   ├── sandbox_worker.py     # Isolated subprocess worker (RLIMITs, DNS-pinned anti-SSRF, no JS/APK)
+│   ├── remote_opener.py      # Calls the separate page opener without ever waiting for a sleeping one
 │   ├── link.py               # Deterministic Strong/Medium/Weak/Ignored linker & exact baseline
 │   ├── sender.py             # Checks whether an email's sender adds up (fixed rules)
 │   ├── wording.py            # "Seen before": compares wording, ignoring links and numbers
@@ -260,7 +274,9 @@ ClueHunter/
 ├── eval/
 │   ├── score.py              # Pairwise precision/recall/F1 vs exact baseline
 │   └── benchmark.py          # 40-sample cache builder + compression/codec/reasoning benchmarks
-└── tests/                    # 309 automated unit, sandbox, auth/quota, API, security, and E2E tests
+├── opener/                   # Page opener that runs on its own machine (standard library only)
+├── render.yaml               # Render Blueprint for the page opener
+└── tests/                    # 350 automated unit, sandbox, auth/quota, API, security, and E2E tests
 ```
 
 ## Known Limitations & Safety

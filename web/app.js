@@ -1432,7 +1432,11 @@
     if (lk.registrar) extra.push(`Registrar: ${lk.registrar}.`);
     if (lk.cert_count > 0) extra.push(`${plural(lk.cert_count, "public certificate")} found.`);
     if (lk.page_title) extra.push(`Page title: ${lk.page_title}.`);
-    extra.push(lk.sandbox_mode === "active_sandbox" ? "The page was opened in an isolated sandbox." : "The page itself was not opened.");
+    extra.push(
+      lk.active_sandbox_executed ? "The page was opened in an isolated sandbox."
+        : lk.sandbox_mode === "active_sandbox" ? "We tried to open the page in an isolated sandbox, but it did not load."
+          : "The page itself was not opened."
+    );
     if (lk.fixture) extra.push("Uses demo domain records.");
     if (lk.cached) extra.push("Saved result.");
     card.appendChild(el("p", "note", extra.join(" ")));

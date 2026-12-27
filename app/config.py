@@ -67,6 +67,8 @@ class Settings(BaseModel):
     active_sandbox_enabled: bool = False
     feed_include_user_reports: bool = False
     sandbox_proxy_url: str = ""
+    opener_url: str = ""
+    opener_token: str = ""
     urlscan_api_key: str = ""
     session_ttl_days: int = Field(default=14, ge=1, le=90)
     cookie_secure: bool = False
@@ -94,6 +96,8 @@ class Settings(BaseModel):
         "google_client_secret",
         "google_redirect_uri",
         "sandbox_proxy_url",
+        "opener_url",
+        "opener_token",
         "urlscan_api_key",
         mode="before",
     )
@@ -125,6 +129,8 @@ class Settings(BaseModel):
             active_sandbox_enabled=_env_bool("CLUEHUNTER_ACTIVE_SANDBOX", False),
             feed_include_user_reports=_env_bool("CLUEHUNTER_FEED_INCLUDE_USER_REPORTS", False),
             sandbox_proxy_url=os.getenv("CLUEHUNTER_SANDBOX_PROXY", "").strip(),
+            opener_url=os.getenv("CLUEHUNTER_OPENER_URL", "").strip(),
+            opener_token=os.getenv("CLUEHUNTER_OPENER_TOKEN", "").strip(),
             urlscan_api_key=os.getenv("URLSCAN_API_KEY", "").strip(),
             session_ttl_days=_env_int("CLUEHUNTER_SESSION_TTL_DAYS", 14),
             cookie_secure=_env_bool("CLUEHUNTER_COOKIE_SECURE", False),
