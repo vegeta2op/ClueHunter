@@ -377,9 +377,9 @@ def test_dual_view_tasteskill_ui_audit_and_google_only_controls(tmp_path: Path) 
     assert 'id="btn-check-another"' in html
     assert "content_sha256" not in html
     assert "env vars" not in html.lower()
-    assert ".verdict-shield-caution" in css
+    assert all(f".verdict-{tier} " in css for tier in ("danger", "caution", "safe"))
     app_js = Path("web/app.js").read_text(encoding="utf-8")
-    assert "verdict-shield-${tier}" in app_js
+    assert "verdict-${verdict.tier}" in app_js
     assert "Be careful. This looks suspicious." in app_js
     assert "renderHighlightedText" in app_js
     assert "/analyze-links" in app_js

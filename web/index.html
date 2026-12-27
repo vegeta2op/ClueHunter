@@ -1,46 +1,36 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="ClueHunter — Check suspicious Indian-language messages, analyze links in sandbox mode, and uncover linked scam campaigns.">
-  <title>ClueHunter</title>
+  <meta name="description" content="Check a suspicious message, screenshot or call recording in English or 10 Indian languages, and see which scam campaign it belongs to.">
+  <title>ClueHunter: is this message a scam?</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="preload" href="/static/fonts/anek-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/fonts.css">
   <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/theme.js"></script>
 </head>
 <body>
-  <header class="topbar" role="banner">
+  <header class="topbar">
     <div class="topbar-inner">
-      <div class="topbar-left">
-        <a href="/" class="brand-link" id="brand-home">
-          <svg class="brand-mark" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3 5 6v5.5c0 4.5 3 8.4 7 9.5 4-1.1 7-5 7-9.5V6l-7-3Z"/>
-            <circle cx="11.4" cy="11.3" r="2.75"/>
-            <path stroke-linecap="round" d="m13.5 13.4 2.1 2.1"/>
-          </svg>
-          <span class="brand-title">ClueHunter</span>
-        </a>
-        <span class="badge badge-demo adv-only-badge hidden" id="demo-badge">SYNTHETIC DEMO DATA</span>
-      </div>
+      <a href="/" class="brand-link" id="brand-home">
+        <svg class="brand-mark" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 3 5 6v5.5c0 4.5 3 8.4 7 9.5 4-1.1 7-5 7-9.5V6l-7-3Z"/>
+          <circle cx="11.4" cy="11.3" r="2.75"/>
+          <path stroke-linecap="round" d="m13.5 13.4 2.1 2.1"/>
+        </svg>
+        <span class="brand-title">ClueHunter</span>
+      </a>
 
-      <div class="view-switcher" role="tablist" aria-label="View mode">
-        <button type="button" class="view-btn active" role="tab" aria-selected="true" data-view="simple" id="btn-view-simple">Simple</button>
-        <button type="button" class="view-btn" role="tab" aria-selected="false" data-view="advanced" id="btn-view-advanced">Advanced</button>
+      <div class="view-switcher" role="group" aria-label="View">
+        <button type="button" class="view-btn active" aria-pressed="true" id="btn-view-simple">Simple</button>
+        <button type="button" class="view-btn" aria-pressed="false" id="btn-view-advanced">Advanced</button>
       </div>
 
       <div class="topbar-right">
-        <span class="quota-pill hidden" id="quota-pill" title="Remaining checks"></span>
-        <button type="button" class="icon-btn" id="theme-toggle-btn" aria-label="Switch color theme" title="Switch color theme">
-          <svg id="theme-icon-sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-            <circle cx="12" cy="12" r="4"/>
-            <path stroke-linecap="round" d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/>
-          </svg>
-          <svg id="theme-icon-moon" class="hidden" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/>
-          </svg>
-        </button>
-
-        <a href="/api/auth/google/start" class="btn btn-google btn-sm hidden" id="google-signin-btn">
+        <span class="quota-note hidden" id="quota-pill"></span>
+        <a href="/api/auth/google/start" class="btn btn-quiet hidden" id="google-signin-btn">
           <svg class="google-icon" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
             <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/>
             <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"/>
@@ -49,422 +39,318 @@
           </svg>
           <span>Sign in</span>
         </a>
-
         <div class="user-chip hidden" id="user-chip">
-          <img class="user-avatar hidden" id="user-avatar" alt="" width="22" height="22" referrerpolicy="no-referrer">
-          <span class="user-initials" id="user-initials">U</span>
+          <img class="user-avatar hidden" id="user-avatar" alt="" width="28" height="28" referrerpolicy="no-referrer">
+          <span class="user-initials" id="user-initials" aria-hidden="true">U</span>
           <span class="user-name" id="user-name">User</span>
-          <button type="button" class="btn btn-ghost btn-sm" id="logout-btn">Sign out</button>
+          <button type="button" class="btn-link" id="logout-btn">Sign out</button>
         </div>
+        <button type="button" class="icon-btn" id="theme-toggle-btn" aria-label="Switch between light and dark">
+          <svg id="theme-icon-sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path stroke-linecap="round" d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/>
+          </svg>
+          <svg id="theme-icon-moon" class="hidden" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/>
+          </svg>
+        </button>
       </div>
     </div>
   </header>
 
-  <div class="auth-notice-bar hidden" id="auth-notice-bar" role="status" aria-live="polite">
+  <div class="notice-bar hidden" id="auth-notice-bar" role="status" aria-live="polite">
     <span id="auth-notice-text"></span>
-    <button type="button" class="btn-icon-sm" id="auth-notice-dismiss" aria-label="Dismiss">&times;</button>
+    <button type="button" class="icon-btn" id="auth-notice-dismiss" aria-label="Dismiss">&times;</button>
   </div>
 
-  <!-- ═══════════════════════════════════════════════════════════════════════
-       SIMPLE VIEW — Open, spacious two-column desktop workspace (less boxy)
-       ═══════════════════════════════════════════════════════════════════════ -->
-  <main class="simple-shell" id="simple-view" aria-label="Scam check">
-    <div class="simple-container">
-      <section class="simple-header-row">
-        <div>
-          <h1 class="simple-title">Scam check</h1>
-          <p class="simple-lead">Check a screenshot, call recording or text in English or 10 Indian languages.</p>
-        </div>
-        <button type="button" class="btn btn-accent-solid hidden" id="btn-check-another">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
-            <path stroke-linecap="round" d="M12 5v14M5 12h14"/>
-          </svg>
-          <span>Check another message</span>
-        </button>
-      </section>
+  <!-- Simple View: ask, then answer in the same place -->
+  <main class="shell" id="simple-view">
+    <section class="ask" id="simple-composer-wrap" aria-label="Check a message">
+      <div class="ask-main">
+        <h1 class="ask-title">Is this message a scam?</h1>
+        <p class="ask-lead">Paste it, or add a screenshot or call recording. English and 10 Indian languages work.</p>
 
-      <div class="simple-split">
-        <!-- LEFT COLUMN: Input / Checked Source + Highlighted Extracted Text -->
-        <section class="simple-pane simple-pane-left" aria-label="Message input">
-          <div class="underline-tabs" role="group" aria-label="Input format">
-            <button type="button" class="utab-btn active" aria-pressed="true" data-modality="screenshot">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                <rect x="3" y="4" width="18" height="16" rx="2.5"/>
-                <circle cx="8.5" cy="9.5" r="1.5"/>
-                <path stroke-linecap="round" stroke-linejoin="round" d="m21 15-4.5-4.5L7 20"/>
-              </svg>
-              <span>Screenshot</span>
-            </button>
-            <button type="button" class="utab-btn" aria-pressed="false" data-modality="audio">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                <path stroke-linecap="round" d="M4 10v4m4-7v10m4-13v16m4-11v6m4-4v2"/>
-              </svg>
-              <span>Call audio</span>
-            </button>
-            <button type="button" class="utab-btn" aria-pressed="false" data-modality="text">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                <path stroke-linecap="round" d="M5 6h14M12 6v13M9 19h6"/>
-              </svg>
-              <span>Text</span>
-            </button>
-          </div>
-
-          <!-- Upload / Paste Composer (visible before checking or when checking another) -->
-          <div id="simple-composer-wrap">
-            <form id="simple-check-form" class="simple-form" novalidate>
-              <div id="field-file-wrap" class="input-block">
-                <label class="drop-area" id="drop-zone" for="upload-file">
-                  <input type="file" id="upload-file" class="sr-only" accept=".png,.jpg,.jpeg,.pdf">
-                  <svg class="drop-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 16V4m0 0-4 4m4-4 4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
-                  </svg>
-                  <span class="drop-primary" id="drop-primary-text">Choose a screenshot or drop it here</span>
-                  <span class="drop-secondary" id="drop-secondary-text">PNG, JPG or PDF, up to 15 MB</span>
-                </label>
-                <div class="selected-file-bar hidden" id="selected-file-bar">
-                  <img class="selected-file-thumb hidden" id="selected-file-thumb" alt="">
-                  <div class="selected-file-meta">
-                    <span class="selected-file-name" id="selected-file-name"></span>
-                    <span class="selected-file-note" id="selected-file-note"></span>
-                  </div>
-                  <button type="button" class="btn-link" id="clear-file-btn">Remove</button>
-                </div>
+        <form id="simple-check-form" novalidate>
+          <div class="ask-box" id="drop-zone">
+            <textarea id="upload-text" aria-label="Message text" rows="5" placeholder="Paste the message here"></textarea>
+            <div class="chosen-file hidden" id="selected-file-bar">
+              <img class="chosen-thumb hidden" id="selected-file-thumb" alt="">
+              <div class="chosen-meta">
+                <span class="chosen-name" id="selected-file-name"></span>
+                <span class="note" id="selected-file-note"></span>
               </div>
-
-              <div id="field-text-wrap" class="input-block hidden">
-                <textarea id="upload-text" aria-label="Message text" class="clean-textarea" rows="5" placeholder="Paste the SMS, WhatsApp text, or suspicious link here..."></textarea>
-              </div>
-
-              <div class="simple-action-strip">
-                <label class="consent-inline" id="consent-label">
-                  <input type="checkbox" id="upload-consent">
-                  <span>Send to Sarvam AI to read the text or speech. The file is not kept. The text stays private to you until you delete it; masked clues such as domains and phone numbers join the public campaign graph.</span>
-                </label>
-                <div class="submit-row">
-                  <select id="upload-language" class="lang-select-compact" aria-label="Message language">
-                    <option value="unknown">Auto language</option>
-                  </select>
-                  <button type="submit" class="btn btn-accent-solid btn-check" id="submit-upload-btn">Check message</button>
-                </div>
-              </div>
-
-              <div id="upload-progress" class="simple-status hidden" role="status" aria-live="polite"></div>
-              <div id="upload-error" class="simple-error hidden" role="alert"></div>
-            </form>
-          </div>
-
-          <!-- Active Checked Message Preview + Highlighted Extracted Text (shown once checked) -->
-          <div id="simple-source-wrap" class="source-view hidden"></div>
-
-          <!-- Quiet Examples Bar -->
-          <div class="examples-bar">
-            <span class="examples-label">Try an example</span>
-            <div class="example-links" id="simple-sample-chips">
-              <button type="button" class="example-pill" data-sample="S-001">Fake bank KYC</button>
-              <button type="button" class="example-pill" data-sample="S-024">Customs fee</button>
-              <button type="button" class="example-pill" data-sample="S-032">Electricity call</button>
-              <button type="button" class="example-pill" data-sample="S-008">Safe bank alert</button>
+              <button type="button" class="btn-link" id="clear-file-btn">Remove</button>
+            </div>
+            <div class="ask-tools">
+              <input type="file" id="upload-file" class="sr-only" accept=".png,.jpg,.jpeg,.pdf,.wav,.mp3,.ogg,.opus,.m4a,.flac,.aac,.webm">
+              <label class="btn btn-quiet" for="upload-file" id="upload-file-label">Add screenshot or recording</label>
+              <span class="note">Image or PDF up to 15 MB. Audio up to 30 seconds.</span>
             </div>
           </div>
-        </section>
 
-        <!-- RIGHT COLUMN: Verdict, Warning Signs, Sandboxed Link AI Analysis & Actions -->
-        <section class="simple-pane simple-pane-right" id="simple-verdict-card" aria-label="Check result">
-          <div id="simple-idle-guide" class="idle-guide">
-            <p class="idle-kicker">What ClueHunter checks</p>
-            <ul class="guide-list">
-              <li class="guide-item">
-                <span class="guide-icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8">
-                    <circle cx="12" cy="12" r="9"/><path stroke-linecap="round" d="M12 7v5l3 2"/>
-                  </svg>
-                </span>
-                <div>
-                  <div class="guide-title">Pressure &amp; impersonation tactics</div>
-                  <div class="guide-desc">Highlights exact words in Hindi, Tamil, Hinglish and 8 more Indian languages.</div>
-                </div>
-              </li>
-              <li class="guide-item">
-                <span class="guide-icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
-                  </svg>
-                </span>
-                <div>
-                  <div class="guide-title">Sandboxed AI link analysis</div>
-                  <div class="guide-desc">Inspects shortened links, domain age, certificates and brand lookalikes safely.</div>
-                </div>
-              </li>
-              <li class="guide-item">
-                <span class="guide-icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8">
-                    <circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/>
-                    <path d="m8.2 10.9 7.6-3.8M8.2 13.1l7.6 3.8"/>
-                  </svg>
-                </span>
-                <div>
-                  <div class="guide-title">Linked scam campaigns</div>
-                  <div class="guide-desc">Connects matching UPI IDs, phone numbers and domains into a 1930 report.</div>
-                </div>
-              </li>
-            </ul>
+          <label class="check-line" id="consent-label">
+            <input type="checkbox" id="upload-consent">
+            <span>I agree to send this to Sarvam AI, which reads the text or speech. The file is not kept. Only you can see the text, and you can delete it. Masked clues, such as domains and phone numbers, join the public campaign graph.</span>
+          </label>
+
+          <div class="ask-submit">
+            <label class="field">
+              <span>Message language</span>
+              <select id="upload-language"><option value="unknown">Detect it for me</option></select>
+            </label>
+            <button type="submit" class="btn btn-main btn-big" id="submit-upload-btn">Check this message</button>
           </div>
-          <div id="simple-verdict-content" class="hidden"></div>
-        </section>
+          <div id="upload-progress" class="status-line hidden" role="status" aria-live="polite"></div>
+          <div id="upload-error" class="error-line hidden" role="alert"></div>
+        </form>
       </div>
 
-      <!-- Signed-in user history (appears only when signed in with saved checks) -->
-      <section class="history-wrap hidden" id="user-history-section">
-        <h2 class="quiet-heading">Recent checks</h2>
-        <div class="history-items" id="user-history-list"></div>
-      </section>
-    </div>
-  </main>
-
-  <!-- ═══════════════════════════════════════════════════════════════════════
-       ADVANCED VIEW — Full forensic graph, SSE Hunt Trace, STIX 2.1, Eval, BYOK
-       ═══════════════════════════════════════════════════════════════════════ -->
-  <div class="advanced-shell hidden" id="advanced-view" aria-label="Advanced forensic view">
-    <section class="story-bar" aria-label="Guided investigation cases">
-      <div class="story-bar-inner">
-        <span class="story-label">Guided cases</span>
-        <div class="story-buttons" id="story-buttons">
-          <button type="button" class="story-btn" data-seed="S-001">Hindi screenshot (S-001)</button>
-          <button type="button" class="story-btn" data-seed="S-010">Prompt injection (S-010)</button>
-          <button type="button" class="story-btn" data-seed="S-024">Shared TLS cert (S-024)</button>
-          <button type="button" class="story-btn" data-seed="S-028">48h registrar (S-028)</button>
-          <button type="button" class="story-btn story-btn-reset" data-action="reset-all">All 40</button>
+      <div class="ask-examples">
+        <h2 class="heading">Or try one of these</h2>
+        <div class="bubbles" id="simple-sample-chips">
+          <button type="button" class="bubble" data-sample="S-001">
+            <span class="bubble-text" lang="hi">आपका SBI खाता आज रात 9 बजे बंद हो जाएगा</span>
+            <span class="note">Hindi screenshot</span>
+          </button>
+          <button type="button" class="bubble" data-sample="S-024">
+            <span class="bubble-text" lang="en">Your international parcel #IP-4091 is held at Mumbai Airport Customs</span>
+            <span class="note">English text</span>
+          </button>
+          <button type="button" class="bubble" data-sample="S-032">
+            <span class="bubble-text" lang="hi">नमस्ते, मैं बिजली विभाग से बोल रहा हूँ</span>
+            <span class="note">Hindi phone call</span>
+          </button>
+          <button type="button" class="bubble" data-sample="S-008">
+            <span class="bubble-text" lang="en">INR 2,450.00 debited from A/c XX4821</span>
+            <span class="note">English text</span>
+          </button>
         </div>
-        <div class="stat-strip" aria-label="Corpus summary">
-          <span class="stat-pill" id="stat-messages">40 messages</span>
-          <span class="stat-pill" id="stat-campaigns">5 campaigns</span>
-          <span class="stat-pill stat-pill-safe" id="stat-precision" title="Measured on 40 synthetic messages written for this project, not on real traffic">Demo-set precision</span>
-        </div>
+        <p class="note">These examples were written for this demo.</p>
       </div>
     </section>
 
-    <main class="workspace" id="main-workspace">
-      <section class="panel graph-panel" aria-label="Campaign link graph">
-        <div class="filter-bar">
-          <label class="filter-field">
-            <span>Campaign</span>
-            <select id="filter-campaign">
-              <option value="all">All campaigns</option>
-            </select>
-          </label>
-          <label class="filter-field">
-            <span>Language</span>
-            <select id="filter-language">
-              <option value="all">All 10+ languages</option>
-            </select>
-          </label>
-          <label class="filter-field">
-            <span>Input</span>
-            <select id="filter-source">
-              <option value="all">All inputs</option>
-              <option value="screenshot">Screenshots</option>
-              <option value="audio">Audio clips</option>
-              <option value="text">Text messages</option>
-            </select>
-          </label>
-          <label class="filter-field">
-            <span>Confidence</span>
-            <select id="filter-confidence">
-              <option value="all">All levels</option>
-              <option value="High">High</option>
-              <option value="Medium">Medium</option>
-              <option value="Low">Low (possible)</option>
-            </select>
-          </label>
-          <div class="graph-controls">
-            <button type="button" class="btn btn-quiet btn-sm" id="btn-fit">Fit</button>
-            <button type="button" class="btn btn-quiet btn-sm" id="btn-clear-filters">Reset</button>
-            <button type="button" class="btn btn-accent-solid btn-sm" id="open-adv-upload-btn">Analyze (BYOK)</button>
+    <section class="result hidden" id="simple-result" aria-label="Result">
+      <button type="button" class="btn btn-quiet" id="btn-check-another">Check another message</button>
+      <div id="verdict-live" class="sr-only" role="status"></div>
+      <div id="simple-verdict-content"></div>
+    </section>
+
+    <section class="history hidden" id="user-history-section">
+      <h2 class="heading">Your recent checks</h2>
+      <div class="row-list" id="user-history-list"></div>
+    </section>
+  </main>
+
+  <!-- Advanced View: campaigns, their graph, and the evidence -->
+  <main class="shell shell-wide hidden" id="advanced-view">
+    <div class="adv-head">
+      <div>
+        <h1 class="adv-title">Linked scam campaigns</h1>
+        <p class="note"><span id="stat-messages">40 messages</span>, <span id="stat-campaigns">5 campaigns</span>. <span id="demo-badge">Synthetic demo data, written for this project</span>. <span id="stat-precision"></span></p>
+      </div>
+      <button type="button" class="btn btn-quiet" id="open-adv-upload-btn">Check with your own API key</button>
+    </div>
+
+    <div class="workspace" id="main-workspace">
+      <section class="campaigns" aria-label="Campaigns">
+        <h2 class="heading">Campaigns</h2>
+        <div class="row-list" id="campaign-list"></div>
+      </section>
+
+      <section class="graph-panel" aria-label="Campaign graph">
+        <div class="graph-head">
+          <h2 class="heading" id="graph-title">All campaigns</h2>
+          <details class="filters" id="filters">
+            <summary class="btn btn-quiet"><span id="filters-label">Filters</span></summary>
+            <div class="filters-panel">
+              <label class="field"><span>Language</span>
+                <select id="filter-language"><option value="all">All languages</option></select>
+              </label>
+              <label class="field"><span>Message type</span>
+                <select id="filter-source">
+                  <option value="all">All types</option>
+                  <option value="screenshot">Screenshots</option>
+                  <option value="audio">Calls</option>
+                  <option value="text">Texts</option>
+                </select>
+              </label>
+              <label class="field"><span>Confidence</span>
+                <select id="filter-confidence">
+                  <option value="all">All levels</option>
+                  <option value="High">High</option>
+                  <option value="Medium">Medium</option>
+                  <option value="Low">Low (possible match)</option>
+                </select>
+              </label>
+              <button type="button" class="btn btn-quiet" id="btn-clear-filters">Clear filters</button>
+            </div>
+          </details>
+        </div>
+
+        <div class="graph-stage">
+          <div id="cy" class="cy-canvas" role="img" aria-label="Graph of linked messages. The list of links below has the same information."></div>
+          <div class="graph-status hidden" id="graph-status-banner" role="status" aria-live="polite"></div>
+          <div class="graph-zoom" role="group" aria-label="Graph zoom">
+            <button type="button" class="icon-btn" id="btn-zoom-in" aria-label="Zoom in">+</button>
+            <button type="button" class="icon-btn" id="btn-zoom-out" aria-label="Zoom out">&minus;</button>
+            <button type="button" class="btn-link" id="btn-fit">Fit</button>
           </div>
         </div>
 
-        <div class="graph-stage-wrap">
-          <div id="cy" class="cy-canvas" role="img" aria-label="Interactive scam campaign graph"></div>
-          <div class="graph-status-overlay hidden" id="graph-status-banner" role="status" aria-live="polite"></div>
-        </div>
+        <p class="legend note">
+          <span><i class="key key-circle"></i>Text</span>
+          <span><i class="key key-square"></i>Screenshot</span>
+          <span><i class="key key-diamond"></i>Call</span>
+          <span><i class="key key-line"></i>Strong link</span>
+          <span><i class="key key-dash"></i>Possible link</span>
+        </p>
 
-        <div class="graph-legend" aria-label="Graph legend">
-          <div class="legend-group">
-            <span class="legend-item"><span class="shape-dot shape-circle"></span>Text</span>
-            <span class="legend-item"><span class="shape-dot shape-square"></span>Screenshot</span>
-            <span class="legend-item"><span class="shape-dot shape-diamond"></span>Audio</span>
-          </div>
-          <div class="legend-group">
-            <span class="legend-item"><span class="line-swatch line-strong"></span>Strong link</span>
-            <span class="legend-item"><span class="line-swatch line-medium"></span>Medium (possible)</span>
-          </div>
-        </div>
-
-        <details class="mobile-links-drawer" id="mobile-links-drawer">
-          <summary class="drawer-summary">
-            <span>Links &amp; evidence list (tap-friendly)</span>
-            <span class="badge badge-muted" id="links-count-badge">0 links</span>
-          </summary>
-          <div class="links-list" id="links-list"></div>
+        <details class="links-drawer" id="mobile-links-drawer">
+          <summary id="links-count-badge">List of links</summary>
+          <div class="row-list" id="links-list"></div>
         </details>
       </section>
 
-      <aside class="panel inspector-panel" aria-label="Investigation inspector">
-        <div class="tab-bar" role="tablist">
-          <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="evidence">Evidence</button>
-          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="hunt">Hunt Trace</button>
-          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="alerts">Alerts &amp; Tools</button>
-          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="eval">Eval &amp; Proofs</button>
+      <aside class="inspector" id="inspector" aria-label="Evidence and tools">
+        <div class="tab-bar" role="tablist" aria-label="Evidence and tools">
+          <button type="button" class="tab-btn active" role="tab" id="tab-evidence" aria-controls="pane-evidence" aria-selected="true" data-tab="evidence">Evidence</button>
+          <button type="button" class="tab-btn" role="tab" id="tab-hunt" aria-controls="pane-hunt" aria-selected="false" tabindex="-1" data-tab="hunt">Hunt</button>
+          <button type="button" class="tab-btn" role="tab" id="tab-alerts" aria-controls="pane-alerts" aria-selected="false" tabindex="-1" data-tab="alerts">Tools</button>
+          <button type="button" class="tab-btn" role="tab" id="tab-eval" aria-controls="pane-eval" aria-selected="false" tabindex="-1" data-tab="eval">Accuracy</button>
         </div>
 
-        <div class="tab-pane active" id="pane-evidence" role="tabpanel">
-          <div class="inspector-scroll" id="evidence-content">
-            <div class="empty-state">
-              <h2 class="empty-title">Select a message or link</h2>
-              <p>Click any node on the graph to view its screenshot or audio clip alongside extracted OCR/ASR text, sandboxed link analysis, masked indicators, and verbatim quotes.</p>
-            </div>
-          </div>
+        <div class="tab-pane active" id="pane-evidence" role="tabpanel" aria-labelledby="tab-evidence">
+          <div class="stack" id="evidence-content"><p class="note">Choose a message in the graph to see its evidence.</p></div>
         </div>
 
-        <div class="tab-pane" id="pane-hunt" role="tabpanel">
-          <div class="inspector-scroll">
-            <div class="hunt-toolbar">
-              <label class="inline-field">
-                <span>Seed message</span>
-                <select id="hunt-seed-select"></select>
-              </label>
-              <button type="button" class="btn btn-accent-solid btn-sm" id="run-hunt-btn">Run 8-step hunt</button>
+        <div class="tab-pane" id="pane-hunt" role="tabpanel" aria-labelledby="tab-hunt">
+          <div class="stack">
+            <p id="hunt-empty">Pick a message and the agent looks for others from the same campaign, one step at a time. Fixed rules, not the AI, decide every link.</p>
+            <div class="inline-form">
+              <label class="field"><span>Start from</span><select id="hunt-seed-select"></select></label>
+              <button type="button" class="btn btn-main" id="run-hunt-btn">Run the hunt</button>
             </div>
-            <div id="hunt-guardrail-bar" class="guardrail-box hidden"></div>
-            <div id="hunt-summary-box" class="summary-box hidden"></div>
+            <div id="hunt-summary-box" class="soft-box hidden"></div>
+            <p id="hunt-guardrail-bar" class="note hidden"></p>
             <ol class="hunt-steps" id="hunt-steps"></ol>
-            <div class="empty-state" id="hunt-empty">
-              <h2 class="empty-title">Watch the agent hunt</h2>
-              <p>Pick a guided case above or choose any seed message to replay the 8-step passive hunt.</p>
-            </div>
           </div>
         </div>
 
-        <div class="tab-pane" id="pane-alerts" role="tabpanel">
-          <div class="inspector-scroll">
-            <section class="subcard">
-              <h2 class="subcard-title">Campaign warning &amp; 1930 report</h2>
-              <div class="controls-grid">
-                <label class="filter-field">
-                  <span>Campaign</span>
-                  <select id="warn-campaign"></select>
-                </label>
-                <label class="filter-field">
-                  <span>Language (10 Indian languages)</span>
-                  <select id="warn-language"></select>
-                </label>
+        <div class="tab-pane" id="pane-alerts" role="tabpanel" aria-labelledby="tab-alerts">
+          <div class="stack">
+            <section class="stack">
+              <h2 class="heading">Warn people about a campaign</h2>
+              <div class="field-pair">
+                <label class="field"><span>Campaign</span><select id="warn-campaign"></select></label>
+                <label class="field"><span>Language</span><select id="warn-language"></select></label>
               </div>
-              <div class="action-row">
-                <button type="button" class="btn btn-accent-solid btn-sm" id="btn-translate-warning">Load warning</button>
-                <button type="button" class="btn btn-quiet btn-sm" id="btn-speak-warning">Play audio (Bulbul v3)</button>
+              <div class="button-row">
+                <button type="button" class="btn btn-main" id="btn-translate-warning">Show warning</button>
+                <button type="button" class="btn btn-quiet" id="btn-speak-warning">Listen</button>
               </div>
               <div id="warning-status" class="status-line" role="status"></div>
-              <div id="warning-output" class="warning-card hidden">
-                <div class="warning-meta" id="warning-meta"></div>
+              <div id="warning-output" class="stack hidden">
+                <p class="note" id="warning-meta"></p>
                 <p class="warning-text" id="warning-translated-text"></p>
                 <audio id="warning-audio" class="audio-player hidden" controls preload="none"></audio>
-                <div class="action-row">
-                  <button type="button" class="btn btn-quiet btn-sm" id="btn-copy-1930">Copy 1930 report</button>
-                  <button type="button" class="btn btn-quiet btn-sm" id="btn-print-1930">Print 1930 card</button>
-                  <a class="btn btn-quiet btn-sm" href="/api/feed/stix.json" download="cluehunter-stix-2.1.json">STIX 2.1</a>
+                <div class="button-row">
+                  <button type="button" class="btn btn-quiet" id="btn-copy-1930">Copy 1930 report</button>
+                  <button type="button" class="btn btn-quiet" id="btn-print-1930">Print report</button>
+                  <a class="btn btn-quiet" href="/api/feed/stix.json" download="cluehunter-stix-2.1.json">Download STIX feed</a>
                 </div>
-                <details class="packet-details">
-                  <summary>View masked 1930 / cybercrime.gov.in packet</summary>
-                  <pre class="code-block" id="report-1930-pre"></pre>
+                <details class="links-drawer">
+                  <summary>Read the 1930 report</summary>
+                  <pre class="report-text" id="report-1930-pre"></pre>
                 </details>
               </div>
             </section>
 
-            <section class="subcard">
-              <h2 class="subcard-title">Sandboxed AI link &amp; domain check</h2>
-              <p class="muted-note">Analyze any URL or domain in sandbox mode (static checks, passive RDAP + crt.sh, opt-in isolated redirect unwrapper, and Sarvam-105B AI).</p>
+            <section class="stack">
+              <h2 class="heading">Check a link</h2>
+              <p class="note">The link is never opened in your browser. ClueHunter looks at its address, public domain records and an AI reading.</p>
               <form id="passive-lookup-form" class="inline-form">
-                <input type="text" id="passive-domain-input" aria-label="URL or domain to analyze" placeholder="e.g. https://bit.ly/... or sarvam.ai" autocomplete="off" required>
-                <button type="submit" class="btn btn-accent-solid btn-sm" id="passive-lookup-btn">Analyze</button>
+                <label class="field"><span>Link or domain</span>
+                  <input type="text" id="passive-domain-input" placeholder="https://bit.ly/..." autocomplete="off" required>
+                </label>
+                <button type="submit" class="btn btn-main" id="passive-lookup-btn">Check link</button>
               </form>
-              <div id="passive-lookup-result" class="lookup-result hidden"></div>
+              <div id="passive-lookup-result" class="hidden" aria-live="polite"></div>
             </section>
           </div>
         </div>
 
-        <div class="tab-pane" id="pane-eval" role="tabpanel">
-          <div class="inspector-scroll" id="eval-content">
-            <div class="empty-state">Loading evaluation report...</div>
-          </div>
+        <div class="tab-pane" id="pane-eval" role="tabpanel" aria-labelledby="tab-eval">
+          <div class="stack" id="eval-content"><p class="note">Loading results...</p></div>
         </div>
       </aside>
-    </main>
-  </div>
 
-  <!-- Advanced Power-User Upload Modal (BYOK, Passcode, Keep-Original Toggle) -->
+      <section class="cases" aria-label="Guided cases">
+        <h2 class="heading">Guided cases</h2>
+        <div class="row-list" id="story-buttons">
+          <button type="button" class="row story-btn" data-seed="S-001"><span class="row-title">A Hindi screenshot</span><span class="note">Finds its campaign from one image</span></button>
+          <button type="button" class="row story-btn" data-seed="S-010"><span class="row-title">A message that gives the AI orders</span><span class="note">Prompt injection, but it still gets linked</span></button>
+          <button type="button" class="row story-btn" data-seed="S-024"><span class="row-title">Different sites, one certificate</span><span class="note">Linked by a shared TLS certificate</span></button>
+          <button type="button" class="row story-btn" data-seed="S-028"><span class="row-title">Sites registered together</span><span class="note">Same registrar within 48 hours</span></button>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Upload with your own key -->
   <div class="modal-backdrop hidden" id="adv-upload-modal" role="dialog" aria-modal="true" aria-labelledby="adv-modal-title">
     <div class="modal-card">
       <div class="modal-header">
-        <div>
-          <h2 id="adv-modal-title">Analyze with advanced options</h2>
-          <p class="muted-note">Use your own Sarvam API key (in memory only) or demo passcode, and control image compression.</p>
-        </div>
-        <button type="button" class="btn-icon-sm" id="close-adv-upload-btn" aria-label="Close">&times;</button>
+        <h2 id="adv-modal-title" class="heading">Check with your own API key</h2>
+        <button type="button" class="icon-btn" id="close-adv-upload-btn" aria-label="Close">&times;</button>
       </div>
-      <form id="adv-upload-form" class="simple-form">
-        <div class="seg-tabs">
-          <button type="button" class="adv-mod-btn active" data-modality="screenshot">Screenshot</button>
-          <button type="button" class="adv-mod-btn" data-modality="audio">Audio (&le;30s)</button>
-          <button type="button" class="adv-mod-btn" data-modality="text">Text</button>
+      <form id="adv-upload-form" class="stack">
+        <div class="view-switcher three" role="group" aria-label="Message type">
+          <button type="button" class="view-btn adv-mod-btn active" aria-pressed="true" data-modality="screenshot">Screenshot</button>
+          <button type="button" class="view-btn adv-mod-btn" aria-pressed="false" data-modality="audio">Call</button>
+          <button type="button" class="view-btn adv-mod-btn" aria-pressed="false" data-modality="text">Text</button>
         </div>
-        <div id="adv-file-wrap" class="input-block">
-          <input type="file" id="adv-upload-file" aria-label="File to analyze" accept=".png,.jpg,.jpeg,.pdf">
-          <label class="consent-inline" id="adv-keep-orig-wrap">
+        <div id="adv-file-wrap" class="stack">
+          <input type="file" id="adv-upload-file" aria-label="File to check" accept=".png,.jpg,.jpeg,.pdf">
+          <label class="check-line" id="adv-keep-orig-wrap">
             <input type="checkbox" id="adv-keep-original-cb">
-            <span>Keep original resolution (skip automatic JPEG Q82 compression)</span>
+            <span>Send the image at full size, without compressing it</span>
           </label>
         </div>
-        <div id="adv-text-wrap" class="input-block hidden">
-          <textarea id="adv-upload-text" aria-label="Message text" class="clean-textarea" rows="4" placeholder="Paste message text..."></textarea>
+        <div id="adv-text-wrap" class="hidden">
+          <textarea id="adv-upload-text" class="plain-textarea" aria-label="Message text" rows="4" placeholder="Paste the message here"></textarea>
         </div>
-        <div class="controls-grid">
-          <label class="filter-field">
-            <span>Language</span>
-            <select id="adv-upload-language"><option value="unknown">Auto-detect</option></select>
-          </label>
-          <label class="filter-field">
-            <span>BYOK Sarvam API Key (optional)</span>
-            <input type="password" id="adv-byok-key" autocomplete="off" placeholder="X-Sarvam-Api-Key">
-          </label>
-        </div>
-        <label class="filter-field" id="adv-passcode-wrap">
-          <span>Demo passcode (optional)</span>
-          <input type="password" id="adv-passcode" autocomplete="off" placeholder="X-Demo-Passcode">
+        <label class="field"><span>Message language</span>
+          <select id="adv-upload-language"><option value="unknown">Detect it for me</option></select>
         </label>
-        <label class="consent-inline">
+        <label class="field"><span>Your Sarvam API key (optional, not stored)</span>
+          <input type="password" id="adv-byok-key" autocomplete="off">
+        </label>
+        <label class="field" id="adv-passcode-wrap"><span>Demo passcode (optional)</span>
+          <input type="password" id="adv-passcode" autocomplete="off">
+        </label>
+        <label class="check-line">
           <input type="checkbox" id="adv-consent" required>
-          <span>Send to Sarvam AI to read the text or speech. The file is not kept. The text stays private to you until you delete it; masked clues such as domains and phone numbers join the public campaign graph.</span>
+          <span>I agree to send this to Sarvam AI, which reads the text or speech. The file is not kept. Only you can see the text, and you can delete it. Masked clues, such as domains and phone numbers, join the public campaign graph.</span>
         </label>
-        <div id="adv-upload-status" class="simple-status hidden"></div>
-        <div id="adv-upload-error" class="simple-error hidden"></div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-quiet btn-sm" id="cancel-adv-upload-btn">Cancel</button>
-          <button type="submit" class="btn btn-accent-solid btn-sm" id="submit-adv-upload-btn" disabled>Run analysis</button>
+        <div id="adv-upload-status" class="status-line hidden" role="status"></div>
+        <div id="adv-upload-error" class="error-line hidden" role="alert"></div>
+        <div class="button-row">
+          <button type="submit" class="btn btn-main" id="submit-adv-upload-btn" disabled>Check this message</button>
+          <button type="button" class="btn btn-quiet" id="cancel-adv-upload-btn">Cancel</button>
         </div>
       </form>
     </div>
   </div>
 
-  <!-- Printable 1930 Evidence Card (visible only during print) -->
+  <!-- Only visible when printing -->
   <section id="print-1930-card" class="print-only" aria-hidden="true">
-    <h1>ClueHunter — Masked Cyber Fraud Report Card (1930 / cybercrime.gov.in)</h1>
+    <h1>ClueHunter: masked cyber fraud report (1930 / cybercrime.gov.in)</h1>
     <pre id="print-1930-body"></pre>
   </section>
 
   <footer class="footer">
-    <span>Checks scam campaigns, never individuals &middot; Sandboxed link analysis</span>
-    <span>Report fraud in India: <strong>1930</strong> &middot; <strong>cybercrime.gov.in</strong></span>
+    <p>ClueHunter tracks scam campaigns, never individual people.</p>
+    <p>Lost money? Call <a href="tel:1930">1930</a> or report it at <a href="https://cybercrime.gov.in" target="_blank" rel="noopener noreferrer">cybercrime.gov.in</a>.</p>
   </footer>
 
   <script src="/static/vendor/cytoscape.min.js" defer></script>

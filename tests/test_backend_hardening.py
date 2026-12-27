@@ -383,7 +383,7 @@ def test_web_ui_assets_served_and_strict_csp_zero_xss_sinks(tmp_path: Path) -> N
     r_idx = client.get("/")
     assert r_idx.status_code == 200
     html = r_idx.text
-    assert "SYNTHETIC DEMO DATA" in html
+    assert "Synthetic demo data" in html
     assert '/static/vendor/cytoscape.min.js' in html
     assert '/static/app.js' in html
     assert '/static/styles.css' in html
