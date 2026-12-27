@@ -77,3 +77,13 @@ def test_open_dropdowns_are_styled_not_just_the_closed_box() -> None:
     assert "@supports (appearance: base-select)" in css
     for part in ("::picker(select) {", "::picker-icon {", "option:checked {", "option::checkmark {"):
         assert part in css, part
+
+
+def test_demo_data_can_be_hidden(client: TestClient) -> None:
+    switch = re.search(r'<input[^>]+id="demo-toggle"[^>]*>', _html())
+    assert switch and 'role="switch"' in switch[0] and " checked" in switch[0]  # on until someone turns it off
+    app_js = (WEB / "app.js").read_text(encoding="utf-8")
+    assert '"ch_show_demo"' in app_js
+    # The switch hides messages by this label, so every built-in message must carry it
+    nodes = client.get("/api/graph").json()["nodes"]
+    assert len(nodes) == 40 and {n["origin"] for n in nodes} == {"synthetic"}

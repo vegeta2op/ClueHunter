@@ -148,7 +148,10 @@
         <h1 class="adv-title">Linked scam campaigns</h1>
         <p class="note"><span id="stat-messages">40 messages</span>, <span id="stat-campaigns">5 campaigns</span>. <span id="demo-badge">Synthetic demo data, written for this project</span>. <span id="stat-precision"></span></p>
       </div>
-      <button type="button" class="btn btn-quiet" id="open-adv-upload-btn">Check with your own API key</button>
+      <div class="adv-actions">
+        <label class="switch"><input type="checkbox" role="switch" id="demo-toggle" autocomplete="off" checked><span>Show demo data</span></label>
+        <button type="button" class="btn btn-quiet" id="open-adv-upload-btn">Check with your own API key</button>
+      </div>
     </div>
 
     <div class="workspace" id="main-workspace">
@@ -226,6 +229,7 @@
         <div class="tab-pane" id="pane-hunt" role="tabpanel" aria-labelledby="tab-hunt">
           <div class="stack">
             <p id="hunt-empty">Pick a message and the agent looks for others from the same campaign, one step at a time. Fixed rules, not the AI, decide every link.</p>
+            <p id="hunt-demo-note" class="note hidden">Demo messages are hidden here, but a hunt still compares against them.</p>
             <div class="inline-form">
               <label class="field"><span>Start from</span><select id="hunt-seed-select"></select></label>
               <button type="button" class="btn btn-main" id="run-hunt-btn">Run the hunt</button>
@@ -284,7 +288,7 @@
         </div>
       </aside>
 
-      <section class="cases" aria-label="Guided cases">
+      <section class="cases" id="guided-cases" aria-label="Guided cases">
         <h2 class="heading">Guided cases</h2>
         <div class="row-list" id="story-buttons">
           <button type="button" class="row story-btn" data-seed="S-001"><span class="row-title">A Hindi screenshot</span><span class="note">Finds its campaign from one image</span></button>

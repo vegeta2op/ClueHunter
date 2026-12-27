@@ -433,6 +433,13 @@ textarea::placeholder { color: var(--ink-2); opacity: 1; }
 
 .adv-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px 24px; margin-bottom: 28px; }
 .adv-title { font-size: var(--t-l); font-weight: 700; line-height: 1.2; }
+.adv-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; }
+
+.switch { min-height: 44px; display: inline-flex; align-items: center; gap: 10px; font-weight: 600; cursor: pointer; }
+.switch input { appearance: none; flex: none; width: 44px; height: 26px; margin: 0; padding: 3px; border: 2px solid var(--ink-2); border-radius: 13px; background: var(--surface); cursor: pointer; transition: background-color 0.15s ease, border-color 0.15s ease; }
+.switch input::before { content: ""; display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--ink-2); transition: transform 0.15s ease; }
+.switch input:checked { border-color: var(--action); background: var(--action); }
+.switch input:checked::before { background: var(--on-action); transform: translateX(18px); }
 
 .workspace {
   display: grid;

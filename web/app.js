@@ -47,7 +47,9 @@
     auth: null,
     overview: null,
     graph: null, // what the Advanced View currently shows (may be filtered)
+    loadedGraph: null, // the same, before demo messages are taken out
     fullGraph: null, // unfiltered copy, used for the ETag, campaign names and sizes
+    showDemo: true,
     graphEtag: null,
     graphRequest: 0,
     graphWidth: 0,
@@ -259,6 +261,7 @@
         ensureAdvancedReady(focusRecordId);
         if (focusRecordId) {
           const node = state.fullGraph && state.fullGraph.nodes.find((n) => n.id === focusRecordId);
+          showDemoIfNeeded(focusRecordId);
           state.selectedNodeId = focusRecordId;
           focusCampaign(node ? node.campaign_id : null);
           inspectNode(focusRecordId);
@@ -273,11 +276,74 @@
   function ensureAdvancedReady(focusRecordId = null) {
     if (state.advancedReady || !state.fullGraph) return;
     state.advancedReady = true;
-    if (!focusRecordId) {
-      state.selectedNodeId = "S-001";
-      inspectNode("S-001");
+    if (!focusRecordId) showDefaultEvidence();
+    if (state.showDemo) loadCampaignWarning();
+  }
+
+  // ── Demo Data On/Off (Advanced View) ──────────────────────────────────────
+
+  function isDemo(recordId) {
+    return Boolean(state.fullGraph && state.fullGraph.nodes.some((n) => n.id === recordId && n.origin === "synthetic"));
+  }
+
+  /** The same graph, minus the built-in demo messages when they are turned off. */
+  function withoutHiddenDemo(graph) {
+    if (state.showDemo) return graph;
+    const nodes = graph.nodes.filter((n) => n.origin !== "synthetic");
+    const ids = new Set(nodes.map((n) => n.id));
+    const campaigns = graph.campaigns
+      .map((c) => ({ ...c, message_ids: c.message_ids.filter((id) => ids.has(id)) }))
+      .filter((c) => c.message_ids.length)
+      .map((c) => ({ ...c, size: c.message_ids.length }));
+    return { ...graph, nodes, campaigns, edges: graph.edges.filter((e) => ids.has(e.source) && ids.has(e.target)) };
+  }
+
+  /** Before anybody picks a message: the first demo case, or your own latest message when the demo is off. */
+  function showDefaultEvidence() {
+    const own = state.showDemo ? [] : state.graph.nodes.filter((n) => !n.redacted);
+    const recordId = state.showDemo ? "S-001" : own.length ? own[own.length - 1].id : null;
+    emphasise(recordId);
+    if (recordId) {
+      inspectNode(recordId);
+      return;
     }
-    loadCampaignWarning();
+    state.activeInspectId = null;
+    const container = document.getElementById("evidence-content");
+    clearNode(container);
+    container.appendChild(el("p", "note", state.graph.nodes.length ? "Choose a message in the graph to see its evidence." : "The evidence for your messages will appear here."));
+  }
+
+  function setShowDemo(show, { remember = false } = {}) {
+    state.showDemo = show;
+    document.getElementById("demo-toggle").checked = show;
+    document.getElementById("guided-cases").classList.toggle("hidden", !show);
+    document.getElementById("hunt-demo-note").classList.toggle("hidden", show);
+    if (remember) {
+      try {
+        localStorage.setItem("ch_show_demo", show ? "1" : "0");
+      } catch (_) {}
+    }
+    if (state.fullGraph) showLoadedGraph();
+  }
+
+  /** Somebody asked to open this message, so do not leave it hidden. */
+  function showDemoIfNeeded(recordId) {
+    if (!state.showDemo && isDemo(recordId)) setShowDemo(true);
+  }
+
+  function handleDemoToggle(evt) {
+    stopHuntStream();
+    clearNode(document.getElementById("hunt-steps"));
+    document.getElementById("hunt-summary-box").classList.add("hidden");
+    document.getElementById("hunt-guardrail-bar").classList.add("hidden");
+    setShowDemo(evt.target.checked, { remember: true });
+    if (!state.fullGraph) return;
+    if (state.activeInspectId && !isDemo(state.activeInspectId)) inspectNode(state.activeInspectId); // its links may have changed
+    else showDefaultEvidence();
+    // Demo warnings are saved. Others would cost an AI call, so wait until somebody asks for one
+    document.getElementById("warning-output").classList.add("hidden");
+    document.getElementById("warning-status").textContent = "";
+    if (state.showDemo) loadCampaignWarning();
   }
 
   function switchTab(tabName) {
@@ -418,9 +484,6 @@
     const { data } = await apiJson("/api/overview");
     state.overview = data;
 
-    document.getElementById("stat-messages").textContent = plural(data.counts.total_messages, "message");
-    document.getElementById("stat-campaigns").textContent = plural(data.counts.campaigns, "campaign");
-
     const filterLang = document.getElementById("filter-language");
     const warnLang = document.getElementById("warn-language");
     const uploadLang = document.getElementById("upload-language");
@@ -447,7 +510,10 @@
     const prevWarn = warnCamp.value;
     clearNode(warnCamp);
     graph.campaigns.forEach((c) => warnCamp.appendChild(new Option(`${campaignName(c.id)} (${c.id})`, c.id)));
+    if (!graph.campaigns.length) warnCamp.appendChild(new Option("No campaigns yet", ""));
     if ([...warnCamp.options].some((o) => o.value === prevWarn)) warnCamp.value = prevWarn;
+    document.getElementById("btn-translate-warning").disabled = !graph.campaigns.length;
+    document.getElementById("btn-speak-warning").disabled = !graph.campaigns.length;
 
     const huntSeed = document.getElementById("hunt-seed-select");
     const prevSeed = huntSeed.value;
@@ -456,6 +522,8 @@
       const where = n.campaign_id ? campaignName(n.campaign_id) : "not linked";
       huntSeed.appendChild(new Option(`${n.id}: ${languageName(n.language)} ${TYPE_NAMES[n.source_type]}, ${where}`, n.id));
     });
+    if (!graph.nodes.length) huntSeed.appendChild(new Option("No messages yet", ""));
+    document.getElementById("run-hunt-btn").disabled = !graph.nodes.length;
     if ([...huntSeed.options].some((o) => o.value === prevSeed)) huntSeed.value = prevSeed;
     else if ([...huntSeed.options].some((o) => o.value === "S-001")) huntSeed.value = "S-001";
   }
@@ -1094,7 +1162,8 @@
 
     document.getElementById("graph-title").textContent = cid ? campaignName(cid) : "All campaigns";
     renderLinksList(edges);
-    setStatusBanner(nodes.length ? "" : "No messages match these filters.");
+    const nothingYet = !state.showDemo && !activeFilters().length;
+    setStatusBanner(nodes.length ? "" : nothingYet ? "No messages yet. Check one and it will appear here." : "No messages match these filters.");
 
     const { spots, labels } = graphPositions(nodes, container.clientWidth, container.clientHeight);
     const elements = nodes.map((n) => ({
@@ -1166,7 +1235,7 @@
     renderGraph();
   }
 
-  function renderCampaignList() {
+  function renderCampaignList(campaigns) {
     const list = document.getElementById("campaign-list");
     clearNode(list);
     const visible = (cid) => state.graph.nodes.filter((n) => n.campaign_id === cid).length;
@@ -1185,7 +1254,7 @@
       list.appendChild(row);
     };
     addRow(null, "All campaigns", `${plural(state.graph.nodes.length, "message")}, linked or not`);
-    state.fullGraph.campaigns.forEach((c) => {
+    campaigns.forEach((c) => {
       const count = visible(c.id) === c.size ? plural(c.size, "message") : `${visible(c.id)} of ${plural(c.size, "message")}`;
       addRow(c.id, campaignName(c.id), `${count}, ${confidenceText(c.confidence, c.possible)}`);
     });
@@ -1224,22 +1293,32 @@
     if (request !== state.graphRequest) return state.graph; // filters changed again while this was loading
     const data = status === 304 ? state.fullGraph : fresh;
 
-    state.graph = data;
+    state.loadedGraph = data;
     if (!qs && status !== 304) {
       state.fullGraph = data;
       state.graphEtag = respHeaders.get("etag") || data.etag || null;
-      populateDynamicSelectors(data);
-      document.getElementById("stat-messages").textContent = plural(data.total_nodes, "message");
-      document.getElementById("stat-campaigns").textContent = plural(data.campaigns.length, "campaign");
-      document.getElementById("demo-badge").textContent = data.nodes.some((n) => n.origin === "real")
+    }
+    showLoadedGraph();
+    return state.graph;
+  }
+
+  /** Fill the Advanced View from the graph already loaded, with or without the demo messages. */
+  function showLoadedGraph() {
+    const everything = withoutHiddenDemo(state.fullGraph);
+    state.graph = withoutHiddenDemo(state.loadedGraph);
+    populateDynamicSelectors(everything);
+    document.getElementById("stat-messages").textContent = plural(everything.nodes.length, "message");
+    document.getElementById("stat-campaigns").textContent = plural(everything.campaigns.length, "campaign");
+    document.getElementById("stat-precision").classList.toggle("hidden", !state.showDemo);
+    document.getElementById("demo-badge").textContent = !state.showDemo
+      ? "Demo data is hidden"
+      : everything.nodes.some((n) => n.origin === "real")
         ? "Synthetic demo data plus user reports"
         : "Synthetic demo data, written for this project";
-    }
-    if (state.focusedCampaign && !state.fullGraph.campaigns.some((c) => c.id === state.focusedCampaign)) state.focusedCampaign = null;
+    if (state.focusedCampaign && !everything.campaigns.some((c) => c.id === state.focusedCampaign)) state.focusedCampaign = null;
 
-    renderCampaignList();
+    renderCampaignList(everything.campaigns);
     renderGraph();
-    return data;
   }
 
   function renderLinksList(edges) {
@@ -1434,11 +1513,14 @@
       container.appendChild(el("p", "note", "No phone number, payment ID or link was found."));
     }
 
-    section(`Linked messages (${msg.edges.length})`);
-    if (msg.edges.length) {
+    const peerOf = (edge) => (edge.source === msg.id ? edge.target : edge.source);
+    const edges = state.showDemo ? msg.edges : msg.edges.filter((e) => !isDemo(peerOf(e)));
+    const hiddenPeers = msg.edges.length - edges.length;
+    section(`Linked messages (${edges.length})`);
+    if (edges.length) {
       const list = el("div", "row-list");
-      msg.edges.forEach((edge) => {
-        const peer = edge.source === msg.id ? edge.target : edge.source;
+      edges.forEach((edge) => {
+        const peer = peerOf(edge);
         list.appendChild(
           buildLinkRow(edge, peer, () => {
             inspectEdge(edge);
@@ -1447,13 +1529,14 @@
         );
       });
       container.appendChild(list);
-    } else {
+    } else if (!hiddenPeers) {
       container.appendChild(el("p", "note", "No other message shares its clues."));
     }
+    if (hiddenPeers) container.appendChild(el("p", "note", `Also linked to ${plural(hiddenPeers, "hidden demo message")}.`));
 
     const actions = el("div", "button-row");
     if (!msg.redacted) actions.appendChild(makeButton("btn btn-main", `Hunt from ${msg.id}`, () => startHuntStream(msg.id)));
-    if (msg.can_delete) actions.appendChild(buildDeleteButton(msg, () => openMessage("S-001")));
+    if (msg.can_delete) actions.appendChild(buildDeleteButton(msg, showDefaultEvidence));
     container.appendChild(actions);
 
     if (msg.meta) {
@@ -2154,6 +2237,7 @@
       statusEl.classList.add("hidden");
       await loadGraph(true);
       await loadAuthState();
+      showDemoIfNeeded(data.record.id);
       state.selectedNodeId = data.record.id;
       focusCampaign(data.record.campaign_id || (state.fullGraph.nodes.find((n) => n.id === data.record.id) || {}).campaign_id);
       await inspectNode(data.record.id, data);
@@ -2181,10 +2265,7 @@
       resetSimpleToComposer();
       await loadAuthState();
       await loadGraph(true);
-      if (state.advancedReady) {
-        emphasise("S-001");
-        inspectNode("S-001");
-      }
+      if (state.advancedReady) showDefaultEvidence();
     });
 
     // Simple View
@@ -2227,6 +2308,7 @@
     });
 
     // Advanced View
+    on("demo-toggle", "change", handleDemoToggle);
     document.querySelectorAll(".tab-btn").forEach((btn) => {
       btn.addEventListener("click", () => switchTab(btn.dataset.tab));
       btn.addEventListener("keydown", moveBetweenTabs);
@@ -2301,9 +2383,12 @@
     state.deviceId = getOrCreateDeviceId();
 
     let savedView = null;
+    let savedDemo = null;
     try {
       savedView = localStorage.getItem("ch_view");
+      savedDemo = localStorage.getItem("ch_show_demo");
     } catch (_) {}
+    setShowDemo(savedDemo !== "0");
     applyTheme(document.documentElement.getAttribute("data-theme")); // set before first paint by theme.js
 
     bindEvents();
