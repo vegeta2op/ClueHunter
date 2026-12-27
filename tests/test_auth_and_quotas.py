@@ -372,6 +372,18 @@ def test_dual_view_tasteskill_ui_audit_and_google_only_controls(tmp_path: Path) 
     assert '[data-theme="dark"]' in css
     assert "#000000" not in css.lower()  # tasteskill.dev: zero pure black
 
+    # Simple View declutter & honest 3-tier severity regression checks
+    assert 'id="adv-upload-modal"' in html
+    assert "content_sha256" not in html
+    assert "env vars" not in html.lower()
+    app_js = Path("web/app.js").read_text(encoding="utf-8")
+    assert "verdict-pill-caution" in app_js
+    assert "Be careful. This looks suspicious." in app_js
+    assert "Show message text and details" in app_js
+    assert "(content_sha256)" not in app_js
+    assert "0 KB uploaded" not in app_js
+    assert "env vars" not in app_js.lower()
+
 
 def test_optional_local_basic_auth_gate_and_health_exemption(tmp_path: Path) -> None:
     app = create_app(
