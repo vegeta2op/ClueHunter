@@ -73,6 +73,8 @@ Because OCR holds `1.00` recall down to `500px Q40` and degrades cleanly at `360
 
 Live uploads on `POST /api/analyze` therefore run cue extraction at `reasoning_effort="none"`, keeping uncached screenshot ingestion around `~1.8s` and audio ingestion under `~0.7s`.
 
+**Changed later on 27 Dec:** Without reasoning, the model called everyday bank alerts and one-time codes scams. Messages are now read at `"low"`, which takes about 4 seconds. If the thinking uses up the whole answer, the second try runs without it.
+
 ---
 
 ## Bugs Caught & Fixed During Day 3 Audits

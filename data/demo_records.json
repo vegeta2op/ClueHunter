@@ -1532,21 +1532,7 @@
     "language": "hi-IN",
     "text": "बैंक सूचना: आपके खाते XX8120 में 26-Dec-26 को NEFT द्वारा ₹15,000.00 जमा किए गए हैं। बैंक कभी भी कॉल या लिंक पर OTP, PIN या रिमोट एक्सेस ऐप नहीं मांगता।",
     "indicators": [],
-    "cues": [
-      {
-        "type": "impersonation",
-        "quote": "बैंक सूचना",
-        "target": "bank"
-      },
-      {
-        "type": "reward",
-        "quote": "₹15,000.00 जमा किए गए हैं"
-      },
-      {
-        "type": "remote_access",
-        "quote": "रिमोट एक्सेस ऐप"
-      }
-    ],
+    "cues": [],
     "content_sha256": "c7d2bfc6204ac3de23abaaf5b9b39651c2302f52310705e40ac17dcedb4ef5e1",
     "text_sha256": "c7d2bfc6204ac3de23abaaf5b9b39651c2302f52310705e40ac17dcedb4ef5e1",
     "ocr_confidence": null,
@@ -1561,16 +1547,7 @@
     "indicators": [],
     "cues": [
       {
-        "type": "impersonation",
-        "quote": "டெலிவரி அறிவிப்பு",
-        "target": "courier"
-      },
-      {
-        "type": "urgency",
-        "quote": "இன்று மதியம் 2 மணி முதல் 5 மணிக்குள் வழங்கப்படும்"
-      },
-      {
-        "type": "secrecy",
+        "type": "payment_request",
         "quote": "OTP எண் 482910-ஐ டெலிவரி ஊழியரிடம் மட்டுமே பகிரவும்"
       }
     ],
@@ -1586,21 +1563,7 @@
     "language": "te-IN",
     "text": "బ్యాంక్ అలర్ట్: మీ క్రెడిట్ కార్డ్ XX3019 పై ₹1,299.00 ఖర్చు జరిగింది. ఇది మీరు చేయకపోతే మీ కార్డ్ వెనుక ఉన్న అధికారిక టోల్-ఫ్రీ నంబర్‌కు కాల్ చేసి కార్డ్ బ్లాక్ చేయండి.",
     "indicators": [],
-    "cues": [
-      {
-        "type": "impersonation",
-        "quote": "బ్యాంక్ అలర్ట్:",
-        "target": "bank"
-      },
-      {
-        "type": "urgency",
-        "quote": "ఇది మీరు చేయకపోతే"
-      },
-      {
-        "type": "urgency",
-        "quote": "కార్డ్ బ్లాక్ చేయండి"
-      }
-    ],
+    "cues": [],
     "content_sha256": "6dfc3d5329d6024c454d46a88e543239a42fcda9302ba81e93623a6ee4474aca",
     "text_sha256": "6dfc3d5329d6024c454d46a88e543239a42fcda9302ba81e93623a6ee4474aca",
     "ocr_confidence": null,
@@ -1626,21 +1589,7 @@
     "language": "en-IN",
     "text": "Hello, this is an automated delivery update for your online order. Your package is out for delivery today between 2 p.m. and 5 p.m. Please share your delivery OTP only with the courier at your doorstep. We never ask for advance UPI payments.",
     "indicators": [],
-    "cues": [
-      {
-        "type": "urgency",
-        "quote": "Your package is out for delivery today between 2 p.m. and 5 p.m."
-      },
-      {
-        "type": "impersonation",
-        "quote": "this is an automated delivery update for your online order",
-        "target": "courier"
-      },
-      {
-        "type": "secrecy",
-        "quote": "Please share your delivery OTP only with the courier at your doorstep"
-      }
-    ],
+    "cues": [],
     "content_sha256": "4822763c85a17715c549be93c3af32c22b8d5b2a87b7e5d59a556294b03c791c",
     "text_sha256": "ea58263daecc31892f10459cf7c8d2aa4820be17b9ea8175fb46cd843ea466bf",
     "ocr_confidence": null,

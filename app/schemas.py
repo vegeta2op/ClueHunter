@@ -265,6 +265,8 @@ class LinkAnalysisOut(BaseModel):
     cert_count: int = 0
     redirect_chain_defanged: list[str] = Field(default_factory=list)
     page_title: str | None = None
+    page_summary: str | None = None
+    page_note: str | None = None
     form_flags: list[str] = Field(default_factory=list)
     red_flags: list[str] = Field(default_factory=list)
     ai_findings: list[str] = Field(default_factory=list)

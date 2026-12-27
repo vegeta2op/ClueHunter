@@ -78,6 +78,16 @@ USER_CONTENT_HOSTS: frozenset[str] = frozenset(
     {"sites.google.com", "docs.google.com", "drive.google.com", "script.google.com", "forms.gle"}
 )
 
+# Anybody can publish under these for free, so the age of the main domain says nothing about the page.
+FREE_SITE_HOSTS: frozenset[str] = frozenset(
+    {
+        "vercel.app", "netlify.app", "github.io", "gitlab.io", "pages.dev", "workers.dev", "r2.dev", "web.app",
+        "firebaseapp.com", "blogspot.com", "wixsite.com", "weebly.com", "wordpress.com", "webflow.io", "square.site",
+        "godaddysites.com", "herokuapp.com", "onrender.com", "replit.app", "glitch.me", "surge.sh",
+        "000webhostapp.com", "ngrok.io", "ngrok-free.app", "trycloudflare.com",
+    }
+)
+
 _DOMAIN_RE = re.compile(
     r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$"
 )
@@ -108,6 +118,21 @@ def is_non_attributable_domain(domain: str) -> bool:
     """True when sharing ``domain`` cannot show that two messages come from the same scammer."""
     host = normalize_lookup_domain(domain)
     return is_ignored_shortener(host) or _under(host, OFFICIAL_ROOTS) or _under(host, SHARED_PLATFORM_ROOTS)
+
+
+def registered_domain(host: str) -> str:
+    """The part of a host name somebody registered: ``login.bank.co.in`` gives ``bank.co.in``."""
+    labels = normalize_lookup_domain(host).split(".")
+    if _under(host, FREE_SITE_HOSTS):
+        return ".".join(labels)
+    keep = 3 if len(labels[-1]) == 2 and len(labels) > 2 and labels[-2] in {"co", "com", "net", "org", "gov", "ac"} else 2
+    return ".".join(labels[-keep:])
+
+
+def is_well_known_site(domain: str) -> bool:
+    """True on a site run by a known organisation, so using that organisation's name there is not a disguise."""
+    host = normalize_lookup_domain(domain)
+    return is_non_attributable_domain(host) and not _under(host, USER_CONTENT_HOSTS)
 
 
 def is_attributable_email(address: str) -> bool:
@@ -301,10 +326,11 @@ class LookupService:
                 "note": "No fixture found for synthetic .example domain.",
             }
 
+        root = registered_domain(norm)  # registries only know "example.com", not "login.example.com"
         if use_cache:
-            cached = self._read_cache("rdap", norm)
+            cached = self._read_cache("rdap", root)
             if cached is not None:
-                return cached
+                return {**cached, "domain": norm}
 
         if not self.allow_live:
             return {
@@ -319,7 +345,7 @@ class LookupService:
         client, own = self._get_client()
         try:
             resp = client.get(
-                f"https://rdap.org/domain/{norm}",
+                f"https://rdap.org/domain/{root}",
                 headers={"Accept": "application/rdap+json, application/json"},
             )
             if resp.status_code >= 400:
@@ -331,7 +357,7 @@ class LookupService:
                 }
             parsed = _parse_rdap_payload(norm, resp.json())
             if use_cache:
-                self._write_cache("rdap", norm, parsed)
+                self._write_cache("rdap", root, parsed)
             return {**parsed, "cached": False}
         except (httpx.HTTPError, ValueError) as exc:
             return {

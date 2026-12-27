@@ -24,10 +24,15 @@ from urllib.parse import urljoin, urlparse
 MAX_REDIRECTS = 4
 MAX_BODY_BYTES = 128 * 1024  # 128 KB max HTML/text body
 CONNECT_TIMEOUT_SECONDS = 5.0
-MAX_VISIBLE_TEXT_CHARS = 600
+MAX_VISIBLE_TEXT_CHARS = 1_500
+MAX_SCRIPT_CHARS = 20_000
+DOORWAY_TEXT_CHARS = 200  # a page with less text than this and no form only exists to send people on
 MAX_TITLE_CHARS = 160
 MAX_META_CHARS = 240
-SAFE_USER_AGENT = "ClueHunter-Sandbox/0.2 (non-interactive safety scanner; no-js)"
+# Scam pages show something harmless to visitors that do not look like a phone, so ask the way a phone would
+SAFE_USER_AGENT = (
+    "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Mobile Safari/537.36"
+)
 
 _CGNAT_NET = ipaddress.ip_network("100.64.0.0/10")
 _TEXT_CONTENT_PREFIXES = ("text/", "application/xhtml+xml", "application/json", "application/xml")
@@ -42,6 +47,10 @@ _BINARY_APK_TYPES = (
 _OTP_RE = re.compile(r"\b(otp|one[\s_-]?time|verification[\s_-]?code|m-?pin|mpin)\b", re.IGNORECASE)
 _UPI_RE = re.compile(r"\b(upi|vpa|bhim|paytm|phonepe|gpay|pay[\s_-]?now|kyc)\b", re.IGNORECASE)
 _CARD_RE = re.compile(r"\b(card[\s_-]?number|cvv|cvc|expiry|debit|credit[\s_-]?card|atm[\s_-]?pin)\b", re.IGNORECASE)
+_REFRESH_RE = re.compile(r"\s*(\d+)[\d.]*\s*[;,]\s*(?:url\s*=\s*)?['\"]?([^'\"\s]+)", re.IGNORECASE)
+_SCRIPT_JUMP_RE = re.compile(
+    r"""\blocation(?:\.href)?\s*(?:=|\.(?:replace|assign)\()\s*["']((?:https?:)?/[^"'\s]+)["']""", re.IGNORECASE
+)
 _PHONE_RE = re.compile(r"\b(phone|mobile|whatsapp|contact[\s_-]?no)\b", re.IGNORECASE)
 
 
@@ -177,12 +186,20 @@ class _SanitizedHTMLParser(HTMLParser):
         self.has_phone_field = False
         self.form_actions: list[str] = []
         self.apk_links: list[str] = []
+        self.site_name = ""
+        self.refresh_to = ""
+        self.script_count = 0
+        self.script_text = ""
+        self._in_script = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         t = tag.lower()
         attr_map = {k.lower(): (v or "") for k, v in attrs}
         if t in {"script", "style", "noscript", "svg", "template"}:
             self._skip_depth += 1
+            if t == "script":
+                self.script_count += 1
+                self._in_script = True
             return
         if t == "title":
             self._in_title = True
@@ -194,6 +211,12 @@ class _SanitizedHTMLParser(HTMLParser):
                 content = attr_map.get("content", "").strip()
                 if content and not self.meta_description:
                     self.meta_description = content[:MAX_META_CHARS]
+            elif prop == "og:site_name":
+                self.site_name = attr_map.get("content", "").strip()[:MAX_TITLE_CHARS]
+            elif attr_map.get("http-equiv", "").lower() == "refresh":
+                refresh = _REFRESH_RE.match(attr_map.get("content", ""))
+                if refresh and int(refresh.group(1)[:4]) <= 10:
+                    self.refresh_to = refresh.group(2)
             return
         if t == "form":
             self.form_count += 1
@@ -235,12 +258,16 @@ class _SanitizedHTMLParser(HTMLParser):
 
     def handle_endtag(self, tag: str) -> None:
         t = tag.lower()
+        if t == "script":
+            self._in_script = False
         if t in {"script", "style", "noscript", "svg", "template"} and self._skip_depth > 0:
             self._skip_depth -= 1
         elif t == "title":
             self._in_title = False
 
     def handle_data(self, data: str) -> None:
+        if self._in_script and len(self.script_text) < MAX_SCRIPT_CHARS:
+            self.script_text += data[:MAX_SCRIPT_CHARS]
         if self._skip_depth > 0:
             return
         cleaned = re.sub(r"\s+", " ", data).strip()
@@ -262,9 +289,15 @@ def parse_html_signals(html_text: str, base_url: str) -> dict[str, Any]:
         pass
     title = re.sub(r"\s+", " ", " ".join(parser.title_parts)).strip()[:MAX_TITLE_CHARS]
     visible_text = re.sub(r"\s+", " ", " ".join(parser.text_parts)).strip()[:MAX_VISIBLE_TEXT_CHARS]
-    combined_text = f"{title} {visible_text}"
+    combined_text = f"{title} {visible_text[:600]}"
+    is_doorway = len(visible_text) < DOORWAY_TEXT_CHARS and not parser.form_count
+    script_jump = _SCRIPT_JUMP_RE.search(parser.script_text.replace("\\/", "/")) if is_doorway else None
+    jump = parser.refresh_to or (script_jump.group(1) if script_jump else "")
     return {
         "page_title": title or None,
+        "site_name": parser.site_name or None,
+        "next_url": urljoin(base_url, jump) if jump else None,
+        "needs_javascript": parser.script_count > 0 and len(visible_text) < 40 and not parser.form_count,
         "meta_description": parser.meta_description or None,
         "visible_text_snippet": visible_text or None,
         "form_count": parser.form_count,
@@ -386,6 +419,7 @@ def inspect_url_isolated(
             status, headers, body = fetch_fn(current, timeout=timeout, proxy_url=proxy_url)
         except Exception as exc:
             blocked_reason = str(exc)
+            headers, body = {}, b""  # what the previous stop sent says nothing about this one
             chain.append({"hop": hop, "url": current, "status": None, "error": blocked_reason})
             break
 
@@ -397,6 +431,12 @@ def inspect_url_isolated(
             next_url = urljoin(current, headers["location"].strip())
             current = next_url
             continue
+        # Pages also send people on with HTML or a script instead of a redirect
+        if body and 200 <= status < 300 and "html" in headers.get("content-type", ""):
+            jump = parse_html_signals(body.decode("utf-8", errors="replace"), current)["next_url"]
+            if jump and jump != current and hop < max_redirects:
+                current = jump
+                continue
         break
 
     final_parsed = urlparse(current)

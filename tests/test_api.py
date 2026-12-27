@@ -515,10 +515,10 @@ def test_analyze_novel_byok_upload_links_escapes_xss_never_caches_and_flags_low_
     assert "kyc.help@fakebank" not in r.text
     assert byok_key not in r.text
 
-    # Sarvam-105B ran with fast reasoning_effort="none" and user's BYOK key
+    # Sarvam-105B ran with brief reasoning and user's BYOK key
     chat_calls = [m for p, m in calls if p == "/v2/chat/completions"]
     assert len(chat_calls) == 1
-    assert chat_calls[0]["reasoning_effort"] == "none"
+    assert chat_calls[0]["reasoning_effort"] == "low"
     assert chat_calls[0]["api_key"] == byok_key
 
     # BYOK client NEVER writes anything to disk

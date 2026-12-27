@@ -204,7 +204,7 @@ def test_too_little_text_is_turned_away_before_the_ai_or_a_check_is_used(tmp_pat
     before = client.get("/api/graph").json()["total_nodes"]
     response = _check(client, text)
     assert response.status_code == 400
-    assert response.json()["error"]["code"] == "NOT_A_MESSAGE"
+    assert response.json()["error"]["code"] == "TOO_SHORT"
     assert stub.chat_calls == 0
     assert client.get("/api/graph").json()["total_nodes"] == before
 
@@ -222,6 +222,16 @@ def test_unrelated_text_is_refused_and_not_kept(tmp_path: Path) -> None:
     response = _check(client, "Take two cups of flour, one cup of sugar and three eggs, then bake for an hour.")
     assert response.status_code == 400 and response.json()["error"]["code"] == "NOT_A_MESSAGE"
     assert client.get("/api/graph").json()["total_nodes"] == before
+
+
+def test_an_unrelated_document_with_contact_details_is_not_called_safe(tmp_path: Path) -> None:
+    stub = SortingStub(tmp_path)
+    stub.kind = "other"
+    client = TestClient(_app(tmp_path, stub))
+    cv = "Curriculum vitae. Phone 9876543210, email asha.rao@gmail.com. " + "Worked as a mechanical engineer in Pune. " * 6
+    assert _check(client, cv).json()["error"]["code"] == "NOT_A_MESSAGE"
+    assert _check(client, "Call me on 9876543210").status_code == 200  # short ones are never turned away
+    assert _check(client, cv + "Send the fee to asha@fakebank").status_code == 200
 
 
 def test_unrelated_never_hides_a_warning(tmp_path: Path) -> None:

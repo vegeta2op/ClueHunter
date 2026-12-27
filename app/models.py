@@ -63,6 +63,7 @@ class Cue(BaseModel):
 class CueExtractionResponse(BaseModel):
     """Expected JSON payload returned by Sarvam-105B during cue extraction."""
 
+    ordinary: bool = False  # the AI judged the whole message to be an everyday one
     cues: list[Cue] = Field(default_factory=list)
 
 

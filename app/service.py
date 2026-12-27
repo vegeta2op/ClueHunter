@@ -24,7 +24,13 @@ from urllib.parse import urlsplit
 from app.agent import HuntResult, HuntStep, run_hunt
 from app.auth import AuthService
 from app.config import Settings
-from app.extract import extract_cues, extract_indicators, has_enough_to_check, looks_like_message
+from app.extract import (
+    CUE_RULES_VERSION,
+    extract_cues,
+    extract_indicators,
+    has_enough_to_check,
+    looks_like_message,
+)
 from app.languages import INDIAN_LANGUAGES, SUPPORTED_LANGUAGES, detect_message_language, normalize_language_code
 from app.link import (
     IMPERSONATION_WORDS,
@@ -36,6 +42,7 @@ from app.link import (
     link_records,
 )
 from app.link_sandbox import (
+    RULES_VERSION as LINK_RULES_VERSION,
     LinkAnalysisResult,
     analyze_link_in_sandbox,
     count_unchecked_links,
@@ -501,8 +508,10 @@ class ClueHunterService:
                 "media_file": item.get("media_file"),
                 "duration_seconds": item.get("duration_seconds"),
             }
-            if should_seed:
-                rec = MessageRecord.model_validate(item)
+            rec = MessageRecord.model_validate(item)
+            stored = None if should_seed else self.store.get_record(rid)
+            # An existing database keeps its demo messages, so bring over corrected warning signs too
+            if should_seed or (stored is not None and stored.origin == "synthetic" and stored.cues != rec.cues):
                 self.store.save_record(
                     rec,
                     content_sha256=item.get("content_sha256"),
@@ -831,11 +840,13 @@ class ClueHunterService:
         data["redirect_chain_defanged"] = [_remask_url(str(u)) for u in data.get("redirect_chain_defanged") or []]
         return LinkAnalysisOut.model_validate(data)
 
-    def _needs_active_upgrade(self, cached_row: dict[str, Any]) -> bool:
-        """Short links saved without opening them are checked again once a page opener is available."""
-        if not self._opens_pages or (self._opener is not None and not self._opener.awake):
-            return False
+    def _needs_recheck(self, cached_row: dict[str, Any]) -> bool:
+        """Saved under older rules, or a short link saved without opening it that a page opener can now follow."""
         if cached_row.get("fixture"):
+            return False
+        if int(cached_row.get("rules_version") or 1) < LINK_RULES_VERSION:
+            return True
+        if not self._opens_pages or (self._opener is not None and not self._opener.awake):
             return False
         return cached_row.get("sandbox_mode") == "passive_sandbox" and bool(cached_row.get("is_shortener"))
 
@@ -858,7 +869,7 @@ class ClueHunterService:
             if row is None:
                 missing_or_upgradeable = True
                 continue
-            if self._needs_active_upgrade(row):
+            if self._needs_recheck(row):
                 missing_or_upgradeable = True
             try:
                 out.append(self._to_link_out(row, cached=True))
@@ -885,7 +896,7 @@ class ClueHunterService:
         canonical, host, digest = normalize_link_target(raw_target)
         if not force_refresh:
             cached_row = self.store.get_link_analysis(digest)
-            if cached_row is not None and not self._needs_active_upgrade(cached_row):
+            if cached_row is not None and not self._needs_recheck(cached_row):
                 return self._to_link_out(cached_row, cached=True), False
 
         if server_funded and sarvam_client is not None and not self.limiter.consume_server_quota():
@@ -1246,7 +1257,7 @@ class ClueHunterService:
 
         if not force_refresh:
             cached_row = self.store.get_link_analysis(digest)
-            if cached_row is not None and not self._needs_active_upgrade(cached_row):
+            if cached_row is not None and not self._needs_recheck(cached_row):
                 return self._to_link_out(cached_row, cached=True)
 
         self._enforce_ip_rate_limit(client_ip)
@@ -1287,6 +1298,8 @@ class ClueHunterService:
         snap = self._get_snapshot()
         camp = snap.camp_by_msg.get(hit.id)
         meta = snap.metas.get(hit.id) or self.store.get_record_meta(hit.id) or {}
+        if hit.origin == "real" and int(meta.get("cue_rules") or 1) < CUE_RULES_VERSION:
+            return HashCheckResponse(found=False, sha256=cleaned)  # let it be checked again under the current rules
         return HashCheckResponse(
             found=True,
             sha256=cleaned,
@@ -1670,8 +1683,11 @@ class ClueHunterService:
                     ),
                 )
 
-            def _is_incomplete(existing: MessageRecord) -> bool:
-                return bool((self.store.get_record_meta(existing.id) or {}).get("analysis_incomplete"))
+            def _check_again(existing: MessageRecord) -> bool:
+                """The AI never finished with it, or it was checked under older wording rules."""
+                meta = self.store.get_record_meta(existing.id) or {}
+                outdated = existing.origin == "real" and int(meta.get("cue_rules") or 1) < CUE_RULES_VERSION
+                return bool(meta.get("analysis_incomplete")) or outdated
 
             def _charge_server_and_user_quota() -> None:
                 nonlocal quota_remaining, refund
@@ -1725,7 +1741,7 @@ class ClueHunterService:
 
             # The Sarvam disk cache would keep a second, undeletable copy of what people submit
             use_disk_cache = False
-            retry_of: MessageRecord | None = None  # an earlier attempt the AI never finished
+            retry_of: MessageRecord | None = None  # an earlier result that needs a new check
             ocr_confidence: float | None = None
             low_clarity_ocr = False
             ocr_warnings: list[str] = []
@@ -1740,8 +1756,10 @@ class ClueHunterService:
                     )
 
                 if not has_enough_to_check(raw_text, extract_indicators(raw_text, test_mode=self.settings.test_mode)):
-                    raise NotAMessageError(
-                        "That's too short to check. Paste the whole message, or a link, phone number or UPI ID."
+                    raise ServiceError(
+                        "That's too short to check. Paste the whole message, or a link, phone number or UPI ID.",
+                        status_code=400,
+                        code="TOO_SHORT",
                     )
 
                 content_sha = compute_text_sha256(raw_text)
@@ -1749,7 +1767,7 @@ class ClueHunterService:
 
                 existing = self.store.find_by_content_sha256(content_sha) or self.store.find_by_text_sha256(text_sha)
                 if existing is not None:
-                    if not _is_incomplete(existing):
+                    if not _check_again(existing):
                         return _replay(existing, "text_sha256")
                     retry_of = existing
 
@@ -1788,7 +1806,7 @@ class ClueHunterService:
                 content_sha = compute_bytes_sha256(upload_bytes)
                 existing_file = self.store.find_by_content_sha256(content_sha)
                 if existing_file is not None:
-                    if not _is_incomplete(existing_file):
+                    if not _check_again(existing_file):
                         return _replay(existing_file, "content_sha256")
                     retry_of = existing_file
 
@@ -1850,11 +1868,12 @@ class ClueHunterService:
                 if text_sha:
                     existing_text = self.store.find_by_text_sha256(text_sha)
                     if existing_text is not None:
-                        if not _is_incomplete(existing_text):
+                        if not _check_again(existing_text):
                             return _replay(existing_text, "text_sha256")
                         retry_of = existing_text
 
-            # Novel message -> deterministic regex + fast Sarvam-105B (reasoning_effort="none")
+            # Novel message -> deterministic regex + Sarvam-105B. Without some reasoning it flags
+            # everyday bank alerts and one-time codes as scams
             self.metrics.record_novel_analysis()
             indicators = _limit_indicators(extract_indicators(extracted_text, test_mode=self.settings.test_mode))
             if not has_enough_to_check(extracted_text, indicators):
@@ -1868,13 +1887,19 @@ class ClueHunterService:
                 extracted_text,
                 client,
                 use_cache=use_disk_cache,
-                reasoning_effort="none",
+                reasoning_effort="low",
                 meta_out=cue_meta,
             )
             cues_failed = bool(cue_meta.get("cues_failed"))
             if cues_failed:
                 _refund_personal_quota()
-            elif not cues and not indicators and not looks_like_message(extracted_text, client, use_cache=use_disk_cache):
+            elif (
+                not cues
+                # A link or UPI ID is always checked. A CV or article often has a phone number or email in it.
+                and not any(i.type not in {"phone", "email"} for i in indicators)
+                and (not indicators or len(extracted_text) > 200)
+                and not looks_like_message(extracted_text, client, use_cache=use_disk_cache)
+            ):
                 # Only asked when nothing suspicious was found, so this can never hide a warning
                 _refuse(
                     "This doesn't look like a message someone sent you, so we can't say whether it's safe. "
@@ -1898,6 +1923,7 @@ class ClueHunterService:
                 ocr_confidence=ocr_confidence,
                 submitted_by_user_id=session_user.id if session_user is not None else None,
                 analysis_incomplete=cues_failed,
+                cue_rules=CUE_RULES_VERSION,
             )
             submission_count = self.store.increment_submission(record_id) if retry_of is not None else 1
             if owner_key is not None:

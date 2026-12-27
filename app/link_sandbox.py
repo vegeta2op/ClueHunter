@@ -36,7 +36,9 @@ from app.lookups import (
     LookupService,
     is_ignored_shortener,
     is_official_domain,
+    is_well_known_site,
     normalize_lookup_domain,
+    registered_domain,
     validate_domain_for_lookup,
 )
 from app.models import MessageRecord
@@ -45,6 +47,10 @@ from app.sarvam import SarvamAPIError, SarvamClient, strip_reasoning_and_fences
 
 RiskLevel = Literal["high", "medium", "low"]
 SandboxMode = Literal["passive_sandbox", "active_sandbox"]
+
+# Raise this when the link rules change, so results saved under the old rules are worked out again.
+RULES_VERSION = 2
+SHORTENER_FLAG = "Uses a URL shortener that hides the real destination website."
 
 _RISK_ORDER: dict[RiskLevel, int] = {"low": 0, "medium": 1, "high": 2}
 _FENCE_RE = re.compile(r"<\s*/?\s*UNTRUSTED_LINK_EVIDENCE\s*>", re.IGNORECASE)
@@ -84,6 +90,40 @@ _IMPERSONATION_KEYWORDS: dict[str, str] = {
     "dtdc": "DTDC",
     "parcel": "Parcel / Delivery",
 }
+
+# Names a page uses for itself. Only organisations whose genuine sites are listed in app/lookups.py.
+_PAGE_BRANDS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
+    (re.compile(rf"\b(?:{names})\b", re.IGNORECASE), label)
+    for names, label in (
+        ("state bank of india|sbi|yono", "State Bank of India (SBI)"),
+        ("hdfc", "HDFC Bank"),
+        ("icici", "ICICI Bank"),
+        ("axis bank", "Axis Bank"),
+        ("kotak", "Kotak Bank"),
+        ("punjab national bank|pnb", "Punjab National Bank"),
+        ("canara bank", "Canara Bank"),
+        ("bank of baroda", "Bank of Baroda"),
+        ("reserve bank of india|rbi", "Reserve Bank of India (RBI)"),
+        ("paytm", "Paytm"),
+        ("phone ?pe", "PhonePe"),
+        ("google pay|gpay", "Google Pay"),
+        ("npci|bhim", "NPCI / UPI"),
+        ("aadhaa?r|uidai", "UIDAI / Aadhaar"),
+        ("epfo", "EPFO"),
+        ("irctc", "IRCTC"),
+        ("india ?post", "India Post"),
+        ("income tax", "Income Tax Department"),
+        ("parivahan|e-?challan", "Parivahan (traffic department)"),
+        ("pm[ -]?kisan", "PM Kisan"),
+        ("delhivery", "Delhivery"),
+        ("blue ?dart", "Blue Dart"),
+        ("dtdc", "DTDC"),
+        ("amazon", "Amazon"),
+        ("flipkart", "Flipkart"),
+        ("netflix", "Netflix"),
+        ("whatsapp", "WhatsApp"),
+    )
+)
 
 _SUSPICIOUS_TLDS: frozenset[str] = frozenset(
     {
@@ -152,6 +192,8 @@ Return ONLY a valid JSON object matching this exact schema (no markdown fences, 
   "verdict_title": "short 3 to 7 word plain verdict title",
   "plain_summary": "1 to 2 clear, calm sentences for everyday Indian users explaining what this link appears to be and why",
   "impersonated_brand": "optional brand/institution being imitated, or null",
+  "page_summary": "1 short sentence on what the opened page says it is and what it asks the visitor to do, or null if there is no page_text",
+  "warning_signs": ["every one that the evidence clearly shows, from this list only: lookalike_address, poses_as_organisation, asks_for_otp_pin_or_card, asks_for_payment, promises_money, asks_to_install_app, trading_betting_or_loan_site"],
   "key_findings": ["1 to 4 short concrete evidence bullets"],
   "recommended_action": "1 short practical safety instruction (e.g. do not open/install, report to 1930 if money lost)"
 }
@@ -160,6 +202,9 @@ RULES:
 1. Keep every URL/domain defanged (use [.] instead of clickable dots) if you mention a domain.
 2. Never claim a link is 100% safe if it uses a URL shortener, newly registered domain, or suspicious phishing keywords.
 3. Be direct, plain, and specific — no filler or hype.
+4. When page_text is given, judge the page itself and not only its address. Strong warning signs on a page: it uses the name of a bank, company or government office on a website that is not theirs; it asks for an OTP, PIN, password, card or KYC details, or an app install; it promises money, withdrawals, prizes, guaranteed returns or easy jobs; it asks for a deposit or fee; it is a trading, betting or loan site registered recently.
+5. Use "high" when such a page is also on a recently registered website, or was hidden behind a shortened link. A page that says it is official or safe is not evidence that it is.
+6. Do not raise the risk without a concrete reason from the evidence. "trusted_official_domain": false only means the site is not on a short list of banks and government sites, as is true of nearly every genuine website. A login or password box on its own is normal, and so is a page you do not recognise. If warning_signs is empty, use "low" and do not say that the site may be stealing details.
 """
 
 
@@ -170,6 +215,8 @@ class AILinkAssessment(BaseModel):
     impersonated_brand: str | None = Field(default=None, max_length=80)
     key_findings: list[str] = Field(default_factory=list, max_length=6)
     recommended_action: str = Field(..., min_length=8, max_length=300)
+    page_summary: str | None = Field(default=None, max_length=1_000)
+    warning_signs: list[str] = Field(default_factory=list)
 
 
 class LinkAnalysisResult(BaseModel):
@@ -195,6 +242,9 @@ class LinkAnalysisResult(BaseModel):
     cert_count: int = 0
     redirect_chain_defanged: list[str] = Field(default_factory=list)
     page_title: str | None = None
+    page_summary: str | None = None
+    page_note: str | None = None
+    rules_version: int = RULES_VERSION
     form_flags: list[str] = Field(default_factory=list)
     red_flags: list[str] = Field(default_factory=list)
     ai_findings: list[str] = Field(default_factory=list)
@@ -256,8 +306,8 @@ def _rank_link_targets(record: MessageRecord) -> tuple[list[str], int]:
             if not any(raw.lower() in known for known in unreadable):
                 unreadable.add(raw.lower())
             continue
-        if "://" in raw:
-            covered_hosts.add(host)
+        if raw in urls:
+            covered_hosts.add(host)  # "cutt.ly/abc" also yields "cutt.ly", which is not a second link
         elif host in covered_hosts:
             continue
         ranked.setdefault(digest, (inspect_url_statically(canonical, host)["risk_points"], canonical))
@@ -300,7 +350,7 @@ def inspect_url_statically(canonical_url: str, host: str) -> dict[str, Any]:
 
     is_short = is_ignored_shortener(host_lower)
     if is_short:
-        red_flags.append("Uses a URL shortener that hides the real destination website.")
+        red_flags.append(SHORTENER_FLAG)
         risk_points += 2
 
     is_apk = any(path_lower.endswith(ext) for ext in _DANGEROUS_FILE_EXTS) or ".apk" in query_lower
@@ -338,6 +388,12 @@ def inspect_url_statically(canonical_url: str, host: str) -> dict[str, Any]:
 
     if host_lower.count("-") >= 2 or len(host_lower) > 36:
         red_flags.append("Long or multi-hyphen domain structure typical of disposable phishing domains.")
+        risk_points += 1
+
+    name = registered_domain(host_lower).split(".")[0]
+    digits = sum(ch.isdigit() for ch in name)
+    if digits >= 3 and digits * 2 >= len(name) and not host_lower.replace(".", "").isdigit():
+        red_flags.append("The website's name is mostly numbers, as with throwaway scam sites.")
         risk_points += 1
 
     if parsed.query and (len(parsed.query) <= 12 or any(k in query_lower for k in ("uid=", "id=", "ref=", "phone=", "mob="))):
@@ -480,6 +536,7 @@ def _compute_deterministic_floor(
     feed_listed: bool,
     urlscan_malicious: int,
     form_flags: list[str],
+    is_established: bool,
     is_shortener: bool,
     trusted_official: bool,
     message_has_cues: bool,
@@ -494,7 +551,7 @@ def _compute_deterministic_floor(
         or risk_points >= 5
         or (impersonated_brand is not None and (domain_age_days is not None and domain_age_days <= 30))
         or (impersonated_brand is not None and len(form_flags) >= 1)
-        or len(form_flags) >= 2
+        or (len(form_flags) >= 2 and not is_established)
     ):
         return "high"
     if (
@@ -502,7 +559,6 @@ def _compute_deterministic_floor(
         or is_shortener
         or impersonated_brand is not None
         or (domain_age_days is not None and domain_age_days <= 45)
-        or len(form_flags) >= 1
         or (message_has_cues and not trusted_official)
     ):
         return "medium"
@@ -540,7 +596,7 @@ def _fallback_assessment(
         action = "Avoid tapping the link directly. Open your official bank, courier, or service app manually instead."
     else:
         title = "No major link red flags found"
-        summary = f"Passive checks on {final_domain_defanged or domain_defanged} did not find obvious phishing domain patterns."
+        summary = f"We found no scam signs on {final_domain_defanged or domain_defanged}."
         action = "Still double-check the sender before entering passwords, OTPs, or payment details."
 
     return AILinkAssessment(
@@ -551,6 +607,24 @@ def _fallback_assessment(
         key_findings=red_flags[:4] or ["Passive URL structure and metadata checks completed."],
         recommended_action=action,
     )
+
+
+_ASKS_FOR_CODE_RE = re.compile(
+    r"\b(?:enter|share|provide|submit|confirm|type)\b.{0,40}\b(?:otp|m?pin|cvv|card (?:number|details))\b", re.IGNORECASE
+)
+_PAGE_ONLY_SIGNS = {"asks_for_payment", "promises_money", "asks_to_install_app", "trading_betting_or_loan_site"}
+
+
+def _has_proven_sign(assessment: AILinkAssessment, *, host: str, page_text: str, asks_for_codes: bool) -> bool:
+    """Check the AI's reasons against the evidence, because it also calls a college's own login page an impostor."""
+    signs = set(assessment.warning_signs)
+    if signs & {"lookalike_address", "poses_as_organisation"} and assessment.impersonated_brand:
+        own_name = re.sub(r"[^a-z0-9]", "", registered_domain(host).split(".")[0])
+        if re.sub(r"[^a-z0-9]", "", assessment.impersonated_brand.lower()) != own_name:
+            return True
+    if "asks_for_otp_pin_or_card" in signs and (asks_for_codes or _ASKS_FOR_CODE_RE.search(page_text)):
+        return True
+    return bool(page_text and signs & _PAGE_ONLY_SIGNS)
 
 
 def _run_sarvam_link_ai(
@@ -661,7 +735,7 @@ def analyze_link_in_sandbox(
     trusted_official: bool = bool(static_info["trusted_official_root"])
 
     # Step 1: Optional env-gated isolated active subprocess sandbox (never runs on synthetic .example domains)
-    active_result: dict[str, Any] | None = None
+    active_result: dict[str, Any] = {}
     active_executed = False
     stops = [canonical_url]
     redirect_chain_defanged: list[str] = []
@@ -712,9 +786,21 @@ def analyze_link_in_sandbox(
         trusted_official = bool(dest_static["trusted_official_root"])
 
     # Only read the page if it belongs to the address being judged, not to the real bank a scam site hid behind
-    page_is_judged = normalize_lookup_domain(urlparse(stops[-1]).hostname or "") == final_host
-    if active_result and page_is_judged:
-        signals = active_result.get("signals") if isinstance(active_result.get("signals"), dict) else {}
+    last_host = normalize_lookup_domain(urlparse(stops[-1]).hostname or "")
+    status_code = int(active_result.get("status_code") or 0)
+    signals: dict[str, Any] = {}
+    page_text = ""
+    page_note: str | None = None
+    if active_result.get("executed") and not active_result.get("reachable"):
+        page_note = "The page did not load, so we could not read it."
+    elif status_code >= 400:
+        page_note = f"The website refused to show us the page (error {status_code}), so we could not read it."
+    elif active_result.get("executed") and last_host != final_host:
+        page_note = f"It then sent us on to {defang_url(last_host)}, so we could not read its own page."
+    elif isinstance(active_result.get("signals"), dict):
+        signals = active_result["signals"]
+    if signals:
+        page_text = str(signals.get("visible_text_snippet") or "")[:1_200]
         if signals.get("page_title"):
             page_title = mask_text_identifiers(str(signals["page_title"]), test_mode=True, defang_urls=True)
         if signals.get("has_password_field"):
@@ -728,9 +814,10 @@ def analyze_link_in_sandbox(
         if signals.get("apk_links_found"):
             form_flags.append("Embedded APK download link")
             is_apk = True
-        if form_flags and not trusted_official:
-            red_flags.append(f"Landing page asks for sensitive input: {', '.join(form_flags)}.")
-            risk_points += 3
+        if signals.get("needs_javascript") and not trusted_official:
+            page_note = "The page stays blank until its code runs, so we could not read it."
+            red_flags.append(page_note)
+            risk_points += 1
 
     # Step 2: Passive RDAP + Certificate Transparency + feed + optional passive urlscan search (on destination host)
     lookup_host = final_host
@@ -781,6 +868,38 @@ def analyze_link_in_sandbox(
         red_flags.append(f"Domain was registered recently ({domain_age_days} days old).")
         risk_points += 1
 
+    # Genuine senders rarely hide a brand-new website behind a shortened link
+    site_is_new = domain_age_days is not None and domain_age_days <= 90
+    if is_shortener and final_host != host and message_context_cues and site_is_new and not trusted_official:
+        red_flags.append(f"The shortened link hides a website that is only {domain_age_days} days old.")
+        risk_points += 2
+
+    # What the page asks for. A login box is normal on genuine websites, so a password alone proves nothing, and an
+    # old website may well sell things and take cards. Asking for codes on a young or unknown one is different.
+    is_established = domain_age_days is not None and domain_age_days > 365
+    sensitive = [flag for flag in form_flags if flag != "Password login form"]
+    if sensitive and not trusted_official and (not is_established or message_context_cues):
+        red_flags.append(f"Landing page asks for sensitive input: {', '.join(form_flags)}.")
+        risk_points += 3
+    if form_flags and not trusted_official:
+        targets = [(urlparse(str(action)).hostname or "").lower() for action in signals.get("form_actions") or []]
+        elsewhere = next((t for t in targets if t and registered_domain(t) != registered_domain(final_host)), None)
+        if elsewhere:
+            red_flags.append(f"The form sends what you type to another website ({defang_url(elsewhere)}).")
+            risk_points += 2
+
+    # A page that uses a known name on somebody else's website. News sites and shops name banks too, so this needs a
+    # new website or a form. On an old website it counts for less, because comparison and partner sites exist.
+    claimed = f"{signals.get('page_title') or ''} {signals.get('site_name') or ''}"
+    claimed_brand = next((label for pattern, label in _PAGE_BRANDS if pattern.search(claimed)), None)
+    if claimed_brand and (site_is_new or form_flags) and not is_well_known_site(final_host) and not trusted_official:
+        red_flags.append(f"The page calls itself {claimed_brand}, but this is not {claimed_brand}'s website.")
+        if is_established:
+            risk_points += 2
+        else:
+            impersonated_brand = impersonated_brand or claimed_brand
+            risk_points += 3
+
     # Check shared SANs across suspicious domains in CT logs
     if cert_list and not trusted_official:
         all_sans = {
@@ -814,6 +933,12 @@ def analyze_link_in_sandbox(
             f"Appears inside a message with social-engineering tactics ({', '.join(sorted(set(cues_clean))[:3])})."
         )
 
+    # Opened, and it leads to a website that has been around for years: nothing is hidden any more
+    destination_is_known = is_shortener and active_executed and final_host != host and is_established
+    if destination_is_known:
+        red_flags = [flag for flag in red_flags if flag != SHORTENER_FLAG]
+        risk_points -= 2
+
     deterministic_floor = _compute_deterministic_floor(
         risk_points=risk_points,
         is_apk=is_apk,
@@ -823,7 +948,8 @@ def analyze_link_in_sandbox(
         feed_listed=feed_listed,
         urlscan_malicious=urlscan_malicious,
         form_flags=form_flags,
-        is_shortener=is_shortener,
+        is_established=is_established,
+        is_shortener=is_shortener and not destination_is_known,
         trusted_official=trusted_official,
         message_has_cues=bool(cues_clean),
     )
@@ -856,12 +982,14 @@ def analyze_link_in_sandbox(
         "deterministic_red_flags": red_flags,
         "deterministic_minimum_risk": deterministic_floor,
     }
-    if active_result and isinstance(active_result.get("signals"), dict):
-        snippet = active_result["signals"].get("visible_text_snippet")
-        if snippet and page_is_judged:
-            ai_evidence_payload["sandbox_visible_text_excerpt"] = mask_text_identifiers(
-                str(snippet)[:400], test_mode=True, defang_urls=True
-            )
+    if signals or page_note:
+        description = str(signals.get("meta_description") or "")
+        ai_evidence_payload |= {
+            "page_text": mask_text_identifiers(page_text, test_mode=True, defang_urls=True) or None,
+            "page_description": mask_text_identifiers(description, test_mode=True, defang_urls=True) or None,
+            "page_asks_for_phone_number": bool(signals.get("has_phone_field")),
+            "page_note": page_note,
+        }
 
     ai_assessment = _run_sarvam_link_ai(
         evidence_payload=ai_evidence_payload,
@@ -869,6 +997,22 @@ def analyze_link_in_sandbox(
         use_cache=use_cache,
     )
     ai_analyzed = ai_assessment is not None
+    # The AI may raise the risk only for a reason the evidence bears out. Otherwise any new website with a login box is "risky".
+    if (
+        ai_assessment is not None
+        and _RISK_ORDER[ai_assessment.risk_level] > _RISK_ORDER[deterministic_floor]
+        and not _has_proven_sign(ai_assessment, host=final_host, page_text=page_text, asks_for_codes=bool(sensitive))
+    ):
+        page_summary, ai_assessment = ai_assessment.page_summary, _fallback_assessment(
+            risk_level=deterministic_floor,
+            domain_defanged=domain_defanged,
+            final_domain_defanged=final_domain_defanged,
+            impersonated_brand=impersonated_brand,
+            is_shortener=is_shortener,
+            is_apk=is_apk,
+            red_flags=red_flags,
+        )
+        ai_assessment.page_summary = page_summary
     # Guardrail: Sarvam-105B may raise risk but never lower it below the deterministic floor. When it tries, its
     # wording ("safe to open") is dropped too, because a page can talk the model into reassuring people.
     if ai_assessment is None or _RISK_ORDER[ai_assessment.risk_level] < _RISK_ORDER[deterministic_floor]:
@@ -905,6 +1049,12 @@ def analyze_link_in_sandbox(
         cert_count=cert_count,
         redirect_chain_defanged=redirect_chain_defanged,
         page_title=page_title,
+        page_summary=(
+            mask_text_identifiers(ai_assessment.page_summary[:300], test_mode=True, defang_urls=True)
+            if page_text and ai_assessment.page_summary
+            else None
+        ),
+        page_note=page_note,
         form_flags=form_flags,
         red_flags=red_flags,
         ai_findings=[

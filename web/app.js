@@ -606,6 +606,14 @@
     return box;
   }
 
+  /** Three tactics in one message, or a trick together with a request for money, codes or an app install. */
+  function soundsLikeScam(msg) {
+    const tactics = new Set((msg.cues || []).map((c) => c.type));
+    const asks = tactics.has("payment_request") || tactics.has("remote_access");
+    const tricks = ["impersonation", "threat", "secrecy", "reward"].some((t) => tactics.has(t));
+    return tactics.size >= 3 || (asks && tricks);
+  }
+
   /** What to tell the person. Red only with evidence, green only when every check finished. */
   function verdictFor(msg, { linkCheckFailed = false } = {}) {
     const links = msg.link_analyses || [];
@@ -631,6 +639,16 @@
         tier: "danger",
         headline: "This link looks dangerous",
         action: "Don't open it, and don't enter any details.",
+        reason: msg.campaign_id
+          ? `We found ${plural(signs, "warning sign")}. It is also similar to ${plural(others, "other message")} ${inCampaign}.`
+          : `We found ${plural(signs, "warning sign")}.`,
+      };
+    }
+    if (soundsLikeScam(msg)) {
+      return {
+        tier: "danger",
+        headline: "This looks like a scam",
+        action: "Don't pay, don't open links and don't share an OTP.",
         reason: msg.campaign_id
           ? `We found ${plural(signs, "warning sign")}. It is also similar to ${plural(others, "other message")} ${inCampaign}.`
           : `We found ${plural(signs, "warning sign")}.`,
@@ -805,6 +823,9 @@
     const facts = [];
     if (lk.final_domain_defanged) facts.push(`Leads to ${lk.final_domain_defanged}.`);
     if (lk.domain_age_days !== null && lk.domain_age_days !== undefined) facts.push(`The domain is ${plural(lk.domain_age_days, "day")} old.`);
+    if (lk.page_summary) facts.push(`What the page shows: ${lk.page_summary}`);
+    else if (lk.page_note) facts.push(lk.page_note);
+    else if (lk.page_title) facts.push(`The page is titled "${lk.page_title}".`);
     if (lk.form_flags && lk.form_flags.length) facts.push(`The page asks for: ${lk.form_flags.join(", ")}.`);
     facts.push(lk.ai_analyzed ? "Checked by fixed rules and AI." : "Checked by fixed rules only.");
     return facts.join(" ");
@@ -1061,6 +1082,19 @@
     } finally {
       state.linkAnalyzeInFlight.delete(recordId);
     }
+  }
+
+  /** The upload has no message in it, such as a recipe or a holiday photo. Neither safe nor unsafe would be true. */
+  function renderUndetermined(why) {
+    state.activeSimpleRecordId = null;
+    document.getElementById("simple-composer-wrap").classList.add("hidden");
+    document.getElementById("simple-result").classList.remove("hidden");
+    window.scrollTo(0, 0);
+    const container = document.getElementById("simple-verdict-content");
+    clearNode(container);
+    const verdict = { tier: "unknown", headline: "Unable to determine", action: why, reason: "We did not save what you sent." };
+    container.appendChild(buildVerdictPanel({}, verdict));
+    container.querySelector(".verdict-headline").focus({ preventScroll: true });
   }
 
   async function renderSimpleVerdict(recordId, uploadExtra = null) {
@@ -1431,7 +1465,7 @@
     if (lk.redirect_chain_defanged && lk.redirect_chain_defanged.length > 1) extra.push(`Redirects: ${lk.redirect_chain_defanged.join(", then ")}.`);
     if (lk.registrar) extra.push(`Registrar: ${lk.registrar}.`);
     if (lk.cert_count > 0) extra.push(`${plural(lk.cert_count, "public certificate")} found.`);
-    if (lk.page_title) extra.push(`Page title: ${lk.page_title}.`);
+    if (lk.page_title && (lk.page_summary || lk.page_note)) extra.push(`Page title: ${lk.page_title}.`);
     extra.push(
       lk.active_sandbox_executed ? "The page was opened in an isolated sandbox."
         : lk.sandbox_mode === "active_sandbox" ? "We tried to open the page in an isolated sandbox, but it did not load."
@@ -2233,6 +2267,11 @@
     } catch (err) {
       clearTimeout(t1);
       progEl.classList.add("hidden");
+      if (err.code === "NOT_A_MESSAGE") {
+        renderUndetermined(err.message);
+        await loadAuthState(); // it may have used a check
+        return;
+      }
       errEl.textContent = err.message;
       if (err.code === "GUEST_QUOTA_EXCEEDED" && state.auth && state.auth.google_oauth_enabled) {
         const upgradeLink = el("a", "btn btn-quiet", "Sign in with Google for more checks");
@@ -2242,7 +2281,6 @@
       }
       errEl.classList.remove("hidden");
       errEl.scrollIntoView({ block: "nearest" }); // on phones it would be off the screen
-      if (err.code === "NOT_A_MESSAGE") await loadAuthState(); // it may have used a check
     } finally {
       submitBtn.disabled = false;
     }
@@ -2355,7 +2393,7 @@
       revealInspector();
     } catch (err) {
       statusEl.classList.add("hidden");
-      errEl.textContent = err.message;
+      errEl.textContent = err.code === "NOT_A_MESSAGE" ? `Unable to determine. ${err.message}` : err.message;
       errEl.classList.remove("hidden");
     } finally {
       submitBtn.disabled = !document.getElementById("adv-consent").checked;

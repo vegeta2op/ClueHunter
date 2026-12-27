@@ -397,6 +397,7 @@ textarea::placeholder { color: var(--ink-2); opacity: 1; }
 .verdict-danger { background: var(--danger); color: #ffffff; }
 .verdict-caution { background: var(--caution); color: #2a1b00; }
 .verdict-safe { background: var(--safe); color: #ffffff; }
+.verdict-unknown { background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 2px var(--ink-2); }
 .verdict-headline { font-size: var(--t-xl); font-weight: 700; line-height: 1.05; letter-spacing: -0.02em; text-wrap: balance; }
 .verdict-action { max-width: 40ch; font-size: var(--t-l); font-weight: 550; line-height: 1.35; }
 .verdict-reason { max-width: 60ch; }

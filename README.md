@@ -7,7 +7,7 @@ ClueHunter is a passive scam-campaign investigation tool built in public for the
 | | |
 |---|---|
 | **Track** | Open Initiative — Sarvam Year-End Hackathon (25–30 Dec 2026) |
-| **Current stage** | **Day 3 Complete (27 Dec):** Public dual-mode Web App (**Simple View** + **Advanced View** forensic graph, Light/Dark themes), **Hybrid Sandboxed AI Link Analysis** (passive by default + opt-in isolated anti-SSRF subprocess + Sarvam-105B), **Google-only OAuth 2.0 + PKCE** sign-in, optional local **HTTP Basic Auth**, env-gated guest (`3/device`) & weekly (`15/week`) quotas, layered FastAPI backend, 40-sample live cache (`1.0000` precision / `0.8475` recall / `0.9174` F1), standard multi-arch `Dockerfile` (`155 MB`), a [security test of every endpoint](docs/day3.md#security-test-owasp-top-102025), and **350 automated tests** |
+| **Current stage** | **Day 3 Complete (27 Dec):** Public dual-mode Web App (**Simple View** + **Advanced View** forensic graph, Light/Dark themes), **Hybrid Sandboxed AI Link Analysis** (passive by default + opt-in isolated anti-SSRF subprocess + Sarvam-105B), **Google-only OAuth 2.0 + PKCE** sign-in, optional local **HTTP Basic Auth**, env-gated guest (`3/device`) & weekly (`15/week`) quotas, layered FastAPI backend, 40-sample live cache (`1.0000` precision / `0.8475` recall / `0.9174` F1), standard multi-arch `Dockerfile` (`155 MB`), a [security test of every endpoint](docs/day3.md#security-test-owasp-top-102025), and **382 automated tests** |
 | **Next (Days 4–5)** | Deploy standard Docker image to a public HTTPS URL & verify on mobile data, submit Sarvam Product Feedback form (`+10 pts`), record 90s demo video (`+10 pts`), feature freeze **29 Dec 8 pm IST** |
 | **Docs & Logs** | [`docs/PLAN.md`](docs/PLAN.md) · [`docs/day1.md`](docs/day1.md) · [`docs/day2.md`](docs/day2.md) · [`docs/day3_plan.md`](docs/day3_plan.md) · [`docs/day3.md`](docs/day3.md) · [`docs/FUTURE_ROADMAP.md`](docs/FUTURE_ROADMAP.md) |
 | **Live demo / Video** | Local Web UI & Docker verified (`docker compose up`); public HTTPS link pending host deploy; 90s demo video scheduled for 29 Dec |
@@ -31,6 +31,8 @@ Whenever a message contains a `url`, `domain`, or `apk_link` indicator, ClueHunt
 - **Opt-In Isolated Active Subprocess (`CLUEHUNTER_ACTIVE_SANDBOX=1` for self-hosted servers):** Spawns `python -I -m app.sandbox_worker` with stripped environment variables (zero API keys, zero DB paths), Linux `RLIMIT_AS` (256 MiB) / `RLIMIT_CPU` (5s) / `RLIMIT_FSIZE` (0 bytes, no disk writes), DNS-pinned anti-SSRF validation on every hop (blocks private, loopback, Docker, CGNAT, and `169.254.169.254` cloud-metadata IPs), no JS, no cookies, no binary/APK downloads (128 KB HTML cap), and optional `CLUEHUNTER_SANDBOX_PROXY` egress routing. Unwraps shorteners like `bit.ly`, extracts sanitized `<title>` and OTP/UPI/password/card form signals, and runs passive RDAP/CT on the real destination domain.
 - **Separate Page Opener (`CLUEHUNTER_OPENER_URL`, recommended for public sites):** The same page rules, run on another machine ([`opener/server.py`](opener/server.py)) that has no database and no API keys. The scammer's server sees that machine's address, not yours. ClueHunter never waits for a sleeping opener and never falls back to opening the page itself. The check continues without it, and a short link is checked again the next time its result is viewed. See [Run the page opener on Render](#run-the-page-opener-on-render).
 - **Judged by where it leads:** A link's result is about the last stop that is neither a shortener nor a known genuine site. A scam page that sends checkers on to the real bank, or hides behind `google.com/url?q=...`, is still flagged.
+- **The page counts, not only the address:** When a page is opened, its text goes to the AI and the result says what the page shows. The rules look for a known name on somebody else's website, requests for OTPs, PINs or cards, forms that send data to another website, pages that stay blank until their code runs, and shortened links that hide a website under 90 days old. A login box alone is not a warning sign.
+- **The AI must give a reason that holds up:** It can raise the risk only for a named warning sign that is checked against the page and the address. It can never lower the result below the rules.
 - **Sarvam-105B AI Synthesis + Prompt-Injection Risk Floor:** Sends defanged, `<UNTRUSTED_LINK_EVIDENCE>`-fenced metadata to `sarvam-105b` (`reasoning_effort="none"`, deterministic fallback when offline) for a plain-English verdict. Code enforces a **deterministic risk floor** so prompt injections embedded in a URL or webpage title can never downgrade a detected phishing or APK link.
 
 ## Google Sign-In & Optional Abuse-Prevention Limits
@@ -75,7 +77,7 @@ Every Sarvam API call in [`app/sarvam.py`](app/sarvam.py) reuses a keep-alive `h
 |---|---|---|---|
 | **Document AI (Parse)** | `POST /doc-ai/v1/job/parse`, adaptive polling (`0.5s -> 1.5s`), reads `/results`, falls back to `/download-url` ZIP | [`SarvamClient.parse_document`](app/sarvam.py) | Parsed all 12 synthetic screenshots across 8 Indian scripts + compression curve (`1.49s–1.99s` live) |
 | **Saaras v4 (STT)** | `POST /speech-to-text` (`model="saaras:v4"`, `mode="transcribe"`, pure-Python `mutagen` `<= 30s` guard) | [`SarvamClient.transcribe_audio`](app/sarvam.py) | Transcribed all 6 call clips (`hi-IN`, `ta-IN`, `od-IN`, `en-IN`) + WAV/MP3/Opus codec curve (`0.26s` Opus) |
-| **Sarvam-105B** | `POST /v2/chat/completions` (`model="sarvam-105b"`, `reasoning_effort="none"` for fast agent & live uploads: avg `0.28s`) | [`SarvamClient.chat_completion`](app/sarvam.py), [`extract_cues`](app/extract.py), [`run_hunt`](app/agent.py) | Verified live on all 40 cue extractions + 4 hero hunts (`S-001`, `S-010`, `S-024`, `S-028` in `1.95s–3.29s`) |
+| **Sarvam-105B** | `POST /v2/chat/completions` (`model="sarvam-105b"`, `reasoning_effort="none"` for the agent and links, `"low"` for reading messages, about 4 s) | [`SarvamClient.chat_completion`](app/sarvam.py), [`extract_cues`](app/extract.py), [`run_hunt`](app/agent.py) | Verified live on all 40 cue extractions + 4 hero hunts (`S-001`, `S-010`, `S-024`, `S-028` in `1.95s–3.29s`) |
 | **Sarvam Translate** | `POST /translate` (`model="sarvam-translate:v1"`, `mode="formal"`, all 10 Indian languages) | [`SarvamClient.translate_text`](app/sarvam.py), [`translate_campaign_warning`](app/report.py) | Pre-translated `CH-001` live across all 10 Indian languages (`1.24s–2.50s` each) into [`data/demo_warnings.json`](data/demo_warnings.json) |
 | **Bulbul v3 (TTS)** | `POST /text-to-speech` (`model="bulbul:v3"`, `output_audio_codec="wav"`, `speech_sample_rate=16000`) | [`SarvamClient.synthesize_speech`](app/sarvam.py), [`generate_spoken_warning`](app/report.py) | Synthesized synthetic call clips and on-demand spoken warnings via `POST /api/report/speak` |
 
@@ -153,7 +155,7 @@ pip install -e ".[dev]"
 # Run the web server locally
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 
-# Run all 350 automated tests offline (~25s, zero API keys required)
+# Run all 382 automated tests offline (~25s, zero API keys required)
 pytest -v
 ```
 
@@ -276,11 +278,13 @@ ClueHunter/
 │   └── benchmark.py          # 40-sample cache builder + compression/codec/reasoning benchmarks
 ├── opener/                   # Page opener that runs on its own machine (standard library only)
 ├── render.yaml               # Render Blueprint for the page opener
-└── tests/                    # 350 automated unit, sandbox, auth/quota, API, security, and E2E tests
+└── tests/                    # 382 automated unit, sandbox, auth/quota, API, security, and E2E tests
 ```
 
 ## Known Limitations & Safety
 
+- **Small wording test:** On 24 messages written for this test and set aside while the rules were tuned (12 scams, 12 genuine, each checked twice), scams came back red 22 of 24 times and genuine messages came back without a warning 24 of 24 times. The previous version scored 4 and 14. This is too small to be an accuracy claim.
+- **Pages built by JavaScript stay unread:** The opener never runs a page's code, so it can only report that such a page is blank.
 - **Synthetic evaluation set:** All 40 bundled records (`S-001`..`S-040`) are synthetic data with `.example` domains and `+91 00000 00XXX` numbers. Real-world precision/recall on consented live user reports is not yet measured.
 - **ASR repeated-zero drift:** Live Saaras v4 clips passed 3/3 on `priya` voices and drifted on 3/3 `shubh` clips (`S-018`, `S-023`, `S-035`), preserved honestly in the published recall score (`0.8475`).
 - **Tracks campaigns, not people; passive by default:** ClueHunter never visits scam links in default passive mode, never runs APKs, and never attributes identity. Optional active redirect/HTML inspection requires explicit server opt-in (`CLUEHUNTER_ACTIVE_SANDBOX=1`) and runs inside a no-JS, anti-SSRF isolated subprocess. Report real cyber fraud in India to **1930** or **[cybercrime.gov.in](https://cybercrime.gov.in/)**.
