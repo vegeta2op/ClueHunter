@@ -1,0 +1,102 @@
+# Day 3 Progress Log — 27 December 2026
+
+Day 3 shipped the public, mobile-friendly ClueHunter web application, hardened the backend into a layered service architecture, ran the full 40-sample live extraction and latency benchmarks, and verified standard Docker packaging locally.
+
+## Summary of What Shipped
+
+| Area | Files | Verified Result |
+|---|---|---|
+| Storage & Dedup | [`app/storage.py`](../app/storage.py) | SQLite WAL mode + `busy_timeout=5000`, VirusTotal-style 2-tier `content_sha256` / `text_sha256` dedup, auto-migration for Day 2 DBs, bulk 3-query `list_records()` (removed N+1 queries) |
+| Latency & Intake | [`app/sarvam.py`](../app/sarvam.py), [`app/link.py`](../app/link.py), [`app/agent.py`](../app/agent.py) | Keep-alive `httpx.Client` pool, adaptive Document AI polling (`0.5s -> 1.5s`), pure-Python `mutagen` audio duration probe (zero `ffmpeg` needed in Docker), parallel live RDAP + `crt.sh`, cache-aware quota checks |
+| Layered Backend | [`app/config.py`](../app/config.py), [`app/schemas.py`](../app/schemas.py), [`app/security.py`](../app/security.py), [`app/stix.py`](../app/stix.py), [`app/service.py`](../app/service.py), [`app/main.py`](../app/main.py) | Typed Pydantic Settings & OpenAPI 3.1 contracts, magic-byte file signature checks, uniform `ErrorResponse` + `X-Request-ID`, secret-redacting JSON logs, `/ready` SQLite probe, `/api/metrics`, `ETag`/`304`, SSE-safe `GZip`, dual-auth Passcode / memory-only BYOK `/api/analyze`, STIX 2.1 `TLP:CLEAR` feed |
+| Mobile-Friendly Web UI | [`web/index.html`](../web/index.html), [`web/styles.css`](../web/styles.css), [`web/app.js`](../web/app.js), [`web/vendor/cytoscape.min.js`](../web/vendor/cytoscape.min.js) | Vendored Cytoscape `3.30.4` (strict `script-src 'self'` CSP, zero `innerHTML`), guided judge cases, SSE Hunt Trace graph replay, touch-friendly links list, 10-language alerts + Bulbul v3 playback, printable masked 1930 card, live passive domain lookup, client-side SHA-256 pre-check & `<canvas>` JPEG compression |
+| Standard Docker | [`Dockerfile`](../Dockerfile), [`.dockerignore`](../.dockerignore), [`docker-compose.yml`](../docker-compose.yml) | `151 MB` `python:3.12-slim` image, `42.67 MiB` live RAM, non-root `appuser` (`uid=999`), `data/answer_key.json` & `.env` physically excluded, `14/14` container E2E checks passing |
+| Automated Tests | [`tests/test_stage1_day3.py`](../tests/test_stage1_day3.py), [`tests/test_api.py`](../tests/test_api.py), [`tests/test_backend_hardening.py`](../tests/test_backend_hardening.py) | **163/163 tests passing in 2.92s** (up from 127 on Day 2) |
+
+---
+
+## Full 40-Sample Live Evaluation (`data/eval_summary.json`)
+
+Ran all 40 samples (`22` text, `12` PNG screenshots via live Document AI, `6` WAV audio clips via live Saaras v4, and all `40` cue extractions via live `sarvam-105b`) using [`eval/benchmark.py`](../eval/benchmark.py) and scored against held-out `data/answer_key.json`:
+
+| Method | Precision | Recall | F1 | TP / FP / FN |
+|---|---:|---:|---:|---:|
+| Exact-Indicator Baseline | `0.9891` | `0.7712` | `0.8667` | `91 / 1 / 27` |
+| **ClueHunter (Full Rules)** | **`1.0000`** | **`0.8475`** | **`0.9174`** | **`100 / 0 / 18`** |
+
+- **Delta over baseline:** `+0.0109` Precision, `+0.0763` Recall, `+0.0507` F1.
+- **Per-campaign recall:** Campaign C (shared TLS cert + script) `1.00` vs baseline `0.00`; Campaign D (48h registrar + script) `1.00` vs baseline `0.00`; Campaign E (electricity) `1.00`; Campaign A (fake KYC) `0.8571` (`S-018` missed); Campaign B (digital arrest) `0.6667` (`S-023` missed).
+- **Trap checks (`4/4 PASS`):** URL shortener `S-009`/`S-033` ignored (baseline falsely linked them), all 6 legitimate alerts unlinked, common registrar `>48h` (`S-034`) ignored, prompt injection (`S-010`) still linked into `CH-001`.
+- **Honest published misses (`S-018`, `S-023`):** Both are Bulbul `shubh` synthetic clips where Saaras v4 drifted on long consecutive zeros (`+91000000000000014`). Kept un-patched so real ASR failure modes remain visible.
+- **Pre-computed demo artifacts committed:** [`data/demo_records.json`](../data/demo_records.json) (40 records with SHA-256 hashes), [`data/demo_hunts.json`](../data/demo_hunts.json) (4 live hero hunts running in `1.95s–3.29s` each), [`data/demo_warnings.json`](../data/demo_warnings.json) (`CH-001` pre-translated live across all 10 Indian languages in `1.24s–2.50s` each), and [`data/eval_summary.json`](../data/eval_summary.json). Public visitors explore the entire demo at `₹0` Sarvam spend.
+
+---
+
+## Measured Compression, Codec & Latency Benchmarks (`data/benchmark_summary.json`)
+
+### 1. Document AI Image Compression Curve (`S-001` Hindi & `S-015` Tamil)
+
+| Sample | Profile | Dimensions | Size | Latency | Indicator Recall vs PNG | Text Similarity |
+|---|---|---|---:|---:|---:|---:|
+| `S-001` (`hi-IN`) | `original_png` | `720x920` | `89.0 KB` (`100%`) | cached | `1.00` | `1.000` |
+| `S-001` (`hi-IN`) | `1080px_q82_jpg` | `720x920` | `58.3 KB` (`65.5%`) | `1.99s` | `1.00` | `1.000` |
+| `S-001` (`hi-IN`) | `720px_q65_jpg` | `720x920` | `43.7 KB` (`49.1%`) | `1.53s` | `1.00` | `1.000` |
+| `S-001` (`hi-IN`) | `500px_q40_jpg` | `500x639` | `19.6 KB` (`22.0%`) | `1.53s` | `1.00` | `1.000` |
+| `S-001` (`hi-IN`) | `360px_q20_jpg` | `360x460` | `7.9 KB` (`8.8%`) | `1.51s` | **`0.75`** (`/sbi` -> `/shi`) | `0.974` |
+| `S-015` (`ta-IN`) | `1080px_q82_jpg` | `760x728` | `49.1 KB` (`59.9%`) | `1.53s` | `1.00` | `1.000` |
+| `S-015` (`ta-IN`) | `720px_q65_jpg` | `720x690` | `35.5 KB` (`43.3%`) | `1.52s` | `1.00` | `1.000` |
+| `S-015` (`ta-IN`) | `500px_q40_jpg` | `500x479` | `16.2 KB` (`19.8%`) | `1.51s` | `1.00` | `0.977` |
+| `S-015` (`ta-IN`) | `360px_q20_jpg` | `360x345` | `6.7 KB` (`8.2%`) | `1.49s` | **`0.75`** (phone dropped) | `0.932` |
+
+Because OCR holds `1.00` recall down to `500px Q40` and degrades cleanly at `360px Q20`, the web uploader caps client-side `<canvas>` compression at `max 1080px, JPEG Q82` (for images `> 300 KB`) and displays a low-clarity OCR warning whenever an image is `< 360px` wide.
+
+### 2. Saaras v4 Audio Codec Curve (`S-032`, 20.2s Hindi Call)
+
+| Codec | File Size | `% of WAV` | `mutagen` Duration | Saaras Latency | `+910000000051` Extracted |
+|---|---:|---:|---:|---:|---|
+| `wav_pcm_16khz` | `632.0 KB` | `100.0%` | `20.22s` | cached | Yes |
+| `mp3_32kbps` | `79.5 KB` | `12.6%` | `20.30s` | `0.31s` | Yes |
+| `ogg_opus_24kbps` | `56.2 KB` | `8.9%` | `20.22s` | `0.26s` | Yes |
+
+### 3. `sarvam-105b` `reasoning_effort="none"` vs `"low"` (5 Diverse Samples, Uncached Live)
+
+| Sample | `"none"` Latency | `"none"` Output Tokens | `"low"` Latency | `"low"` Output Tokens (`reasoning_tokens`) | Grounded JSON |
+|---|---:|---:|---:|---:|---|
+| `S-001` (`hi-IN`) | `0.34s` | `203` | `5.78s` | `3,397` (`3,125`) | Both 100% |
+| `S-010` (`hi-IN` injection) | `0.31s` | `152` | `5.55s` | `2,582` (`2,482`) | Both 100% |
+| `S-015` (`ta-IN`) | `0.30s` | `164` | `6.80s` | `3,636` (`3,529`) | Both 100% |
+| `S-024` (`en-IN`) | `0.28s` | `139` | `3.01s` | `1,743` (`1,607`) | Both 100% |
+| `S-038` (`te-IN` legit alert) | `0.17s` | `65` | `4.27s` | `2,374` (`2,259`) | Both 100% (`none` had fewer false cues: 1 vs 3) |
+| **Average** | **`0.28s`** | **`145`** | **`5.08s`** | **`2,746` (`2,600`)** | **18x faster, 95% fewer output tokens** |
+
+Live uploads on `POST /api/analyze` therefore run cue extraction at `reasoning_effort="none"`, keeping uncached screenshot ingestion around `~1.8s` and audio ingestion under `~0.7s`.
+
+---
+
+## Bugs Caught & Fixed During Day 3 Audits
+
+1. **Legacy SQLite index creation failed before migration:** `_SCHEMA_SQL` in `app/storage.py` created indexes on `content_sha256`/`text_sha256` before `ALTER TABLE` added those columns on Day 2 databases. Moved index creation strictly after column migrations and verified with a legacy-schema unit test.
+2. **SQLite N+1 query bottleneck:** `ClueStore.list_records()` previously opened `N+1` connections (41 connections for 40 records), and `/api/graph` opened another `N` connections for metadata. Replaced with 3-query bulk loading (`list_records()`) and 1-query `list_record_metas()`.
+3. **Synthetic phone leak when `CLUEHUNTER_TEST_MODE=0`:** Public masking in `app/service.py` now always masks both real Indian numbers and synthetic `+91 00000 00XXX` numbers regardless of extraction mode.
+4. **Import-time DB side effect:** Replaced eager `app = create_app()` with PEP-562 lazy `__getattr__("app")` so running `pytest` never creates a stray `cluehunter.db` in the repo root while `uvicorn app.main:app` starts normally.
+5. **Quota charging on disk-cached Bulbul/Translate hits & SSE gzip buffering:** Added `has_cached_translation()` / `has_cached_speech()` so `₹0` cache hits do not consume daily server quota, and bypassed `GZipMiddleware` on `/api/hunt/stream` so SSE steps flush immediately.
+6. **Disguised file uploads:** Added pure-Python magic-byte signature validation (`validate_magic_bytes`) rejecting renamed HTML/ELF/EXE uploads with `400 INVALID_FILE_SIGNATURE` before disk write or Sarvam API calls.
+
+---
+
+## Sarvam Product Feedback Notes (Ready for Day 4 Form)
+
+1. **`sarvam-105b` reasoning budget:** At `reasoning_effort="low"`, structured JSON extraction spends ~95% of completion tokens on `reasoning_tokens` (`2,600` of `2,746` avg), slowing responses from `0.28s` to `5.08s` and risking truncation unless `max_tokens >= 4096` or `reasoning_effort="none"` is documented clearly for JSON/tool-calling workloads.
+2. **Document AI `/results` block confidence:** `/results` returns `image_width`, `image_height`, `partial`, and `warnings`, but does not currently expose per-block numeric OCR confidence scores. Adding block confidence would help downstream apps flag blurry uploads directly.
+3. **Odia language code mismatch:** REST endpoints (`Document AI`, `Saaras v4`, `Translate`, `Bulbul v3`) expect `od-IN` while streaming APIs document `or-IN`.
+4. **Saaras v4 repeated-digit ASR drift:** Clean on `priya` TTS voices (3/3), but drifted on consecutive zeros in `shubh` voice clips (3/3).
+
+---
+
+## Remaining Manual Step (External Hosting & Real-Phone QA)
+
+Local Docker verification passed (`151 MB` image, `42.67 MiB` RAM, `14/14` live HTTP checks). To get a public HTTPS URL for the hackathon dashboard (`Live link +10`, `Building +20`):
+
+1. Push `main` to GitHub when ready.
+2. Deploy the standard `Dockerfile` on Render, Railway, Fly.io, or a VPS with host environment variables: `SARVAM_API_KEY`, `CLUEHUNTER_TEST_MODE=1`, and optionally `CLUEHUNTER_UPLOAD_PASSCODE`.
+3. Open the public HTTPS URL on a phone over mobile data in a private window and verify the guided `S-001` hunt, `S-010` prompt-injection defense, 10-language Bulbul audio, `<canvas>` upload compression, and VirusTotal SHA-256 pre-check.

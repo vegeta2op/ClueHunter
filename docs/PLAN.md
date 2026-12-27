@@ -19,11 +19,11 @@ ClueHunter is an AI agent that takes a scam text, screenshot or call recording i
 
 It is done when:
 
-- [ ] A Hindi screenshot, a short audio clip and a text message all go through the same pipeline
-- [ ] The planted campaigns are found, and precision and recall are measured against an answer key
-- [ ] Every link between two messages can be clicked to see its evidence
-- [ ] A message containing a prompt injection fails to change the agent's behaviour
-- [ ] A live URL works on someone else's phone
+- [x] A Hindi screenshot, a short audio clip and a text message all go through the same pipeline
+- [x] The planted campaigns are found, and precision and recall are measured against an answer key
+- [x] Every link between two messages can be clicked to see its evidence
+- [x] A message containing a prompt injection fails to change the agent's behaviour
+- [ ] A live URL works on someone else's phone *(standard Docker verified locally; public HTTPS deploy next)*
 
 ## 2. Scope
 
@@ -238,12 +238,12 @@ cluehunter/
 - [x] Build passive lookups (`app/lookups.py`: fixtures + live cached RDAP & `crt.sh`), deterministic campaign linking (`app/link.py`), and `eval/score.py` with exact-match baseline
 - [x] Build 8-step read-only Hunt Agent (`app/agent.py`) with strict argument allowlist, trace, and prompt-injection defense
 
-### 27 December (Day 3): make it visible & live (Public Web App — detailed spec in [`docs/day3_plan.md`](day3_plan.md))
-- [ ] Stage 1: Add `python-multipart` + `mutagen`, SQLite WAL + 2-tier `SHA-256` dedup, pooled `httpx`, adaptive Doc AI polling, full 40-sample live cache (`data/demo_records.json`, `data/eval_summary.json`), and latency/compression benchmark
-- [ ] Stage 2: Build `app/main.py` (non-blocking `def` routes, SSE hunt streaming, `/api/check-hash/{sha256}`, passcode/BYOK upload, 10-lang warnings + Bulbul audio, `/api/feed/stix.json`) + `tests/test_api.py`
-- [ ] Stage 3: Build `web/index.html` + vendored `cytoscape.min.js` (guided story bar, mobile-tap evidence list, side-by-side OCR/audio inspector, SSE Hunt Trace player, client-side `<canvas>` JPEG `0.82` compression + hash pre-check)
-- [ ] Stage 4: Package standard multi-arch `Dockerfile` + `docker-compose.yml`, deploy live HTTPS URL, verify on a real phone over mobile data
-- [ ] Stage 5: Refinements, write `docs/day3.md`, update `README.md` with live link, push & submit Day 3 update (unlocks `Building +20` & `Live link +10`)
+### 27 December (Day 3): make it visible & live (Public Web App — detailed spec in [`docs/day3_plan.md`](day3_plan.md)) — BUILT & DOCKER-VERIFIED
+- [x] Stage 1: Add `python-multipart` + `mutagen`, SQLite WAL + 2-tier `SHA-256` dedup, pooled `httpx`, adaptive Doc AI polling, full 40-sample live cache (`data/demo_records.json`, `data/eval_summary.json`), and latency/compression benchmark
+- [x] Stage 2: Build layered FastAPI backend (`app/config.py`, `app/schemas.py`, `app/security.py`, `app/stix.py`, `app/service.py`, `app/main.py` — SSE hunt streaming, `/api/check-hash/{sha256}`, passcode/BYOK upload, magic-byte validation, 10-lang warnings + Bulbul audio, `/api/feed/stix.json`, `/ready`, `/api/metrics`, `ETag`/`GZip`) + `tests/test_api.py` + `tests/test_backend_hardening.py`
+- [x] Stage 3: Build `web/index.html`, `web/styles.css`, `web/app.js` + vendored `cytoscape.min.js` (guided story bar, mobile-tap evidence list, side-by-side OCR/audio inspector, SSE Hunt Trace player, client-side `<canvas>` JPEG `0.82` compression + SHA-256 pre-check)
+- [x] Stage 4 (local): Package standard multi-arch `Dockerfile` + `.dockerignore` + `docker-compose.yml` (`151 MB`, `42.67 MiB` RAM, non-root `appuser`, `14/14` live container checks passing); *pending: deploy to public HTTPS host & verify on mobile data*
+- [x] Stage 5: Add low-clarity OCR badge, live passive domain lookup box, printable masked 1930 evidence card, write `docs/day3.md`, update `README.md` (163 tests passing)
 
 ### 28 December (Day 4): polish, full 40-sample live cache & 1930 report
 - [ ] Run full 40-sample live extraction pass and bundle pre-computed demo cache so public visitors spend ₹0 in Sarvam credits

@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="ClueHunter — Passive Indian-language scam campaign linker powered by Sarvam AI.">
+  <title>ClueHunter — Campaign Evidence Desk</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar" role="banner">
+    <div class="topbar-brand">
+      <div class="brand-row">
+        <h1 class="brand-title">ClueHunter</h1>
+        <span class="badge badge-demo" id="demo-badge">SYNTHETIC DEMO DATA</span>
+      </div>
+      <p class="brand-tagline">One scam message in. The whole campaign out.</p>
+    </div>
+
+    <div class="topbar-actions">
+      <div class="stat-strip" id="header-stats" aria-label="Corpus summary">
+        <span class="stat-pill" id="stat-messages">40 messages</span>
+        <span class="stat-pill" id="stat-campaigns">5 campaigns</span>
+        <span class="stat-pill stat-pill-safe" id="stat-precision">100% precision</span>
+      </div>
+      <button type="button" class="btn btn-primary" id="open-upload-btn">Analyze a message</button>
+    </div>
+  </header>
+
+  <section class="story-bar" aria-label="Guided investigation cases">
+    <span class="story-label">Guided cases</span>
+    <div class="story-buttons" id="story-buttons">
+      <button type="button" class="story-btn" data-seed="S-001">Hindi screenshot hunt (S-001)</button>
+      <button type="button" class="story-btn" data-seed="S-010">Prompt-injection defense (S-010)</button>
+      <button type="button" class="story-btn" data-seed="S-024">Shared TLS cert cluster (S-024)</button>
+      <button type="button" class="story-btn" data-seed="S-028">48h registrar + script (S-028)</button>
+      <button type="button" class="story-btn story-btn-reset" data-action="reset-all">All 40 messages</button>
+    </div>
+  </section>
+
+  <main class="workspace" id="main-workspace">
+    <!-- Left Column: Interactive Campaign Graph + Touch-Friendly Links Accordion -->
+    <section class="panel graph-panel" aria-label="Campaign link graph">
+      <div class="filter-bar">
+        <label class="filter-field">
+          <span>Campaign</span>
+          <select id="filter-campaign">
+            <option value="all">All campaigns</option>
+          </select>
+        </label>
+        <label class="filter-field">
+          <span>Language</span>
+          <select id="filter-language">
+            <option value="all">All 10+ languages</option>
+          </select>
+        </label>
+        <label class="filter-field">
+          <span>Input</span>
+          <select id="filter-source">
+            <option value="all">All inputs</option>
+            <option value="screenshot">Screenshots</option>
+            <option value="audio">Audio clips</option>
+            <option value="text">Text messages</option>
+          </select>
+        </label>
+        <label class="filter-field">
+          <span>Confidence</span>
+          <select id="filter-confidence">
+            <option value="all">All levels</option>
+            <option value="High">High</option>
+            <option value="Medium">Medium</option>
+            <option value="Low">Low (possible)</option>
+          </select>
+        </label>
+        <div class="graph-controls">
+          <button type="button" class="btn btn-quiet btn-sm" id="btn-fit">Fit</button>
+          <button type="button" class="btn btn-quiet btn-sm" id="btn-clear-filters">Reset</button>
+        </div>
+      </div>
+
+      <div class="graph-stage-wrap">
+        <div id="cy" class="cy-canvas" role="img" aria-label="Interactive scam campaign graph"></div>
+        <div class="graph-status-overlay hidden" id="graph-status-banner" role="status" aria-live="polite"></div>
+      </div>
+
+      <div class="graph-legend" aria-label="Graph legend">
+        <div class="legend-group">
+          <span class="legend-item"><span class="shape-dot shape-circle"></span>Text</span>
+          <span class="legend-item"><span class="shape-dot shape-square"></span>Screenshot</span>
+          <span class="legend-item"><span class="shape-dot shape-diamond"></span>Audio</span>
+        </div>
+        <div class="legend-group">
+          <span class="legend-item"><span class="line-swatch line-strong"></span>Strong link (UPI / phone / domain)</span>
+          <span class="legend-item"><span class="line-swatch line-medium"></span>Medium link (cert / 48h RDAP + script)</span>
+        </div>
+      </div>
+
+      <details class="mobile-links-drawer" id="mobile-links-drawer">
+        <summary class="drawer-summary">
+          <span>Links &amp; evidence list (tap-friendly)</span>
+          <span class="badge badge-muted" id="links-count-badge">0 links</span>
+        </summary>
+        <div class="links-list" id="links-list"></div>
+      </details>
+    </section>
+
+    <!-- Right Column: Multi-Tab Forensic Inspector -->
+    <aside class="panel inspector-panel" aria-label="Investigation inspector">
+      <div class="tab-bar" role="tablist">
+        <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="evidence">Evidence</button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="hunt">Hunt Trace</button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="alerts">Alerts &amp; Tools</button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="eval">Eval &amp; Proofs</button>
+      </div>
+
+      <!-- Tab 1: Click-to-Inspect Evidence -->
+      <div class="tab-pane active" id="pane-evidence" role="tabpanel">
+        <div class="inspector-scroll" id="evidence-content">
+          <div class="empty-state">
+            <h2 class="empty-title">Select a message or link</h2>
+            <p>Click any node on the graph to view its screenshot or audio clip alongside extracted OCR/ASR text, masked indicators, and verbatim tactic quotes. Click any connecting line to see the exact rule that linked two messages.</p>
+            <p class="muted-note">ClueHunter tracks campaigns, not individuals. Phone numbers and UPI handles are masked publicly, and URLs are defanged as plain text.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 2: Live SSE Hunt Trace Player -->
+      <div class="tab-pane" id="pane-hunt" role="tabpanel">
+        <div class="inspector-scroll">
+          <div class="hunt-toolbar">
+            <label class="inline-field">
+              <span>Seed message</span>
+              <select id="hunt-seed-select"></select>
+            </label>
+            <button type="button" class="btn btn-primary btn-sm" id="run-hunt-btn">Run 8-step hunt</button>
+          </div>
+          <div id="hunt-guardrail-bar" class="guardrail-box hidden"></div>
+          <div id="hunt-summary-box" class="summary-box hidden"></div>
+          <ol class="hunt-steps" id="hunt-steps"></ol>
+          <div class="empty-state" id="hunt-empty">
+            <h2 class="empty-title">Watch the agent hunt</h2>
+            <p>Pick a guided case above or choose any seed message and run the 8-step passive hunt. Sarvam-105B proposes read-only lookups over already-extracted clues; plain Python code decides every link.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 3: 10-Language Warnings, Bulbul Speech, 1930 Card, STIX 2.1, Passive Domain Check -->
+      <div class="tab-pane" id="pane-alerts" role="tabpanel">
+        <div class="inspector-scroll">
+          <section class="subcard">
+            <h2 class="subcard-title">Campaign warning &amp; 1930 report</h2>
+            <div class="controls-grid">
+              <label class="filter-field">
+                <span>Campaign</span>
+                <select id="warn-campaign"></select>
+              </label>
+              <label class="filter-field">
+                <span>Language (10 Indian languages)</span>
+                <select id="warn-language"></select>
+              </label>
+            </div>
+            <div class="action-row">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-translate-warning">Load warning</button>
+              <button type="button" class="btn btn-quiet btn-sm" id="btn-speak-warning">Play spoken warning (Bulbul v3)</button>
+            </div>
+            <div id="warning-status" class="status-line" role="status"></div>
+            <div id="warning-output" class="warning-card hidden">
+              <div class="warning-meta" id="warning-meta"></div>
+              <p class="warning-text" id="warning-translated-text"></p>
+              <audio id="warning-audio" class="audio-player hidden" controls preload="none"></audio>
+              <div class="action-row">
+                <button type="button" class="btn btn-quiet btn-sm" id="btn-copy-1930">Copy 1930 report</button>
+                <button type="button" class="btn btn-quiet btn-sm" id="btn-print-1930">Print 1930 card</button>
+                <a class="btn btn-quiet btn-sm" href="/api/feed/stix.json" download="cluehunter-stix-2.1.json">Download STIX 2.1</a>
+              </div>
+              <details class="packet-details">
+                <summary>View masked 1930 / cybercrime.gov.in packet</summary>
+                <pre class="code-block" id="report-1930-pre"></pre>
+              </details>
+            </div>
+          </section>
+
+          <section class="subcard">
+            <h2 class="subcard-title">Live passive domain check</h2>
+            <p class="muted-note">Verify real public RDAP registration date and Certificate Transparency logs (<code>fixture: false</code>) without visiting the site.</p>
+            <form id="passive-lookup-form" class="inline-form">
+              <input type="text" id="passive-domain-input" placeholder="e.g. sarvam.ai" autocomplete="off" required>
+              <button type="submit" class="btn btn-primary btn-sm" id="passive-lookup-btn">Check passively</button>
+            </form>
+            <div id="passive-lookup-result" class="lookup-result hidden"></div>
+          </section>
+        </div>
+      </div>
+
+      <!-- Tab 4: Evaluation Score, Traps, Published Misses & Benchmarks -->
+      <div class="tab-pane" id="pane-eval" role="tabpanel">
+        <div class="inspector-scroll" id="eval-content">
+          <div class="empty-state">Loading evaluation report...</div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Printable 1930 Evidence Card (visible only during print) -->
+  <section id="print-1930-card" class="print-only" aria-hidden="true">
+    <h1>ClueHunter — Masked Cyber Fraud Report Card (1930 / cybercrime.gov.in)</h1>
+    <pre id="print-1930-body"></pre>
+  </section>
+
+  <!-- Smart Upload & BYOK Modal -->
+  <div class="modal-backdrop hidden" id="upload-modal" role="dialog" aria-modal="true" aria-labelledby="upload-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h2 id="upload-modal-title">Analyze a scam message</h2>
+          <p class="muted-note">Passive analysis only. Uploaded files are deleted immediately after processing.</p>
+        </div>
+        <button type="button" class="btn-icon" id="close-upload-btn" aria-label="Close modal">&times;</button>
+      </div>
+
+      <form id="upload-form" class="upload-form">
+        <div class="modality-tabs" role="radiogroup" aria-label="Input type">
+          <button type="button" class="modality-btn active" data-modality="screenshot">Screenshot</button>
+          <button type="button" class="modality-btn" data-modality="audio">Audio (&le; 30s)</button>
+          <button type="button" class="modality-btn" data-modality="text">Text</button>
+        </div>
+
+        <div id="field-file-wrap" class="form-group">
+          <label for="upload-file" id="upload-file-label">Screenshot image (PNG, JPG, PDF)</label>
+          <input type="file" id="upload-file" accept=".png,.jpg,.jpeg,.pdf">
+          <div id="compress-opt-wrap" class="checkbox-row">
+            <input type="checkbox" id="keep-original-cb">
+            <label for="keep-original-cb">Keep original resolution (skip automatic JPEG compression for &gt; 300 KB images)</label>
+          </div>
+          <div id="precheck-banner" class="precheck-banner hidden" role="status"></div>
+        </div>
+
+        <div id="field-text-wrap" class="form-group hidden">
+          <label for="upload-text">Paste scam message text</label>
+          <textarea id="upload-text" rows="5" placeholder="Paste SMS or WhatsApp text in Hindi, Tamil, Telugu, Bengali, Marathi, English..."></textarea>
+        </div>
+
+        <div class="controls-grid">
+          <label class="filter-field">
+            <span>Language</span>
+            <select id="upload-language">
+              <option value="unknown">Auto-detect</option>
+            </select>
+          </label>
+          <label class="filter-field">
+            <span>Auth mode</span>
+            <select id="upload-auth-mode">
+              <option value="byok">Your own Sarvam API key (BYOK)</option>
+              <option value="passcode">Demo passcode</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="form-group" id="auth-byok-wrap">
+          <label for="upload-byok-key">Sarvam API key (stays in memory for this request only, never stored)</label>
+          <input type="password" id="upload-byok-key" autocomplete="off" placeholder="Enter your X-Sarvam-Api-Key">
+        </div>
+
+        <div class="form-group hidden" id="auth-passcode-wrap">
+          <label for="upload-passcode">Demo passcode</label>
+          <input type="password" id="upload-passcode" autocomplete="off" placeholder="Enter demo passcode">
+        </div>
+
+        <div class="checkbox-row consent-row">
+          <input type="checkbox" id="upload-consent" required>
+          <label for="upload-consent">I understand this content is sent to Sarvam AI APIs for text/speech extraction and deleted from the server immediately after processing.</label>
+        </div>
+
+        <div id="upload-progress" class="upload-progress hidden" role="status" aria-live="polite"></div>
+        <div id="upload-error" class="error-banner hidden" role="alert"></div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-quiet" id="cancel-upload-btn">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="submit-upload-btn" disabled>Analyze message</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <footer class="footer">
+    <span>ClueHunter tracks campaigns, not individuals. Passive lookups only.</span>
+    <span>Report real cyber fraud in India to <strong>1930</strong> or <strong>cybercrime.gov.in</strong>.</span>
+  </footer>
+
+  <script src="/static/vendor/cytoscape.min.js" defer></script>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

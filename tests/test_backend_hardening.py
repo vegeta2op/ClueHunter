@@ -374,3 +374,39 @@ def test_openapi_schema_has_typed_models_tags_and_no_answer_key_leak(tmp_path: P
         assert required_model in schemas, f"Missing OpenAPI schema: {required_model}"
 
     assert "answer_key" not in r.text.lower()
+
+
+def test_web_ui_assets_served_and_strict_csp_zero_xss_sinks(tmp_path: Path) -> None:
+    app = create_app(store=ClueStore(":memory:"), sarvam_client=_mock_sarvam(tmp_path))
+    client = TestClient(app)
+
+    r_idx = client.get("/")
+    assert r_idx.status_code == 200
+    html = r_idx.text
+    assert "SYNTHETIC DEMO DATA" in html
+    assert '/static/vendor/cytoscape.min.js' in html
+    assert '/static/app.js' in html
+    assert '/static/styles.css' in html
+    assert "print-1930-card" in html
+    assert "passive-lookup-form" in html
+
+    # Strict CSP compatibility: zero inline <script> bodies and zero inline on*= event handlers
+    assert "<script>" not in html.lower()
+    assert "onclick=" not in html.lower()
+    assert "onerror=" not in html.lower()
+
+    for asset_path, expected_ct in (
+        ("/static/styles.css", "text/css"),
+        ("/static/app.js", "javascript"),
+        ("/static/vendor/cytoscape.min.js", "javascript"),
+    ):
+        resp = client.get(asset_path)
+        assert resp.status_code == 200, f"Asset missing: {asset_path}"
+        assert expected_ct in resp.headers["content-type"].lower()
+        assert len(resp.content) > 500
+
+    # Strict XSS sink audit on web/app.js: must never use innerHTML / outerHTML / eval / document.write
+    app_js = Path("web/app.js").read_text(encoding="utf-8")
+    for forbidden in (".innerHTML", ".outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function"):
+        assert forbidden not in app_js, f"Forbidden DOM/XSS sink '{forbidden}' found in web/app.js"
+
