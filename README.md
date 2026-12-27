@@ -7,23 +7,24 @@ ClueHunter is a passive scam-campaign investigation tool built in public for the
 | | |
 |---|---|
 | **Track** | Open Initiative — Sarvam Year-End Hackathon (25–30 Dec 2026) |
-| **Current stage** | **Day 3 Complete (27 Dec):** Public dual-mode Web App (spacious 2-column **Simple View** + **Advanced View** forensic graph, Light/Dark themes), **Hybrid Sandboxed AI Link Analysis** (passive by default + opt-in isolated anti-SSRF subprocess + Sarvam-105B), **Google-only OAuth 2.0 + PKCE** sign-in, optional local **HTTP Basic Auth**, env-gated guest (`3/device`) & weekly (`15/week`) quotas, layered FastAPI backend, 40-sample live cache (`1.0000` precision / `0.8475` recall / `0.9174` F1), standard multi-arch `Dockerfile` (`151 MB`), and **177 automated tests** |
+| **Current stage** | **Day 3 Complete (27 Dec):** Public dual-mode Web App (**Simple View** + **Advanced View** forensic graph, Light/Dark themes), **Hybrid Sandboxed AI Link Analysis** (passive by default + opt-in isolated anti-SSRF subprocess + Sarvam-105B), **Google-only OAuth 2.0 + PKCE** sign-in, optional local **HTTP Basic Auth**, env-gated guest (`3/device`) & weekly (`15/week`) quotas, layered FastAPI backend, 40-sample live cache (`1.0000` precision / `0.8475` recall / `0.9174` F1), standard multi-arch `Dockerfile` (`155 MB`), a [security test of every endpoint](docs/day3.md#security-test-owasp-top-102025), and **254 automated tests** |
 | **Next (Days 4–5)** | Deploy standard Docker image to a public HTTPS URL & verify on mobile data, submit Sarvam Product Feedback form (`+10 pts`), record 90s demo video (`+10 pts`), feature freeze **29 Dec 8 pm IST** |
 | **Docs & Logs** | [`docs/PLAN.md`](docs/PLAN.md) · [`docs/day1.md`](docs/day1.md) · [`docs/day2.md`](docs/day2.md) · [`docs/day3_plan.md`](docs/day3_plan.md) · [`docs/day3.md`](docs/day3.md) · [`docs/FUTURE_ROADMAP.md`](docs/FUTURE_ROADMAP.md) |
 | **Live demo / Video** | Local Web UI & Docker verified (`docker compose up`); public HTTPS link pending host deploy; 90s demo video scheduled for 29 Dec |
 
 ## Dual-Mode Interface (Simple View & Advanced View)
 
-The web UI ([`web/index.html`](web/index.html), [`web/styles.css`](web/styles.css), [`web/app.js`](web/app.js)) follows [`tasteskill.dev`](https://tasteskill.dev) design principles: spacious, low-boxiness two-column desktop layout in Simple View, CSS Grid workbench in Advanced View, `100dvh` mobile viewport safety, obsidian-graphite Dark and mineral Light themes (zero pure `#000000`), mint-jade accent, vendored Cytoscape.js (strict `script-src 'self'` CSP), and zero `innerHTML` sinks.
+The web UI ([`web/index.html`](web/index.html), [`web/styles.css`](web/styles.css), [`web/app.js`](web/app.js)) follows [`tasteskill.dev`](https://tasteskill.dev) design rules: one question first, plain words, four text sizes with nothing under 14px, controls at least 44px high, and red, amber and green used only for verdicts. Light is the default and dark is a toggle. The bundled [Anek](https://github.com/EkType/Anek) typeface (open licence) covers English and nine Indian scripts, and the browser downloads only the scripts on screen. There is no build step, no request to another site for fonts or scripts, and no `innerHTML`.
 
-- **Simple View (default for everyday users):** Open two-column workspace for checking a screenshot, short call clip (`<= 30s`), or pasted text in any of 10 Indian languages. The left column shows the uploaded source and extracted text with inline highlights on scam phrases and defanged links; the right column shows a clean 3-tier shield verdict (**Linked scam campaign** in red, **Be careful / Possible campaign** in amber, or **No scam signs found** in green), plain-English warning signs, **Sandboxed AI Link Analysis** verdicts, 10-language warnings with Bulbul v3 playback, a copyable/printable `1930` card, and recent checks when signed in with Google.
-- **Advanced View (1-click toggle for analysts & judges):** Opens the full Cytoscape.js campaign link graph, Guided Investigation Cases, live SSE 8-step Hunt Trace replay, filterable touch-friendly evidence list, BYOK/passcode upload modal with resolution toggle, standalone **Sandboxed AI Link & Domain Check**, STIX 2.1 `TLP:CLEAR` download, and the 40-sample evaluation & benchmark scorecard.
+- **Simple View (default):** One box takes pasted text, a screenshot or a call recording (`<= 30s`) in English or 10 Indian languages. The answer replaces it: a red, amber or green verdict, what to do now (including **Call 1930**), the exact words that gave the message away, the link check, and a warning to share in 10 languages with audio and a printable `1930` report. The message sits beside the verdict with those words marked. A check that did not finish is always amber.
+- **Advanced View (for analysts and judges):** Lists campaigns by name beside a Cytoscape.js graph that opens one campaign at a time. Choosing a message highlights its links and shows its evidence. It also has guided cases, a live 8-step hunt that ends by opening the campaign it found, language, type and confidence filters, campaign warnings, a link checker, the STIX 2.1 feed, accuracy results, and checks with your own Sarvam API key.
 
 ## Hybrid Sandboxed Link Analysis (Auto on New + Lazy Backfill on Old)
 
 Whenever a message contains a `url`, `domain`, or `apk_link` indicator, ClueHunter runs sandboxed link analysis ([`app/link_sandbox.py`](app/link_sandbox.py), [`app/sandbox_worker.py`](app/sandbox_worker.py)) and caches results by canonical SHA-256 in SQLite (`link_analyses`):
 
 - **Automatic + Lazy Coverage:** Newly submitted messages (`POST /api/analyze`) analyze extracted links immediately; previously stored messages whose links have not been analyzed yet report `has_unanalyzed_links: true` and are automatically backfilled on first view via `POST /api/messages/{id}/analyze-links` (then reused from SQLite at `₹0`).
+- **Nothing skipped silently:** At most four links per message are checked, riskiest first, so a scam link cannot hide behind harmless ones. `unchecked_link_count` reports the rest, including addresses with lookalike letters that cannot be read, and the verdict is then never green.
 - **Passive Sandbox Mode (Default — zero direct contact with scammer servers):** Runs static URL deception checks (URL shorteners like `bit.ly`, direct `.apk`/executable downloads, punycode/IDN homographs, Indian bank/UPI/govt impersonation against an official root allowlist, suspicious TLDs, victim-tracking query params), passive RDAP domain age + registrar, passive Certificate Transparency (`crt.sh`) shared-SAN inspection, local feeds, and passive `urlscan.io` public index search.
 - **Opt-In Isolated Active Subprocess (`CLUEHUNTER_ACTIVE_SANDBOX=1` for self-hosted servers):** Spawns `python -I -m app.sandbox_worker` with stripped environment variables (zero API keys, zero DB paths), Linux `RLIMIT_AS` (256 MiB) / `RLIMIT_CPU` (5s) / `RLIMIT_FSIZE` (0 bytes, no disk writes), DNS-pinned anti-SSRF validation on every hop (blocks private, loopback, Docker, CGNAT, and `169.254.169.254` cloud-metadata IPs), no JS, no cookies, no binary/APK downloads (128 KB HTML cap), and optional `CLUEHUNTER_SANDBOX_PROXY` egress routing. Unwraps shorteners like `bit.ly`, extracts sanitized `<title>` and OTP/UPI/password/card form signals, and runs passive RDAP/CT on the real destination domain.
 - **Sarvam-105B AI Synthesis + Prompt-Injection Risk Floor:** Sends defanged, `<UNTRUSTED_LINK_EVIDENCE>`-fenced metadata to `sarvam-105b` (`reasoning_effort="none"`, deterministic fallback when offline) for a plain-English verdict. Code enforces a **deterministic risk floor** so prompt injections embedded in a URL or webpage title can never downgrade a detected phishing or APK link.
@@ -31,7 +32,7 @@ Whenever a message contains a `url`, `domain`, or `apk_link` indicator, ClueHunt
 ## Google Sign-In & Optional Abuse-Prevention Limits
 
 - **Google-only accounts (`app/auth.py`):** Normal users sign in or sign up with **Google OAuth 2.0 + PKCE (`S256`)** — no local email/password forms and no passwords stored anywhere in SQLite. Server sessions are stored as SHA-256 digests in SQLite and issued in `HttpOnly; SameSite=Lax` cookies (`Secure` automatically over HTTPS). Signed-in users keep their saved `Simple` / `Advanced` view preference and private masked check history (`/api/auth/history`).
-- **Optional HTTP Basic Auth for local/self-hosted installs:** Set both `CLUEHUNTER_BASIC_AUTH_USERNAME` and `CLUEHUNTER_BASIC_AUTH_PASSWORD` to put the whole local app behind standard browser HTTP Basic Auth (constant-time `hmac.compare_digest` check; `/health` and `/ready` stay exempt so Docker healthchecks keep working). Leave unset for normal public access.
+- **Optional HTTP Basic Auth for local/self-hosted installs:** Set both `CLUEHUNTER_BASIC_AUTH_USERNAME` and `CLUEHUNTER_BASIC_AUTH_PASSWORD` to put the whole local app behind standard browser HTTP Basic Auth (constant-time `hmac.compare_digest` check; `/health` and `/ready` stay exempt so Docker healthchecks keep working). Use a long random password: the server warns at startup if it is under 12 characters, and ten wrong tries lock that address out for up to five minutes. Leave unset for normal public access.
 - **Env-gated quotas (enforced only when set):** All usage limits are controlled by environment variables. When omitted or empty, ClueHunter runs with **no limits** for local or self-hosted deployments. For public demo deployments, set them to prevent API credit abuse:
   - `CLUEHUNTER_GUEST_DEVICE_QUOTA=3` — caps unauthenticated guest checks at **3 per device** (`IP + Device ID`, anchored by an `HttpOnly` `cluehunter_device` cookie so clearing `localStorage` does not reset the count; optional `CLUEHUNTER_GUEST_IP_CAP=6` prevents rotating IDs on a single IP while allowing family devices on shared Wi-Fi).
   - `CLUEHUNTER_USER_WEEKLY_QUOTA=15` — caps Google-signed-in users at **15 checks per ISO week** (resets Monday 00:00 UTC).
@@ -116,7 +117,7 @@ All 40 samples (`22` text, `12` screenshots, `6` audio clips) were extracted liv
 
 ### Option A: 1-Command Standard Docker (Recommended)
 
-Works on `linux/amd64` and `linux/arm64` (`151 MB` image, ~`43 MiB` runtime RAM, non-root `appuser`):
+Works on `linux/amd64` and `linux/arm64` (`155 MB` image, ~`45 MiB` runtime RAM, non-root `appuser`):
 
 ```bash
 git clone https://github.com/vegeta2op/ClueHunter.git
@@ -148,7 +149,7 @@ pip install -e ".[dev]"
 # Run the web server locally
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 
-# Run all 226 automated tests offline (~3.5s, zero API keys required)
+# Run all 254 automated tests offline (~25s, zero API keys required)
 pytest -v
 ```
 
@@ -200,11 +201,12 @@ python -m app.report --campaign-id CH-001 --count 13 --lang ta-IN --speak-out wa
 
 ## Security & Privacy Guarantees
 
-- **Submissions are private:** The text, cue quotes, and full URLs of a user submission are returned only to the browser or account that sent it, or to a Basic Auth operator. Everyone else sees masked indicators and campaign links. Submitters can delete their checks. Messages saved before 27 Dec 2026 by guests have no recorded owner, so only a Basic Auth operator can read or delete them.
-- **Failed checks are never shown as safe:** If the AI or text reading fails, the result is marked `analysis_incomplete`, is not charged to the quota, and is retried when the message is sent again.
+- **Submissions are private:** The text, cue quotes, and full URLs of a user submission are returned only to the browser or account that sent it, or to a Basic Auth operator. Everyone else sees masked indicators and campaign links. Submitters can delete their checks. The Hunt Agent sees only stand-ins (`hidden1`) for other people's phones, UPI IDs, names and link paths, so it cannot repeat them. Messages saved before 27 Dec 2026 by guests have no recorded owner, so only a Basic Auth operator can read or delete them.
+- **Failed checks are never shown as safe:** If the AI or text reading fails, the result is marked `analysis_incomplete`, is not charged to the quota, and is retried when the message is sent again. A message with a link that was not checked is never shown as safe either.
 - **Masked identifiers in outputs:** Emails, PAN, Aadhaar, card and account numbers, and one-time codes are masked by pattern, so unusual formats (and names or addresses) can slip through. Phone numbers (`+91 ••••• •••14`) and UPI IDs (`kyc•••@fakebank`) are masked across `/api/graph`, `/api/messages`, `/api/hunt`, `/api/report/warning`, and excluded completely from `/api/feed/stix.json`. URLs are shown defanged (`hxxps://...[.]...`) as plain text.
 - **Strict XSS & CSP defense:** `Content-Security-Policy` enforces `script-src 'self'` (vendored Cytoscape.js, zero external CDNs, zero inline scripts), and [`web/app.js`](web/app.js) builds all DOM nodes via `.textContent` / `createTextNode` (unit-tested to contain zero `.innerHTML` or `eval` sinks).
 - **Hostile-upload & prompt-injection defense:** Magic-byte signature checks block disguised files before Sarvam intake; uploads live inside a `TemporaryDirectory` deleted in `finally`; prompt-fence escaping (`sanitize_for_prompt_fence`) and strict Hunt Agent allowlists prevent tool hijacking.
+- **Abuse limits that are always on:** Requests sent from other websites are refused (`CROSS_SITE_BLOCKED`). Ten wrong passwords or passcodes from one address in five minutes lock it out and are logged. Oversized bodies are refused while they arrive. Slow AI requests queue for 24 slots, so pages and the graph stay responsive. Per-visitor quotas and `CLUEHUNTER_RATE_LIMIT_MAX` are off by default: set them before going public.
 - **Answer-key isolation:** Unit-tested so no Python file under `app/` reads or references `data/answer_key.json`, and `.dockerignore` keeps it out of container images.
 
 ## Screenshots & Repository Layout
@@ -226,7 +228,7 @@ ClueHunter/
 │   ├── service.py            # ClueHunterService domain layer (caching, dedup, masking, orchestration)
 │   ├── config.py             # Frozen validated Pydantic Settings
 │   ├── schemas.py            # Typed Pydantic v2 request/response/error contracts
-│   ├── security.py           # Magic-byte validation, bounded RateLimiter, secret-safe JSON logs, metrics
+│   ├── security.py           # Magic-byte validation, rate, login and body-size limits, secret-safe logs, metrics
 │   ├── stix.py               # STIX 2.1 TLP:CLEAR exporter (High-confidence infrastructure only)
 │   ├── sarvam.py             # Pooled, cached REST client for all 5 Sarvam AI products + mutagen probe
 │   ├── extract.py            # Multimodal intake, Indic-aware regex, grounded Sarvam-105B cues
@@ -241,7 +243,9 @@ ClueHunter/
 │   ├── ingest.py / report.py # Batch ingest CLI & masking / 10-lang warnings / Bulbul CLI
 ├── web/
 │   ├── index.html            # Dual-mode Simple & Advanced workbench, Google Sign-In, printable 1930 card
-│   ├── styles.css            # tasteskill.dev Light/Dark design system (100dvh, CSS Grid, @media print)
+│   ├── styles.css            # Light and dark design, phone layouts, printed 1930 report
+│   ├── fonts.css, fonts/     # Anek typeface (SIL Open Font License), one file per script
+│   ├── theme.js              # Applies a saved dark theme before the page is drawn
 │   ├── app.js                # Simple verdict view, Cytoscape graph, SSE Hunt player, SHA-256 & <canvas>
 │   └── vendor/cytoscape.min.js
 ├── data/
@@ -252,7 +256,7 @@ ClueHunter/
 ├── eval/
 │   ├── score.py              # Pairwise precision/recall/F1 vs exact baseline
 │   └── benchmark.py          # 40-sample cache builder + compression/codec/reasoning benchmarks
-└── tests/                    # 226 automated unit, sandbox, auth/quota, API, security, and E2E tests
+└── tests/                    # 254 automated unit, sandbox, auth/quota, API, security, and E2E tests
 ```
 
 ## Known Limitations & Safety

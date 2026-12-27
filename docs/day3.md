@@ -10,10 +10,10 @@ Day 3 shipped the public, mobile-friendly ClueHunter web application, hardened t
 | Latency & Intake | [`app/sarvam.py`](../app/sarvam.py), [`app/link.py`](../app/link.py), [`app/agent.py`](../app/agent.py) | Keep-alive `httpx.Client` pool, adaptive Document AI polling (`0.5s -> 1.5s`), pure-Python `mutagen` audio duration probe (zero `ffmpeg` needed in Docker), parallel live RDAP + `crt.sh`, cache-aware quota checks |
 | Layered Backend | [`app/config.py`](../app/config.py), [`app/schemas.py`](../app/schemas.py), [`app/security.py`](../app/security.py), [`app/stix.py`](../app/stix.py), [`app/service.py`](../app/service.py), [`app/main.py`](../app/main.py) | Typed Pydantic Settings & OpenAPI 3.1 contracts, magic-byte file signature checks, uniform `ErrorResponse` + `X-Request-ID`, secret-redacting JSON logs, `/ready` SQLite probe, `/api/metrics`, `ETag`/`304`, SSE-safe `GZip`, dual-auth Passcode / memory-only BYOK `/api/analyze`, STIX 2.1 `TLP:CLEAR` feed |
 | Google-Only Auth & Env-Gated Quotas | [`app/auth.py`](../app/auth.py), [`app/storage.py`](../app/storage.py), [`app/main.py`](../app/main.py) | Google OAuth 2.0 + PKCE (`S256`) with zero local passwords, SHA-256-hashed `HttpOnly` SQLite sessions, saved `simple`/`advanced` view preference, personal masked check history, and optional env-gated abuse limits (`CLUEHUNTER_GUEST_DEVICE_QUOTA=3` per `IP + Device ID` + `HttpOnly` cookie anchor; `CLUEHUNTER_USER_WEEKLY_QUOTA=15` per ISO week UTC; unlimited when env vars are omitted) |
-| Dual-Mode Web UI (`tasteskill.dev`) | [`web/index.html`](../web/index.html), [`web/styles.css`](../web/styles.css), [`web/app.js`](../web/app.js), [`web/vendor/cytoscape.min.js`](../web/vendor/cytoscape.min.js) | **Simple View** (spacious two-column desktop layout with underline tabs, inline-highlighted extracted text, honest 3-tier shield verdict, integrated sandboxed link verdicts, 4 examples, 10-language alerts + Bulbul playback, 1930 print card, user history) + **Advanced View** (Cytoscape `3.30.4` graph, SSE Hunt Trace, BYOK modal, standalone sandboxed link check, STIX 2.1, eval proofs); obsidian Dark & mineral Light themes (zero `#000000`), mint-jade accent, `100dvh` mobile safety, strict `script-src 'self'` CSP, zero `innerHTML` |
+| Dual-Mode Web UI (`tasteskill.dev`) | [`web/index.html`](../web/index.html), [`web/styles.css`](../web/styles.css), [`web/app.js`](../web/app.js), [`web/theme.js`](../web/theme.js), [`web/fonts.css`](../web/fonts.css) | **Simple View:** one box for text, screenshot or recording; the answer replaces it with a red, amber or green verdict, what to do, the exact words that gave it away, the link check, and warnings in 10 languages. **Advanced View:** named campaigns beside a Cytoscape `3.30.4` graph that opens one campaign at a time, live hunt, link checker, STIX 2.1 feed and accuracy results. Bundled Anek typeface for nine Indian scripts, light by default with a dark toggle, strict `script-src 'self'` CSP, zero `innerHTML`. Checked in a real browser on 108 screens (12 size and theme combinations): no overflow, text under 14px, control under 44px or low contrast |
 | Hybrid Sandboxed Link Analysis | [`app/link_sandbox.py`](../app/link_sandbox.py), [`app/sandbox_worker.py`](../app/sandbox_worker.py), [`app/storage.py`](../app/storage.py) | Auto-runs on new uploads (`POST /api/analyze`) and lazily backfills unanalyzed old links (`POST /api/messages/{id}/analyze-links`), cached in SQLite (`link_analyses`). Passive sandbox + Sarvam-105B AI by default (static deception checks, RDAP age, `crt.sh`, passive `urlscan.io` search, deterministic risk floor blocking prompt-injection downgrades); opt-in `CLUEHUNTER_ACTIVE_SANDBOX=1` runs `python -I -m app.sandbox_worker` with stripped env, Linux `RLIMIT`s, DNS-pinned anti-SSRF, no JS/cookies/APK download, and optional `CLUEHUNTER_SANDBOX_PROXY` |
-| Standard Docker | [`Dockerfile`](../Dockerfile), [`.dockerignore`](../.dockerignore), [`docker-compose.yml`](../docker-compose.yml) | `151 MB` `python:3.12-slim` image, `42.67 MiB` live RAM, non-root `appuser` (`uid=999`), `data/answer_key.json` & `.env` physically excluded, live container E2E checks passing |
-| Automated Tests | [`tests/test_stage1_day3.py`](../tests/test_stage1_day3.py), [`tests/test_api.py`](../tests/test_api.py), [`tests/test_backend_hardening.py`](../tests/test_backend_hardening.py), [`tests/test_auth_and_quotas.py`](../tests/test_auth_and_quotas.py), [`tests/test_link_sandbox.py`](../tests/test_link_sandbox.py) | **177/177 tests passing** (with `tests/conftest.py` isolating unit tests from local `.env` auth/quota vars) |
+| Standard Docker | [`Dockerfile`](../Dockerfile), [`.dockerignore`](../.dockerignore), [`docker-compose.yml`](../docker-compose.yml) | `155 MB` `python:3.12-slim` image, ~`45 MiB` live RAM, non-root `appuser` (`uid=999`), `data/answer_key.json` & `.env` physically excluded, live container E2E checks passing |
+| Automated Tests | [`tests/test_stage1_day3.py`](../tests/test_stage1_day3.py), [`tests/test_api.py`](../tests/test_api.py), [`tests/test_backend_hardening.py`](../tests/test_backend_hardening.py), [`tests/test_auth_and_quotas.py`](../tests/test_auth_and_quotas.py), [`tests/test_link_sandbox.py`](../tests/test_link_sandbox.py), [`tests/test_audit_fixes.py`](../tests/test_audit_fixes.py), [`tests/test_web_ui.py`](../tests/test_web_ui.py), [`tests/test_security_hardening.py`](../tests/test_security_hardening.py) | **254/254 tests passing** (with `tests/conftest.py` isolating unit tests from local `.env` auth/quota vars) |
 
 ---
 
@@ -86,6 +86,39 @@ Live uploads on `POST /api/analyze` therefore run cue extraction at `reasoning_e
 
 ---
 
+## Security Test (OWASP Top 10:2025)
+
+Every endpoint was attacked on throwaway local copies with their own databases and a hostile stand-in for the Sarvam API that repeats everything it is shown. Each fix has a test in [`tests/test_security_hardening.py`](../tests/test_security_hardening.py), and each attack was repeated afterwards.
+
+### Found and fixed
+
+| Category | Problem | Fix |
+|---|---|---|
+| A01 Access control | The Hunt Agent saw every message, so a stranger's hunt could return another person's full link path and UPI ID | It gets stand-ins (`hidden1`) for details the viewer may not read; equal values get equal stand-ins, so linking still works |
+| A01 Access control | Names the AI extracted from a private message were shown to strangers | Removed from the redacted view |
+| A01 Access control | Another website could submit checks through a browser logged in with Basic Auth | Cross-site requests are refused using `Sec-Fetch-Site` and `Origin` |
+| A06 Insecure design | A scam link after four harmless ones, or one with lookalike letters, was never checked, and the verdict could still be green | Riskiest links first, `unchecked_link_count`, and amber when any link was not checked |
+| A06 Insecure design | 60 slow submissions at once made everyone else wait 17 s for the graph | Slow routes share 24 of the 40 worker threads: 0.04 s |
+| A06 Insecure design | 300 open live hunts kept page loads at about 6 s | The stream pauses without holding a thread: about 0.1 s once they have started |
+| A06 Insecure design | One message stuffed with thousands of links slowed graph linking for everyone | 30 indicators per type, and very large groups link to a few hub messages |
+| A07 Authentication | Unlimited password and passcode guesses | Ten wrong tries lock the address out for up to five minutes |
+| A09 Logging | Failed logins were missing from the application log; plain-text logs skipped secret redaction | Both fixed |
+| A10 Exceptional conditions | Odd headers, null bytes, very long paths and broken WAV files returned 500 | Clean 4xx replies |
+| A02 Misconfiguration | No body size limit before the upload was stored; private replies had no `no-store`; new databases were readable by other local users | 413 while the body is arriving, `Cache-Control: no-store`, `form-action`, COOP, CORP, HSTS on HTTPS, and mode `0600` |
+
+### Held up
+
+Reading or deleting another person's message, session reuse after logout or expiry, 30 simultaneous requests for 3 free checks, SQL injection, path traversal, script injection in a real browser, and 41 internal addresses against the opt-in link opener. All installed Python packages and the bundled Cytoscape file had no known vulnerability in the OSV database on 27 December.
+
+### Not covered
+
+- The live Sarvam API, real Google sign-in and a public deployment. A09 alerting does not exist yet, and A08 build and release steps were not reviewed.
+- Someone who submits exactly the same text as another person can tell that it was sent before, because duplicates share one record.
+- A flood of submissions can still delay other people's checks, though not the pages or the graph.
+- Dependencies have minimum versions but no lock file.
+
+---
+
 ## Sarvam Product Feedback Notes (Ready for Day 4 Form)
 
 1. **`sarvam-105b` reasoning budget:** At `reasoning_effort="low"`, structured JSON extraction spends ~95% of completion tokens on `reasoning_tokens` (`2,600` of `2,746` avg), slowing responses from `0.28s` to `5.08s` and risking truncation unless `max_tokens >= 4096` or `reasoning_effort="none"` is documented clearly for JSON/tool-calling workloads.
@@ -97,8 +130,7 @@ Live uploads on `POST /api/analyze` therefore run cue extraction at `reasoning_e
 
 ## Remaining Manual Step (External Hosting & Real-Phone QA)
 
-Local Docker verification passed (`151 MB` image, `42.67 MiB` RAM, `14/14` live HTTP checks). To get a public HTTPS URL for the hackathon dashboard (`Live link +10`, `Building +20`):
+Local Docker verification passed again after the security fixes (`155 MB` image, ~`45 MiB` RAM, `13/13` pages and API routes, same 92 demo links). To get a public HTTPS URL for the hackathon dashboard (`Live link +10`, `Building +20`):
 
-1. Push `main` to GitHub when ready.
-2. Deploy the standard `Dockerfile` on Render, Railway, Fly.io, or a VPS with host environment variables: `SARVAM_API_KEY`, `CLUEHUNTER_TEST_MODE=1`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and (for public abuse protection) `CLUEHUNTER_GUEST_DEVICE_QUOTA=3`, `CLUEHUNTER_USER_WEEKLY_QUOTA=15`, `CLUEHUNTER_RATE_LIMIT_MAX=15`, `CLUEHUNTER_DAILY_SERVER_CAP=100`.
-3. Open the public HTTPS URL on a phone over mobile data in a private window and verify the guided `S-001` hunt, `S-010` prompt-injection defense, 10-language Bulbul audio, `<canvas>` upload compression, and VirusTotal SHA-256 pre-check.
+1. Deploy the standard `Dockerfile` on Render, Railway, Fly.io, or a VPS with host environment variables: `SARVAM_API_KEY`, `CLUEHUNTER_TEST_MODE=1`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and (for public abuse protection) `CLUEHUNTER_GUEST_DEVICE_QUOTA=3`, `CLUEHUNTER_USER_WEEKLY_QUOTA=15`, `CLUEHUNTER_RATE_LIMIT_MAX=15`, `CLUEHUNTER_DAILY_SERVER_CAP=100`.
+2. Open the public HTTPS URL on a phone over mobile data in a private window and verify the guided `S-001` hunt, `S-010` prompt-injection defense, 10-language Bulbul audio, `<canvas>` upload compression, and VirusTotal SHA-256 pre-check.

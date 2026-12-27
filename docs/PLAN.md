@@ -192,7 +192,11 @@ Scam text is hostile input. Treat it that way.
 | Agent tricked into looking up something else | Lookup arguments must match an indicator already extracted |
 | Script injection in the web page | Escape all message text and show links as plain text, never clickable |
 | Leaked API key | `.env` only, ignored by git before the first commit, never sent to the browser |
-| Strangers burning your credits | Public demo runs saved samples. Uploads need a passcode and have size and rate limits |
+| Strangers burning your credits | Public demo runs saved samples. Uploads have size limits, plus per-device, weekly, per-IP and daily limits that must be set before going public |
+| One visitor reading another's message | Only the submitter gets the text. The hunt agent sees stand-ins for other people's details |
+| Another website using a logged-in browser | Requests sent from other sites are refused |
+| Password or passcode guessing | Ten wrong tries lock the address out for up to five minutes, and are logged |
+| Floods that freeze the site | Slow AI requests share 24 slots, bodies and links per message are capped |
 | Exposing someone innocent | Mask phone numbers and UPI IDs everywhere public |
 | Personal data in uploads | State clearly that content is sent to Sarvam's API, and delete uploads after processing |
 
@@ -242,12 +246,15 @@ cluehunter/
 - [x] Stage 1: Add `python-multipart` + `mutagen`, SQLite WAL + 2-tier `SHA-256` dedup, pooled `httpx`, adaptive Doc AI polling, full 40-sample live cache (`data/demo_records.json`, `data/eval_summary.json`), and latency/compression benchmark
 - [x] Stage 2: Build layered FastAPI backend (`app/config.py`, `app/schemas.py`, `app/security.py`, `app/stix.py`, `app/service.py`, `app/main.py` — SSE hunt streaming, `/api/check-hash/{sha256}`, passcode/BYOK upload, magic-byte validation, 10-lang warnings + Bulbul audio, `/api/feed/stix.json`, `/ready`, `/api/metrics`, `ETag`/`GZip`) + `tests/test_api.py` + `tests/test_backend_hardening.py`
 - [x] Stage 3: Build `web/index.html`, `web/styles.css`, `web/app.js` + vendored `cytoscape.min.js` (guided story bar, mobile-tap evidence list, side-by-side OCR/audio inspector, SSE Hunt Trace player, client-side `<canvas>` JPEG `0.82` compression + SHA-256 pre-check)
-- [x] Stage 4 (local): Package standard multi-arch `Dockerfile` + `.dockerignore` + `docker-compose.yml` (`151 MB`, `42.67 MiB` RAM, non-root `appuser`, `14/14` live container checks passing); *pending: deploy to public HTTPS host & verify on mobile data*
-- [x] Stage 5: Add Google-only OAuth 2.0 + PKCE sign-in (`app/auth.py`), env-gated quotas (`CLUEHUNTER_GUEST_DEVICE_QUOTA=3`, `CLUEHUNTER_USER_WEEKLY_QUOTA=15`; unlimited when unset), dual **Simple & Advanced** views following `tasteskill.dev` principles (Light/Dark themes, `100dvh`, zero `#000000`), low-clarity OCR badge, live passive domain lookup box, printable masked 1930 card, write `docs/day3.md`, update `README.md` (169 tests passing)
+- [x] Stage 4 (local): Package standard multi-arch `Dockerfile` + `.dockerignore` + `docker-compose.yml` (`155 MB`, ~`45 MiB` RAM, non-root `appuser`, `14/14` live container checks passing); *pending: deploy to public HTTPS host & verify on mobile data*
+- [x] Stage 5: Add Google-only OAuth 2.0 + PKCE sign-in (`app/auth.py`), env-gated quotas (`CLUEHUNTER_GUEST_DEVICE_QUOTA=3`, `CLUEHUNTER_USER_WEEKLY_QUOTA=15`; unlimited when unset), dual **Simple & Advanced** views following `tasteskill.dev` principles (Light/Dark themes, `100dvh`, zero `#000000`), low-clarity OCR badge, live passive domain lookup box, printable masked 1930 card, write `docs/day3.md`, update `README.md`
+- [x] Stage 6: Full audit of front end, back end and database, with fixes for false all-clears, private data exposure, quota bypasses and feed poisoning
+- [x] Stage 7: Redesign both views (verdict first on phones, one campaign at a time in the graph, bundled Indic typeface); design notes in [`docs/superpowers/`](superpowers/)
+- [x] Stage 8: Attack every endpoint against the OWASP Top 10:2025, fix what was real, and retest (254 tests passing; results in [`docs/day3.md`](day3.md#security-test-owasp-top-102025))
 
 ### 28 December (Day 4): polish, full 40-sample live cache & 1930 report
-- [ ] Run full 40-sample live extraction pass and bundle pre-computed demo cache so public visitors spend ₹0 in Sarvam credits
-- [ ] Add guided 1-click judge demo scenarios, copyable/downloadable masked 1930 evidence report, and mobile UX polish
+- [x] Run full 40-sample live extraction pass and bundle pre-computed demo cache so public visitors spend ₹0 in Sarvam credits *(done on Day 3)*
+- [x] Add guided 1-click judge demo scenarios, copyable/downloadable masked 1930 evidence report, and mobile UX polish *(done on Day 3)*
 - [ ] Submit the Sarvam Product Feedback form (`+10 pts`) with our concrete API findings (reasoning tokens, `od-IN` split, `shubh` vs `priya` ASR digit drift)
 
 ### 29 December (Day 5): demo video, QA & freeze

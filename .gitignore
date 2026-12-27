@@ -24,6 +24,9 @@ __pycache__/
 uploads/
 *.log
 
+# Spoken warnings written by `python -m app.report --speak-out`
+/warning_*.wav
+
 # OS / Editor
 .DS_Store
 Thumbs.db

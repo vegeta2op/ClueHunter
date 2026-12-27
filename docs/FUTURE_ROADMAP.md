@@ -6,7 +6,7 @@ This document outlines how ClueHunter evolves **after the Sarvam Year-End Hackat
 2. **Native BYOK Desktop App (Rust Rune):** local-first investigation app where researchers, journalists, and cyber volunteers bring their own `SARVAM_API_KEY`.
 3. **Enterprise Fraud-Ops Workbench:** multi-tenant isolation, RBAC, and passive feeds for banks, UPI PSPs, telecom risk teams, and state cyber cells (1930 / I4C).
 
-> **Scope boundary:** Nothing in this document is claimed as shipped in the hackathon build. The 5-day hackathon scope remains strictly defined in [`docs/PLAN.md`](PLAN.md) (no user accounts, multi-tenant auth, or live customer integrations before the 29 December 8 pm IST freeze).
+> **Scope boundary:** Nothing in this document is claimed as shipped in the hackathon build. The 5-day hackathon scope remains strictly defined in [`docs/PLAN.md`](PLAN.md) (no local password accounts, multi-tenant auth, or live customer integrations before the 29 December 8 pm IST freeze).
 
 ## Why Move Beyond a Single-Instance Demo
 
