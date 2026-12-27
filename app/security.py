@@ -14,7 +14,8 @@ from collections import Counter, defaultdict, deque
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import Request
+from fastapi import HTTPException, Request
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 CSP_POLICY = (
     "default-src 'self'; "
@@ -25,6 +26,7 @@ CSP_POLICY = (
     "connect-src 'self'; "
     "object-src 'none'; "
     "frame-ancestors 'none'; "
+    "form-action 'self'; "
     "base-uri 'self'"
 )
 
@@ -46,6 +48,17 @@ def redact_secrets(text: str, extra_secrets: tuple[str, ...] = ()) -> str:
     for pattern, repl in _SECRET_PATTERNS:
         out = pattern.sub(repl, out)
     return out
+
+
+class PlainLogFormatter(logging.Formatter):
+    """Human-readable log lines with the same secret redaction as the JSON format."""
+
+    def __init__(self, extra_secrets: tuple[str, ...] = ()) -> None:
+        super().__init__("%(asctime)s %(levelname)s %(name)s %(message)s")
+        self._extra_secrets = extra_secrets
+
+    def format(self, record: logging.LogRecord) -> str:
+        return redact_secrets(super().format(record), self._extra_secrets)
 
 
 class JsonLogFormatter(logging.Formatter):
@@ -84,7 +97,7 @@ def configure_logger(
     formatter: logging.Formatter = (
         JsonLogFormatter(extra_secrets=extra_secrets)
         if json_logs
-        else logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s")
+        else PlainLogFormatter(extra_secrets=extra_secrets)
     )
     if not logger.handlers:
         handler = logging.StreamHandler()
@@ -253,6 +266,17 @@ class RateLimiter:
             for ip, _ in oldest[: len(self._hits) - self.max_tracked_ips]:
                 self._hits.pop(ip, None)
 
+    def retry_after(self, key: str) -> int | None:
+        """Seconds until ``key`` may try again, without recording a hit. None when it is under the limit."""
+        if self.max_requests is None:
+            return None
+        now = time.monotonic()
+        with self._lock:
+            recent = [t for t in self._hits.get(key, ()) if t > now - self.window_seconds]
+            if len(recent) < self.max_requests:
+                return None
+            return max(1, int(self.window_seconds - (now - recent[0])) + 1)
+
     def check_ip(self, client_ip: str) -> int | None:
         """Record a hit for ``client_ip``. Returns retry-after seconds if over limit, else None (disabled when unset)."""
         if self.max_requests is None:
@@ -301,6 +325,57 @@ class RateLimiter:
                     max(0, self.daily_server_cap - used) if self.daily_server_cap is not None else None
                 ),
             }
+
+
+class LoginThrottle:
+    """Slows down password and passcode guessing. Always on, and only wrong guesses count.
+
+    The client address can come from a header that a direct visitor may forge, so the real connection has its own,
+    higher limit: high enough that one attacker behind a shared proxy does not lock everybody out at once.
+    """
+
+    def __init__(self, *, per_client: int = 10, per_connection: int = 100, window_seconds: int = 300) -> None:
+        self._clients = RateLimiter(max_requests=per_client, window_seconds=window_seconds)
+        self._connections = RateLimiter(max_requests=per_connection, window_seconds=window_seconds)
+
+    def retry_after(self, client_ip: str, connection_ip: str) -> int | None:
+        waits = (self._clients.retry_after(client_ip), self._connections.retry_after(connection_ip))
+        return max((w for w in waits if w is not None), default=None)
+
+    def record_failure(self, client_ip: str, connection_ip: str) -> None:
+        self._clients.check_ip(client_ip)
+        self._connections.check_ip(connection_ip)
+
+
+class BodySizeLimitMiddleware:
+    """Refuse oversized request bodies before they fill memory or the temp folder."""
+
+    def __init__(self, app: ASGIApp, *, upload_path: str, max_upload_bytes: int, max_bytes: int = 64 * 1024) -> None:
+        self._app = app
+        self._upload_path = upload_path
+        self._max_upload_bytes = max_upload_bytes
+        self._max_bytes = max_bytes
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self._app(scope, receive, send)
+            return
+        limit = self._max_upload_bytes if scope.get("path") == self._upload_path else self._max_bytes
+        too_large = HTTPException(status_code=413, detail=f"Request body is larger than {limit // 1024} KB.")
+        declared = dict(scope["headers"]).get(b"content-length", b"")
+        received = 0
+
+        async def limited_receive() -> Message:
+            nonlocal received
+            if declared.isdigit() and int(declared[:20]) > limit:
+                raise too_large
+            message = await receive()
+            received += len(message.get("body") or b"")  # the declared length may be missing
+            if received > limit:
+                raise too_large
+            return message
+
+        await self._app(scope, limited_receive, send)
 
 
 class OperationalMetrics:

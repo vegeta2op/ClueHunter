@@ -237,46 +237,43 @@ def normalize_link_target(raw: str) -> tuple[str, str, str]:
     return canonical, norm_host, digest
 
 
-def extract_link_targets_from_record(record: MessageRecord, *, max_links: int = 4) -> list[str]:
-    """Extract deduplicated canonical URL/domain targets from a MessageRecord (prefers full URL over bare domain)."""
-    urls: list[str] = []
-    domains: list[str] = []
-    for ind in record.indicators:
-        if ind.type in {"url", "apk_link"}:
-            urls.append(ind.value)
-        elif ind.type == "domain":
-            domains.append(ind.value)
+MAX_CHECKED_LINKS = 4  # each check costs an AI call and two lookups
+# Lookalike letters or invisible characters in the address (http://p\u0430ypal.com), which clue extraction cannot read
+_UNREADABLE_LINK_RE = re.compile(r"(?:https?|hxxps?)://[^\s/\u0964]*[^\x00-\x7f\u0964][^\s/]*", re.IGNORECASE)
 
-    seen_keys: set[str] = set()
+
+def _rank_link_targets(record: MessageRecord) -> tuple[list[str], int]:
+    """Every distinct link (full URLs win over bare domains), riskiest first, and how many could not be read."""
+    urls = [i.value for i in record.indicators if i.type in {"url", "apk_link"}]
+    domains = [i.value for i in record.indicators if i.type == "domain"]
+    unreadable = {m.group(0).lower() for m in _UNREADABLE_LINK_RE.finditer(record.text)}
+    ranked: dict[str, tuple[int, str]] = {}
     covered_hosts: set[str] = set()
-    targets: list[str] = []
-
-    for raw_url in urls:
+    for raw in urls + domains:
         try:
-            canonical, host, digest = normalize_link_target(raw_url)
+            canonical, host, digest = normalize_link_target(raw)
         except ValueError:
+            if not any(raw.lower() in known for known in unreadable):
+                unreadable.add(raw.lower())
             continue
-        covered_hosts.add(host)
-        if digest not in seen_keys:
-            seen_keys.add(digest)
-            targets.append(canonical)
-            if len(targets) >= max_links:
-                return targets
+        if "://" in raw:
+            covered_hosts.add(host)
+        elif host in covered_hosts:
+            continue
+        ranked.setdefault(digest, (inspect_url_statically(canonical, host)["risk_points"], canonical))
+    # Riskiest first, so a dangerous link cannot hide behind harmless ones
+    return [url for _, url in sorted(ranked.values(), key=lambda link: -link[0])], len(unreadable)
 
-    for raw_dom in domains:
-        try:
-            canonical, host, digest = normalize_link_target(raw_dom)
-        except ValueError:
-            continue
-        if host in covered_hosts:
-            continue
-        if digest not in seen_keys:
-            seen_keys.add(digest)
-            targets.append(canonical)
-            if len(targets) >= max_links:
-                return targets
 
-    return targets
+def extract_link_targets_from_record(record: MessageRecord, *, max_links: int = MAX_CHECKED_LINKS) -> list[str]:
+    """The links worth checking in a message, riskiest first."""
+    return _rank_link_targets(record)[0][:max_links]
+
+
+def count_unchecked_links(record: MessageRecord) -> int:
+    """Links that are never checked: too many in one message, or an address that cannot be read."""
+    targets, unreadable = _rank_link_targets(record)
+    return max(0, len(targets) - MAX_CHECKED_LINKS) + unreadable
 
 
 def _compute_domain_age_days(registered_at: str | None) -> int | None:

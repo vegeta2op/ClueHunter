@@ -25,15 +25,16 @@ from app.auth import AuthService
 from app.config import Settings
 from app.extract import extract_cues, extract_indicators
 from app.languages import INDIAN_LANGUAGES, SUPPORTED_LANGUAGES, detect_message_language, normalize_language_code
-from app.link import Campaign, EvidenceItem, LinkEdge, LinkingResult, link_records
+from app.link import IMPERSONATION_WORDS, Campaign, EvidenceItem, LinkEdge, LinkingResult, link_records
 from app.link_sandbox import (
     LinkAnalysisResult,
     analyze_link_in_sandbox,
+    count_unchecked_links,
     extract_link_targets_from_record,
     normalize_link_target,
 )
 from app.lookups import LookupService, is_ignored_shortener, validate_domain_for_lookup
-from app.models import Indicator, MessageRecord, SourceType
+from app.models import Cue, Indicator, MessageRecord, SourceType
 from app.report import (
     build_campaign_warning,
     defang_url,
@@ -83,7 +84,7 @@ from app.schemas import (
     UserOut,
     WarningResponse,
 )
-from app.security import OperationalMetrics, RateLimiter, validate_magic_bytes
+from app.security import LoginThrottle, OperationalMetrics, RateLimiter, validate_magic_bytes
 from app.stix import build_stix_bundle
 from app.storage import ClueStore, compute_bytes_sha256, compute_text_sha256
 
@@ -362,6 +363,22 @@ def build_1930_report_packet(
     )
 
 
+# A real message has a handful of links. One stuffed with thousands would freeze the graph for everybody.
+MAX_INDICATORS_PER_TYPE = 30
+# Masking a full-length message takes time, and the graph masks every readable one for a 130-character preview
+PREVIEW_SOURCE_CHARS = 2_000
+
+
+def _limit_indicators(indicators: list[Indicator]) -> list[Indicator]:
+    seen: Counter[str] = Counter()
+    kept: list[Indicator] = []
+    for indicator in indicators:
+        seen[indicator.type] += 1
+        if seen[indicator.type] <= MAX_INDICATORS_PER_TYPE:
+            kept.append(indicator)
+    return kept
+
+
 PRIVATE_PREVIEW = "Private submission. Only the person who sent it can read the text."
 
 
@@ -420,6 +437,7 @@ class ClueHunterService:
             daily_server_cap=settings.daily_server_cap,
         )
         self.metrics = metrics or OperationalMetrics()
+        self.login_throttle = LoginThrottle()
 
         self._media_index: dict[str, dict[str, Any]] = {}
         self._demo_hunts: dict[str, Any] = _load_json_if_exists(settings.demo_hunts_path) or {}
@@ -537,6 +555,48 @@ class ClueHunterService:
             raise ForbiddenError("Only the person who submitted this message can do that.")
         return rec
 
+    def _corpus_for(self, snap: _GraphSnapshot, viewer: Viewer) -> list[MessageRecord]:
+        """All messages, with other people's private details swapped for stand-ins.
+
+        The hunt agent reads hostile text, so assume it repeats anything it is shown, in a form masking cannot
+        recognise. Equal values get equal stand-ins, so the agent still finds the same links.
+        """
+        owned = self._owned_ids(viewer)
+        readable = {r.id for r in snap.records if self._can_read(r, viewer, owned)}
+        if len(readable) == len(snap.records):
+            return snap.records
+
+        def words(target: str | None) -> list[str]:
+            return re.findall(r"[a-z0-9]+", (target or "").lower())
+
+        known: set[str] = set(IMPERSONATION_WORDS)
+        for rec in snap.records:
+            if rec.id in readable:
+                known.update(i.value.lower() for i in rec.indicators)
+                known.update(w for c in rec.cues for w in words(c.target))
+        aliases: dict[str, str] = {}
+
+        def stand_in(value: str) -> str:
+            return value if value in known else aliases.setdefault(value, f"hidden{len(aliases) + 1}")
+
+        def hide(rec: MessageRecord) -> MessageRecord:
+            indicators: list[Indicator] = []
+            for ind in rec.indicators:
+                if ind.type == "domain" or ind.value.lower() in known:
+                    indicators.append(ind)
+                elif ind.type == "phone":
+                    indicators.append(ind.model_copy(update={"value": stand_in(ind.value)}))
+                elif ind.type == "upi":
+                    bank = ind.value.lower().rpartition("@")[2]
+                    indicators.append(ind.model_copy(update={"value": f"{stand_in(ind.value.lower())}@{bank}"}))
+            cues = [
+                Cue(type=c.type, quote="hidden", target=" ".join(stand_in(w) for w in words(c.target)) or None)
+                for c in rec.cues
+            ]
+            return rec.model_copy(update={"text": "", "indicators": indicators, "cues": cues})
+
+        return [rec if rec.id in readable else hide(rec) for rec in snap.records]
+
     def delete_submission(self, record_id: str, *, viewer: Viewer) -> DeleteResponse:
         """Remove the caller's claim on a message, and the message itself once nobody else submitted it."""
         snap = self._get_snapshot()
@@ -573,10 +633,12 @@ class ClueHunterService:
         device_id: str | None = None,
         basic_auth_ok: bool = False,
         require_auth: bool,
+        client_ip: str = "unknown",
+        connection_ip: str = "unknown",
     ) -> tuple[SarvamClient, bool, str]:
         cleaned_byok = (byok_key or "").strip()
         if cleaned_byok:
-            if len(cleaned_byok) < 8 or any(ch in cleaned_byok for ch in ("\r", "\n")):
+            if len(cleaned_byok) < 8 or not cleaned_byok.isascii() or not cleaned_byok.isprintable():
                 raise ValidationErrorAPI("Invalid X-Sarvam-Api-Key header format.")
             client_obj = (
                 self._byok_factory(cleaned_byok)
@@ -587,14 +649,17 @@ class ClueHunterService:
             return client_obj, True, "byok"
 
         if demo_passcode is not None:
-            cleaned_pass = demo_passcode.strip()
-            if (
-                self.settings.upload_passcode
-                and cleaned_pass
-                and hmac.compare_digest(cleaned_pass, self.settings.upload_passcode)
-            ):
+            expected = self.settings.upload_passcode
+            wait = self.login_throttle.retry_after(client_ip, connection_ip) if expected and require_auth else None
+            if wait is not None:
+                raise RateLimitError("Too many wrong passcodes. Please wait and try again.", retry_after=wait)
+            given = demo_passcode.strip()
+            # Bytes, because compare_digest refuses non-ASCII strings
+            if expected and given and hmac.compare_digest(given.encode("utf-8"), expected.encode("utf-8")):
                 return self.server_sarvam, False, "passcode"
             if require_auth:
+                if expected and given:
+                    self.login_throttle.record_failure(client_ip, connection_ip)
                 raise AuthError("Invalid X-Demo-Passcode.")
 
         if session_user is not None:
@@ -641,7 +706,7 @@ class ClueHunterService:
             CueOut(
                 type=c.type,
                 quote="" if redacted else mask_text_identifiers(c.quote, test_mode=True, defang_urls=True),
-                target=c.target,
+                target=None if redacted else c.target,  # can be a person's name
             )
             for c in rec.cues
         ]
@@ -682,6 +747,7 @@ class ClueHunterService:
             edges=node_edges,
             link_analyses=link_analyses,
             has_unanalyzed_links=has_unanalyzed_links,
+            unchecked_link_count=0 if redacted else count_unchecked_links(rec),
             analysis_incomplete=bool(meta.get("analysis_incomplete")),
             redacted=redacted,
             can_delete=can_delete,
@@ -958,7 +1024,11 @@ class ClueHunterService:
             media_file = media_meta.get("media_file")
             redacted = not self._can_read(rec, viewer, owned)
             preview_full = (
-                PRIVATE_PREVIEW if redacted else mask_text_identifiers(rec.text, test_mode=True, defang_urls=True)
+                PRIVATE_PREVIEW
+                if redacted
+                else mask_text_identifiers(
+                    re.sub(r"\s+", " ", rec.text)[:PREVIEW_SOURCE_CHARS], test_mode=True, defang_urls=True
+                )
             )
             preview = re.sub(r"\s+", " ", preview_full).strip()
             if len(preview) > 130:
@@ -1205,10 +1275,11 @@ class ClueHunterService:
         try:
             hunt_obj = run_hunt(
                 resolved_seed,
-                snap.records,
+                self._corpus_for(snap, viewer),
                 client=client,
                 lookup_service=lookup_svc,
-                use_cache=(auth_mode != "byok" and seed_record.origin == "synthetic"),
+                # The disk cache keeps prompts, which list clues from every message the hunt reaches
+                use_cache=(auth_mode != "byok" and all(r.origin == "synthetic" for r in snap.records)),
             )
         except SarvamAPIError as exc:
             raise UpstreamAPIError(f"Sarvam Hunt Agent error: {exc}") from exc
@@ -1457,6 +1528,7 @@ class ClueHunterService:
         session_user: UserOut | None = None,
         device_id: str | None = None,
         basic_auth_ok: bool = False,
+        connection_ip: str = "unknown",
     ) -> AnalyzeResponse:
         if not consent:
             raise ValidationErrorAPI(
@@ -1477,6 +1549,8 @@ class ClueHunterService:
             device_id=norm_device_id,
             basic_auth_ok=basic_auth_ok,
             require_auth=True,
+            client_ip=client_ip,
+            connection_ip=connection_ip,
         )
         # Signed-in submissions belong to the account only, so signing out on a shared computer hides them
         owner_key = (
@@ -1703,7 +1777,7 @@ class ClueHunterService:
 
             # Novel message -> deterministic regex + fast Sarvam-105B (reasoning_effort="none")
             self.metrics.record_novel_analysis()
-            indicators = extract_indicators(extracted_text, test_mode=self.settings.test_mode)
+            indicators = _limit_indicators(extract_indicators(extracted_text, test_mode=self.settings.test_mode))
             cue_meta: dict[str, Any] = {}
             cues = extract_cues(
                 extracted_text,

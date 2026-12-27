@@ -28,6 +28,11 @@ ConfidenceLevel = Literal["High", "Medium", "Low"]
 
 RDAP_TIMING_WINDOW_HOURS = 48.0
 
+# A popular scam can reach thousands of messages. Above this size, a shared UPI, phone or domain links everybody to
+# its first few messages instead of to each other: the same campaign, without millions of lines.
+MAX_FULLY_LINKED = 40
+HUB_MESSAGES = 5
+
 
 class EvidenceItem(BaseModel):
     """One auditable piece of evidence explaining why two messages were linked."""
@@ -107,6 +112,10 @@ _IMPERSONATION_CANONICAL_GROUPS: dict[str, set[str]] = {
     "electricity": {"electricity", "power", "bill", "discom", "bescom", "msedcl", "mahavitaran", "bijli"},
     "employer": {"employer", "hr", "job", "recruiter", "company"},
 }
+
+
+# Generic words that identify a kind of institution, never a person
+IMPERSONATION_WORDS = frozenset(_IMPERSONATION_CANONICAL_GROUPS).union(*_IMPERSONATION_CANONICAL_GROUPS.values())
 
 
 def _canonical_impersonation_tokens(target: str) -> set[str]:
@@ -362,13 +371,16 @@ def _group_campaigns(records: list[MessageRecord], edges: list[LinkEdge]) -> Lin
 
     # Deterministic ordering: largest campaigns first, tie-broken by lowest message ID
     components.sort(key=lambda c: (-len(c), c[0]))
+    component_of = {mid: idx for idx, comp in enumerate(components) for mid in comp}
+    edges_by_component: dict[int, list[LinkEdge]] = defaultdict(list)
+    for edge in edges:
+        edges_by_component[component_of[edge.source]].append(edge)
 
     campaigns: list[Campaign] = []
     linked_ids: set[str] = set()
     for idx, comp_ids in enumerate(components, start=1):
-        comp_set = set(comp_ids)
-        linked_ids.update(comp_set)
-        comp_edges = [e for e in edges if e.source in comp_set and e.target in comp_set]
+        linked_ids.update(comp_ids)
+        comp_edges = edges_by_component[idx - 1]
         confidence = _compute_campaign_confidence(comp_ids, comp_edges)
 
         # Summarize shared strong/medium indicators & tactics for UI/reporting
@@ -421,25 +433,47 @@ def _candidate_pairs(
     """Return index pairs that share at least one linkable signal.
 
     ``evaluate_pair`` can only link messages with a common UPI/phone/domain, certificate, or registrar, so
-    bucketing on those keys gives the same edges as comparing every pair without the quadratic cost.
+    bucketing on those keys gives the same campaigns as comparing every pair without the quadratic cost.
     """
-    buckets: dict[tuple[str, str], set[int]] = defaultdict(set)
+    strong: dict[tuple[str, str], list[int]] = defaultdict(list)
+    # Messages sharing a domain are already linked, so a few per domain are enough to test medium evidence
+    medium: dict[tuple[str, ...], dict[str, list[int]]] = defaultdict(lambda: defaultdict(list))
+    listed_on_cert: dict[str, set[int]] = defaultdict(set)
+    window = RDAP_TIMING_WINDOW_HOURS * 3600
     for idx, rec in enumerate(records):
         for ind_type, values in _extract_strong_sets(rec).items():
             for value in values:
-                buckets[(ind_type, value)].add(idx)
-                if ind_type != "domain":
+                strong[(ind_type, value)].append(idx)
+                if ind_type != "domain" or len(strong[(ind_type, value)]) > MAX_FULLY_LINKED:
                     continue
                 for cert in (certs_by_domain.get(value) or {}).get("certificates") or []:
                     if not isinstance(cert, dict) or not cert.get("fingerprint"):
                         continue
-                    buckets[("cert", str(cert["fingerprint"]))].add(idx)
+                    medium[("cert", str(cert["fingerprint"]))][value].append(idx)
                     for san in cert.get("san_domains") or []:
-                        buckets[("domain", normalize_lookup_domain(str(san)))].add(idx)
-                registrar = ((rdap_by_domain.get(value) or {}).get("registrar") or "").strip().lower()
-                if registrar:
-                    buckets[("registrar", registrar)].add(idx)
-    return sorted({pair for members in buckets.values() for pair in combinations(sorted(members), 2)})
+                        listed_on_cert[normalize_lookup_domain(str(san))].add(idx)
+                rdap = rdap_by_domain.get(value) or {}
+                registrar = (rdap.get("registrar") or "").strip().lower()
+                registered = _parse_iso_dt(rdap.get("registered_at"))
+                if registrar and registered:
+                    # Two dates within one window of each other always share one of these slots
+                    slot = int(registered.timestamp() // window)
+                    for near in (slot, slot + 1):
+                        medium[("registrar", registrar, str(near))][value].append(idx)
+
+    pairs: set[tuple[int, int]] = set()
+    for members in strong.values():
+        if len(members) <= MAX_FULLY_LINKED:
+            pairs.update(combinations(members, 2))
+        else:
+            for pos, hub in enumerate(members[:HUB_MESSAGES]):
+                pairs.update((hub, other) for other in members[pos + 1 :])
+    for by_domain in medium.values():
+        pairs.update(combinations(sorted({i for members in by_domain.values() for i in members}), 2))
+    for domain, listers in listed_on_cert.items():
+        owners = strong.get(("domain", domain), [])[:MAX_FULLY_LINKED]
+        pairs.update((min(a, b), max(a, b)) for a in listers for b in owners if a != b)
+    return sorted(pairs)
 
 
 def link_records(

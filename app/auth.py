@@ -313,7 +313,7 @@ class AuthService:
 
         google_sub = str(profile.get("sub") or "").strip()
         email = str(profile.get("email") or "").strip().lower()
-        email_verified = bool(profile.get("email_verified"))
+        email_verified = profile.get("email_verified") in (True, "true")
         name = str(profile.get("name") or email.split("@")[0] or "ClueHunter User").strip()[:80]
         picture = str(profile.get("picture") or "").strip() or None
         if picture and not picture.startswith("https://lh3.googleusercontent.com/"):

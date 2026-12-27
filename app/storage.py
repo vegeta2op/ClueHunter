@@ -164,6 +164,7 @@ class ClueStore:
             self._memory_conn = self._open_connection()
         else:
             self.db_path.parent.mkdir(parents=True, exist_ok=True)
+            self.db_path.touch(mode=0o600)  # private messages: a new file is readable by its owner only
         self._init_schema()
 
     def _open_connection(self) -> sqlite3.Connection:

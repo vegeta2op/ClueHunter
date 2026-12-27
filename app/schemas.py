@@ -300,6 +300,9 @@ class MessageDetailResponse(BaseModel):
     edges: list[GraphEdgeOut]
     link_analyses: list[LinkAnalysisOut] = Field(default_factory=list)
     has_unanalyzed_links: bool = False
+    unchecked_link_count: int = Field(
+        default=0, description="Links that will not be checked: beyond the per-message limit, or unreadable."
+    )
     analysis_incomplete: bool = Field(
         default=False, description="The AI or text reading failed, so an absence of warnings proves nothing."
     )

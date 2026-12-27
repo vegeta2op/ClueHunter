@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any, AsyncIterator, Callable
 
-from fastapi import FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
@@ -50,9 +51,19 @@ from app.schemas import (
     WarningRequest,
     WarningResponse,
 )
-from app.security import CSP_POLICY, configure_logger, extract_client_ip, verify_basic_auth_header
+from app.security import (
+    CSP_POLICY,
+    BodySizeLimitMiddleware,
+    configure_logger,
+    extract_client_ip,
+    verify_basic_auth_header,
+)
 from app.service import ALLOWED_MEDIA_FILENAME_RE, ClueHunterService, ServiceError, Viewer
 from app.storage import ClueStore
+
+MAX_SLOW_REQUESTS = 24  # of the 40 worker threads, so pages and the graph always have some left
+MIN_PASSWORD_CHARS = 12  # a shorter login password gets a warning at startup
+_UPLOAD_OVERHEAD_BYTES = 256 * 1024  # form fields and multipart framing around the largest allowed file
 
 _REQUEST_ID_SAFE_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
@@ -120,6 +131,8 @@ def _apply_security_headers(response: Response, *, request_id: str, duration_ms:
     response.headers.setdefault("Referrer-Policy", "no-referrer")
     response.headers.setdefault("Permissions-Policy", "geolocation=(), camera=(), microphone=()")
     response.headers.setdefault("Content-Security-Policy", CSP_POLICY)
+    response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    response.headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
     response.headers["X-Request-ID"] = request_id
     if duration_ms is not None:
         response.headers["X-Process-Time-Ms"] = f"{duration_ms:.2f}"
@@ -282,6 +295,12 @@ def create_app(
     @asynccontextmanager
     async def _lifespan(_app: FastAPI):
         logger.info("ClueHunter API starting", extra={"event": "startup"})
+        if cfg.basic_auth_enabled and len(cfg.basic_auth_password) < MIN_PASSWORD_CHARS:
+            logger.warning(
+                "CLUEHUNTER_BASIC_AUTH_PASSWORD is short and easy to guess. Use at least %d characters.",
+                MIN_PASSWORD_CHARS,
+                extra={"event": "weak_password"},
+            )
         try:
             yield
         finally:
@@ -316,10 +335,50 @@ def create_app(
 
     # GZip compression for large JSON/HTML responses (bypasses SSE streams)
     api.add_middleware(_NonSSEGZipMiddleware, minimum_size=1024)
+    api.add_middleware(
+        BodySizeLimitMiddleware,
+        upload_path="/api/analyze",
+        max_upload_bytes=max(DOC_AI_MAX_FILE_BYTES, SAARAS_MAX_FILE_BYTES) + _UPLOAD_OVERHEAD_BYTES,
+    )
 
     # ── Request Lifecycle, Observability & Security Headers Middleware ────────
 
     _BASIC_AUTH_EXEMPT_PATHS = frozenset({"/health", "/ready"})
+
+    def _is_forged_by_another_site(request: Request) -> bool:
+        """True when a browser says another website sent this. Browsers attach Basic Auth to such requests too."""
+        if request.method in {"GET", "HEAD", "OPTIONS"} and request.url.path != "/api/hunt/stream":
+            return False
+        origin = request.headers.get("origin", "").rstrip("/").lower()
+        if origin and ("*" in cfg.cors_origins or origin in {o.rstrip("/").lower() for o in cfg.cors_origins}):
+            return False
+        sent_from = request.headers.get("sec-fetch-site")
+        if sent_from:
+            return sent_from not in {"same-origin", "none"}
+        return bool(origin) and origin.split("://", 1)[-1] != request.headers.get("host", "").lower()
+
+    def _refuse(request: Request, *, event: str, **error: Any) -> JSONResponse:
+        """Answer without running the route, and leave a trace in the log and metrics."""
+        service.metrics.record_http(error["status_code"])
+        logger.warning(
+            error["message"],
+            extra={
+                "event": event,
+                "request_id": _request_id(request),
+                "method": request.method,
+                "path": request.url.path,
+                "status": error["status_code"],
+                "client_ip": _client_ip(request),
+            },
+        )
+        return _build_error_response(request_id=_request_id(request), **error)
+
+    async def _slow_slot() -> AsyncIterator[None]:
+        yield
+
+    # Routes that wait on the AI or on lookups share these slots and queue for them. A slot is taken after the upload
+    # has arrived and given back before the reply is sent, so slow senders, slow readers and paused hunts hold none.
+    waits_on_others = [Depends(_slow_slot, scope="function", max_concurrency=MAX_SLOW_REQUESTS)]
 
     @api.middleware("http")
     async def _request_lifecycle_middleware(request: Request, call_next):
@@ -329,25 +388,45 @@ def create_app(
         request.state.basic_auth_ok = False
         t0 = time.perf_counter()
 
+        if _is_forged_by_another_site(request):
+            return _refuse(
+                request,
+                event="cross_site_blocked",
+                status_code=403,
+                code="CROSS_SITE_BLOCKED",
+                message="This request came from another website.",
+            )
+
         # Optional HTTP Basic Auth gate for local / private self-hosted deployments
         if cfg.basic_auth_enabled and request.url.path not in _BASIC_AUTH_EXEMPT_PATHS and request.method != "OPTIONS":
+            given = request.headers.get("authorization")
+            who = (_client_ip(request), _connection_ip(request))
+            wait = service.login_throttle.retry_after(*who) if given else None
+            if wait is not None:
+                return _refuse(
+                    request,
+                    event="login_blocked",
+                    status_code=429,
+                    code="RATE_LIMITED",
+                    message="Too many wrong passwords. Please wait and try again.",
+                    headers={"Retry-After": str(wait)},
+                )
             ok = verify_basic_auth_header(
-                request.headers.get("authorization"),
+                given,
                 expected_username=cfg.basic_auth_username,
                 expected_password=cfg.basic_auth_password,
             )
             if not ok:
-                duration_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-                service.metrics.record_http(401)
-                resp = _build_error_response(
+                if given:
+                    service.login_throttle.record_failure(*who)
+                return _refuse(
+                    request,
+                    event="login_failed" if given else "login_required",
                     status_code=401,
                     code="BASIC_AUTH_REQUIRED",
                     message="Basic authentication required.",
-                    request_id=rid,
                     headers={"WWW-Authenticate": 'Basic realm="ClueHunter", charset="UTF-8"'},
                 )
-                resp.headers["X-Process-Time-Ms"] = f"{duration_ms:.2f}"
-                return resp
             request.state.basic_auth_ok = True
 
         try:
@@ -379,6 +458,10 @@ def create_app(
         duration_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         service.metrics.record_http(response.status_code)
         _apply_security_headers(response, request_id=rid, duration_ms=duration_ms)
+        if request.url.path.startswith("/api/"):
+            response.headers.setdefault("Cache-Control", "no-store")  # replies can hold private messages
+        if _is_https(request):
+            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
         logger.info(
             "HTTP request completed",
             extra={
@@ -455,6 +538,9 @@ def create_app(
         return extract_client_ip(
             request, trust_proxy_headers=cfg.trust_proxy_headers, proxy_hops=cfg.trusted_proxy_hops
         )
+
+    def _connection_ip(request: Request) -> str:
+        return request.client.host if request.client else "unknown"
 
     def _is_https(request: Request) -> bool:
         if cfg.cookie_secure:
@@ -621,8 +707,12 @@ def create_app(
         if ".." in asset_path or asset_path.startswith("/"):
             raise HTTPException(status_code=404, detail="Static asset not found.")
         base_dir = cfg.web_dir.resolve()
-        candidate = (base_dir / asset_path).resolve()
-        if not candidate.is_file() or not candidate.is_relative_to(base_dir):
+        try:
+            candidate = (base_dir / asset_path).resolve()
+            found = candidate.is_relative_to(base_dir) and candidate.is_file()
+        except (OSError, ValueError):  # null bytes, or a name longer than the disk allows
+            found = False
+        if not found:
             raise HTTPException(status_code=404, detail="Static asset not found.")
         # File names carry no version, so browsers must revalidate or a deploy would mix new HTML with old JS
         resp = FileResponse(candidate, headers={"Cache-Control": "no-cache"}, stat_result=candidate.stat())
@@ -731,6 +821,7 @@ def create_app(
 
     @api.post(
         "/api/messages/{record_id}/analyze-links",
+        dependencies=waits_on_others,
         response_model=MessageLinkAnalysisResponse,
         tags=["Investigation"],
         summary="Analyze any unanalyzed links on an existing message in sandbox mode (cached in SQLite)",
@@ -755,6 +846,7 @@ def create_app(
 
     @api.post(
         "/api/links/analyze",
+        dependencies=waits_on_others,
         response_model=LinkAnalysisOut,
         tags=["Reports & Feeds"],
         summary="Run hybrid sandbox + Sarvam-105B AI safety analysis on any URL or domain",
@@ -790,6 +882,7 @@ def create_app(
 
     @api.post(
         "/api/hunt",
+        dependencies=waits_on_others,
         response_model=HuntResponse,
         tags=["Hunt Agent"],
         summary="Run or replay the 8-step read-only passive Hunt Agent from a seed message",
@@ -814,6 +907,7 @@ def create_app(
 
     @api.get(
         "/api/hunt/stream",
+        dependencies=waits_on_others,
         tags=["Hunt Agent"],
         summary="Server-Sent Events stream of Hunt Agent steps, discovered edges, and final summary",
         responses=_COMMON_ERROR_RESPONSES,
@@ -841,7 +935,8 @@ def create_app(
         def _sse_pack(event_name: str, payload: dict[str, Any]) -> str:
             return f"event: {event_name}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
-        def _event_stream() -> Iterator[str]:
+        # Async, so hundreds of open hunts pause without occupying the worker threads other visitors need
+        async def _event_stream() -> AsyncIterator[str]:
             yield _sse_pack(
                 "start",
                 {
@@ -853,7 +948,7 @@ def create_app(
             pause = delay_ms / 1000.0
             for step in dumped["steps"]:
                 if pause > 0:
-                    time.sleep(pause)
+                    await asyncio.sleep(pause)
                 yield _sse_pack("step", step)
 
             for edge in dumped["edges"]:
@@ -891,6 +986,7 @@ def create_app(
 
     @api.post(
         "/api/report/warning",
+        dependencies=waits_on_others,
         response_model=WarningResponse,
         tags=["Reports & Feeds"],
         summary="Translated campaign alert (10 Indian languages) + copyable masked 1930 packet",
@@ -912,6 +1008,7 @@ def create_app(
 
     @api.post(
         "/api/report/speak",
+        dependencies=waits_on_others,
         tags=["Reports & Feeds"],
         summary="Synthesize spoken campaign alert (audio/wav) via Sarvam Bulbul v3",
         responses={200: {"content": {"audio/wav": {}}}, **_COMMON_ERROR_RESPONSES},
@@ -959,6 +1056,7 @@ def create_app(
 
     @api.post(
         "/api/lookup/passive",
+        dependencies=waits_on_others,
         response_model=PassiveLookupResponse,
         tags=["Reports & Feeds"],
         summary="Passive RDAP + Certificate Transparency lookup for a single public domain (SSRF-validated)",
@@ -971,6 +1069,7 @@ def create_app(
 
     @api.post(
         "/api/analyze",
+        dependencies=waits_on_others,
         response_model=AnalyzeResponse,
         tags=["Ingestion"],
         summary="Live multimodal submission (text, screenshot, <=30s audio) with 2-tier SHA-256 dedup & BYOK",
@@ -1019,6 +1118,7 @@ def create_app(
             session_user=_current_user(request),
             device_id=effective_dev,
             basic_auth_ok=bool(getattr(request.state, "basic_auth_ok", False)),
+            connection_ip=_connection_ip(request),
         )
         # Anchor device ID in HttpOnly cookie so clearing browser localStorage neither resets the guest allowance
         # nor locks people out of their own submissions (EventSource cannot send X-Device-ID at all)

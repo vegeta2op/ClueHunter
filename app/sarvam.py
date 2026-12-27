@@ -91,7 +91,7 @@ def probe_audio_duration_seconds(file_path: Path) -> float | None:
                 frames = wf.getnframes()
                 if rate > 0:
                     return frames / float(rate)
-        except (wave.Error, OSError):
+        except Exception:  # hostile headers also raise EOFError and struct.error
             pass
 
     try:

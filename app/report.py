@@ -141,8 +141,6 @@ def mask_text_identifiers(
                 lambda m: m.group(0).lower().replace("http", "hxxp"), token
             )
             masked = re.sub(re.escape(scheme_defanged), defang_url(token), masked, flags=re.IGNORECASE)
-            if "." in token and "://" not in token:
-                masked = re.sub(re.escape(token), defang_url(token), masked, flags=re.IGNORECASE)
 
     return masked
 
