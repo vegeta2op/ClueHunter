@@ -47,6 +47,48 @@ def defang_url(url_or_domain: str) -> str:
     return defanged.replace(".", "[.]")
 
 
+def public_url(url: str) -> str:
+    """Defang a URL and hide any phone number, UPI ID, or account number embedded in its path or query."""
+    return defang_url(mask_text_identifiers(url, test_mode=True, defang_urls=False))
+
+
+_EMAIL_RE = re.compile(r"(?<![\w.+-])([A-Za-z0-9][A-Za-z0-9._%+-]*)@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,24})")
+_PAN_CARD_RE = re.compile(r"(?<![A-Za-z0-9])[A-Z]{5}[0-9]{4}[A-Z](?![A-Za-z0-9])")
+# Card (4-4-4-4), Aadhaar (4-4-4), or an unbroken 9-18 digit account number. Certificate log IDs are not personal.
+_LONG_NUMBER_RE = re.compile(
+    r"(?<![0-9A-Za-z•])(?<!crtsh:)(?:\d{4}[ -]\d{4}[ -]\d{4}(?:[ -]\d{1,7})?|\d{9,18})(?![0-9A-Za-z])"
+)
+_OTP_AFTER_RE = re.compile(
+    r"\b(?:otp|one[ -]?time (?:password|pin|code)|verification code|cvv|m?pin|password)\b([^0-9\n]{0,20})(\d{3,8})(?!\d)",
+    re.IGNORECASE,
+)
+_OTP_BEFORE_RE = re.compile(
+    r"(?<!\d)(\d{4,8})(?= (?:is|hai)\b[^0-9\n]{0,25}\b(?:otp|password|pin|code)\b)", re.IGNORECASE
+)
+_CURRENCY_RE = re.compile(r"(?:\brs\b|\binr\b|₹|rupees)", re.IGNORECASE)
+
+
+def _mask_personal_numbers(text: str) -> str:
+    """Mask emails, PAN cards, Aadhaar/card/account numbers, and one-time codes (ASCII or Indic digits)."""
+    masked = _EMAIL_RE.sub(lambda m: f"{m.group(1)[0]}•••@{m.group(2)}", text)
+    masked = _PAN_CARD_RE.sub(lambda m: f"{m.group(0)[:2]}•••••••{m.group(0)[-1]}", masked)
+
+    ascii_text = normalize_unicode_digits(masked)  # same length, so spans line up with ``masked``
+    spans: list[tuple[int, int, str]] = [
+        (*m.span(), f"•••• {m.group(0)[-4:]}") for m in _LONG_NUMBER_RE.finditer(ascii_text)
+    ]
+    spans += [
+        (*m.span(2), "••••") for m in _OTP_AFTER_RE.finditer(ascii_text) if not _CURRENCY_RE.search(m.group(1))
+    ]
+    spans += [(*m.span(1), "••••") for m in _OTP_BEFORE_RE.finditer(ascii_text)]
+    cursor = len(masked)
+    for start, end, replacement in sorted(set(spans), reverse=True):
+        if end <= cursor:
+            masked = masked[:start] + replacement + masked[end:]
+            cursor = start
+    return masked
+
+
 def mask_indicator(indicator: Indicator, *, defang: bool = False) -> dict[str, str]:
     """Return a public-safe view of an Indicator."""
     if indicator.type == "phone":
@@ -54,7 +96,7 @@ def mask_indicator(indicator: Indicator, *, defang: bool = False) -> dict[str, s
     elif indicator.type == "upi":
         value = mask_upi(indicator.value)
     elif defang and indicator.type in {"url", "apk_link", "domain"}:
-        value = defang_url(indicator.value)
+        value = public_url(indicator.value)
     else:
         value = indicator.value
     return {"type": indicator.type, "value": value, "method": indicator.method}
@@ -82,7 +124,11 @@ def mask_text_identifiers(
         if ind.type == "upi":
             masked = re.sub(re.escape(ind.value), mask_upi(ind.value), masked, flags=re.IGNORECASE)
 
+    # 3. Mask other personal identifiers, then re-read URLs so tokens match the masked text
+    masked = _mask_personal_numbers(masked)
+
     if defang_urls:
+        indicators = extract_indicators(masked, test_mode=test_mode)
         masked = _URL_SCHEME_RE.sub(lambda m: m.group(0).lower().replace("http", "hxxp"), masked)
         url_like = sorted(
             (i.value for i in indicators if i.type in {"apk_link", "url", "domain"}),

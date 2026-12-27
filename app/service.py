@@ -18,12 +18,13 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import urlsplit
 
 from app.agent import HuntResult, HuntStep, run_hunt
 from app.auth import AuthService
 from app.config import Settings
 from app.extract import extract_cues, extract_indicators
-from app.languages import INDIAN_LANGUAGES, SUPPORTED_LANGUAGES, detect_script_language, normalize_language_code
+from app.languages import INDIAN_LANGUAGES, SUPPORTED_LANGUAGES, detect_message_language, normalize_language_code
 from app.link import Campaign, EvidenceItem, LinkEdge, LinkingResult, link_records
 from app.link_sandbox import (
     LinkAnalysisResult,
@@ -32,7 +33,7 @@ from app.link_sandbox import (
     normalize_link_target,
 )
 from app.lookups import LookupService, is_ignored_shortener, validate_domain_for_lookup
-from app.models import MessageRecord, SourceType
+from app.models import Indicator, MessageRecord, SourceType
 from app.report import (
     build_campaign_warning,
     defang_url,
@@ -41,6 +42,7 @@ from app.report import (
     mask_phone,
     mask_text_identifiers,
     mask_upi,
+    public_url,
     sanitize_public_html,
     translate_campaign_warning,
 )
@@ -57,6 +59,7 @@ from app.schemas import (
     AnalyzeResponse,
     CampaignSummaryOut,
     CueOut,
+    DeleteResponse,
     EvidenceOut,
     GraphEdgeOut,
     GraphNodeOut,
@@ -156,6 +159,11 @@ class AuthError(ServiceError):
         super().__init__(message, status_code=401, code="UNAUTHORIZED")
 
 
+class ForbiddenError(ServiceError):
+    def __init__(self, message: str) -> None:
+        super().__init__(message, status_code=403, code="FORBIDDEN")
+
+
 class PayloadTooLargeError(ServiceError):
     def __init__(self, message: str) -> None:
         super().__init__(message, status_code=413, code="PAYLOAD_TOO_LARGE")
@@ -190,8 +198,22 @@ def _mask_indicator_value(ind_type: str, value: str, *, defang: bool = True) -> 
     if ind_type == "upi":
         return mask_upi(value)
     if defang and ind_type in {"domain", "url", "apk_link"}:
-        return defang_url(value)
+        return public_url(value)
     return value
+
+
+def _remask_url(value: str) -> str:
+    """Re-apply current masking to a stored, already defanged URL (rows saved by older versions)."""
+    return public_url(value.replace("[.]", ".").replace("hxxp", "http"))
+
+
+def _host_only(indicator: Indicator) -> Indicator:
+    """Drop the path and query of a URL, which can carry personal details of whoever received it."""
+    if indicator.type not in {"url", "apk_link"}:
+        return indicator
+    raw = indicator.value if "://" in indicator.value else f"https://{indicator.value}"
+    parts = urlsplit(raw)
+    return indicator.model_copy(update={"value": f"{parts.scheme}://{parts.hostname or 'hidden'}/..."})
 
 
 def mask_evidence_item(item: EvidenceItem) -> EvidenceOut:
@@ -250,7 +272,7 @@ def _mask_hunt_argument(action: str, argument: str) -> str:
         ind_type, raw_val = argument.split(":", 1)
         return f"{ind_type}:{_mask_indicator_value(ind_type.strip().lower(), raw_val.strip(), defang=True)}"
     if action in {"rdap_lookup", "cert_lookup", "feed_check"}:
-        return defang_url(argument)
+        return public_url(argument)
     return mask_text_identifiers(argument, test_mode=True, defang_urls=True)
 
 
@@ -340,6 +362,20 @@ def build_1930_report_packet(
     )
 
 
+PRIVATE_PREVIEW = "Private submission. Only the person who sent it can read the text."
+
+
+@dataclass(frozen=True)
+class Viewer:
+    """Who is asking. ``owner_keys`` unlock their own submissions; ``sees_all`` is for Basic Auth instances."""
+
+    owner_keys: tuple[str, ...] = ()
+    sees_all: bool = False
+
+
+ANONYMOUS = Viewer()
+
+
 @dataclass(frozen=True)
 class _GraphSnapshot:
     records: list[MessageRecord]
@@ -395,12 +431,6 @@ class ClueHunterService:
 
         self._state_lock = threading.Lock()
         self._snapshot: _GraphSnapshot | None = None
-        existing_user_nums = [
-            int(m.group(1))
-            for r in self.store.list_records()
-            if (m := re.match(r"^U-(\d+)$", r.id))
-        ]
-        self._next_user_seq = (max(existing_user_nums) + 1) if existing_user_nums else 1
 
     def close(self) -> None:
         if self._owns_sarvam:
@@ -439,6 +469,16 @@ class ClueHunterService:
             metas = self.store.list_record_metas()
             by_id = {r.id: r for r in records}
             linking = link_records(records, lookup_service=self.graph_lookup, use_cache=True)
+            # link_records numbers clusters by size; swap in permanent numbers so IDs survive new reports
+            numbers = self.store.assign_campaign_numbers([c.message_ids for c in linking.campaigns])
+            linking = linking.model_copy(
+                update={
+                    "campaigns": [
+                        c.model_copy(update={"id": f"CH-{no:03d}"})
+                        for c, no in zip(linking.campaigns, numbers, strict=True)
+                    ]
+                }
+            )
             camp_by_msg: dict[str, Campaign] = {}
             for camp in linking.campaigns:
                 for mid in camp.message_ids:
@@ -450,6 +490,7 @@ class ClueHunterService:
                 for r in records
             ]
             fp_parts.extend(f"{e.source}>{e.target}:{e.strength}" for e in linking.edges)
+            fp_parts.extend(f"{c.id}={c.message_ids[0]}" for c in linking.campaigns)
             etag_hash = hashlib.sha256("|".join(fp_parts).encode("utf-8")).hexdigest()[:20]
 
             self._snapshot = _GraphSnapshot(
@@ -466,11 +507,54 @@ class ClueHunterService:
         with self._state_lock:
             self._snapshot = None
 
-    def _next_user_record_id(self) -> str:
-        with self._state_lock:
-            seq = self._next_user_seq
-            self._next_user_seq = seq + 1
-            return f"U-{seq:03d}"
+    # ── Viewer-Based Privacy ──────────────────────────────────────────────────
+
+    def viewer_for(self, *, user: UserOut | None, device_id: str | None, sees_all: bool = False) -> Viewer:
+        keys: list[str] = []
+        if user is not None:
+            keys.append(f"user:{user.id}")
+        norm_device = self.auth.normalize_device_id(device_id)
+        if norm_device:
+            keys.append(self.auth.device_owner_key(norm_device))
+        return Viewer(owner_keys=tuple(keys), sees_all=sees_all)
+
+    def _owned_ids(self, viewer: Viewer) -> set[str]:
+        return set(self.store.list_record_ids_for_owners(viewer.owner_keys))
+
+    @staticmethod
+    def _can_read(rec: MessageRecord, viewer: Viewer, owned: set[str]) -> bool:
+        return rec.origin == "synthetic" or viewer.sees_all or rec.id in owned
+
+    def _find_record(self, record_id: str, snap: _GraphSnapshot) -> MessageRecord:
+        rec = snap.by_id.get(record_id) or snap.by_id.get(record_id.strip().upper())
+        if rec is None:
+            raise NotFoundError(f"Message '{record_id}' not found.")
+        return rec
+
+    def _find_readable_record(self, record_id: str, snap: _GraphSnapshot, viewer: Viewer) -> MessageRecord:
+        rec = self._find_record(record_id, snap)
+        if not self._can_read(rec, viewer, self._owned_ids(viewer)):
+            raise ForbiddenError("Only the person who submitted this message can do that.")
+        return rec
+
+    def delete_submission(self, record_id: str, *, viewer: Viewer) -> DeleteResponse:
+        """Remove the caller's claim on a message, and the message itself once nobody else submitted it."""
+        snap = self._get_snapshot()
+        rec = self._find_readable_record(record_id, snap, viewer)
+        if rec.origin == "synthetic":
+            raise ForbiddenError("Demo messages cannot be deleted.")
+        deleted = self.store.release_submission(rec.id, viewer.owner_keys, force=viewer.sees_all)
+        if deleted:
+            in_use = {
+                normalize_link_target(t)[2]
+                for other in snap.records
+                if other.id != rec.id
+                for t in extract_link_targets_from_record(other)
+            }
+            mine = {normalize_link_target(t)[2] for t in extract_link_targets_from_record(rec)}
+            self.store.delete_link_analyses(sorted(mine - in_use))
+        self.invalidate_cache()
+        return DeleteResponse(deleted=deleted)
 
     def _enforce_ip_rate_limit(self, client_ip: str) -> None:
         retry = self.limiter.check_ip(client_ip)
@@ -539,7 +623,10 @@ class ClueHunterService:
         rec: MessageRecord,
         *,
         snap: _GraphSnapshot,
+        redacted: bool = False,
+        can_delete: bool = False,
     ) -> MessageDetailResponse:
+        """Serialize one message. ``redacted`` keeps campaign evidence but hides everything the sender wrote."""
         camp = snap.camp_by_msg.get(rec.id)
         meta = snap.metas.get(rec.id) or self.store.get_record_meta(rec.id) or {}
         media_meta = self._media_index.get(rec.id) or {}
@@ -553,7 +640,7 @@ class ClueHunterService:
         masked_cues = [
             CueOut(
                 type=c.type,
-                quote=mask_text_identifiers(c.quote, test_mode=True, defang_urls=True),
+                quote="" if redacted else mask_text_identifiers(c.quote, test_mode=True, defang_urls=True),
                 target=c.target,
             )
             for c in rec.cues
@@ -564,7 +651,7 @@ class ClueHunterService:
             if e.source == rec.id or e.target == rec.id
         ]
         lang_name = SUPPORTED_LANGUAGES[rec.language].name if rec.language in SUPPORTED_LANGUAGES else rec.language
-        link_analyses, has_unanalyzed_links = self._load_cached_links_for_record(rec)
+        link_analyses, has_unanalyzed_links = ([], False) if redacted else self._load_cached_links_for_record(rec)
         return MessageDetailResponse(
             id=rec.id,
             source_type=rec.source_type,
@@ -574,14 +661,18 @@ class ClueHunterService:
             campaign_id=camp.id if camp else None,
             campaign_confidence=camp.confidence if camp else None,
             campaign_possible=camp.possible if camp else False,
-            text_masked=mask_text_identifiers(rec.text, test_mode=True, defang_urls=True),
-            text_html_safe=sanitize_public_html(rec.text, test_mode=True, defang_urls=True),
-            indicators=[MaskedIndicatorOut(**mask_indicator(i, defang=True)) for i in rec.indicators],
+            text_masked=PRIVATE_PREVIEW if redacted else mask_text_identifiers(rec.text, test_mode=True, defang_urls=True),
+            text_html_safe=PRIVATE_PREVIEW if redacted else sanitize_public_html(rec.text, test_mode=True, defang_urls=True),
+            indicators=[
+                MaskedIndicatorOut(**mask_indicator(_host_only(i) if redacted else i, defang=True))
+                for i in rec.indicators
+            ],
             cues=masked_cues,
             media_url=media_url,
             meta=RecordMetaOut(
-                content_sha256=meta.get("content_sha256"),
-                text_sha256=meta.get("text_sha256"),
+                # A hash would let anyone confirm a guess at the hidden text
+                content_sha256=None if redacted else meta.get("content_sha256"),
+                text_sha256=None if redacted else meta.get("text_sha256"),
                 submission_count=int(meta.get("submission_count", 1)),
                 created_at=meta.get("created_at"),
                 last_seen_at=meta.get("last_seen_at"),
@@ -591,11 +682,18 @@ class ClueHunterService:
             edges=node_edges,
             link_analyses=link_analyses,
             has_unanalyzed_links=has_unanalyzed_links,
+            analysis_incomplete=bool(meta.get("analysis_incomplete")),
+            redacted=redacted,
+            can_delete=can_delete,
         )
 
     def _to_link_out(self, raw: dict[str, Any] | LinkAnalysisResult, *, cached: bool) -> LinkAnalysisOut:
         data = raw.model_dump() if isinstance(raw, LinkAnalysisResult) else dict(raw)
         data["cached"] = cached
+        for key in ("url_defanged", "final_url_defanged"):
+            if data.get(key):
+                data[key] = _remask_url(str(data[key]))
+        data["redirect_chain_defanged"] = [_remask_url(str(u)) for u in data.get("redirect_chain_defanged") or []]
         return LinkAnalysisOut.model_validate(data)
 
     def _needs_active_upgrade(self, cached_row: dict[str, Any]) -> bool:
@@ -642,13 +740,21 @@ class ClueHunterService:
         use_cache: bool,
         force_refresh: bool,
         persist_to_store: bool,
+        server_funded: bool,
     ) -> tuple[LinkAnalysisOut, bool]:
-        """Return ``(LinkAnalysisOut, analyzed_now)`` using SQLite cache unless missing or refreshed."""
+        """Return ``(LinkAnalysisOut, analyzed_now)`` using SQLite cache unless missing or refreshed.
+
+        ``server_funded`` analyses draw on the daily AI budget. Once it is spent the rule-based verdict is still
+        returned, but not stored, so the link gets a full analysis when the budget resets.
+        """
         canonical, host, digest = normalize_link_target(raw_target)
         if not force_refresh:
             cached_row = self.store.get_link_analysis(digest)
             if cached_row is not None and not self._needs_active_upgrade(cached_row):
                 return self._to_link_out(cached_row, cached=True), False
+
+        if server_funded and sarvam_client is not None and not self.limiter.consume_server_quota():
+            sarvam_client, persist_to_store = None, False
 
         lookup_svc = self.graph_lookup if host.endswith(".example") else self.live_lookup
         result = analyze_link_in_sandbox(
@@ -664,7 +770,8 @@ class ClueHunterService:
             active_runner=self._active_sandbox_runner,
             urlscan_http_client=self._urlscan_http_client,
         )
-        if persist_to_store:
+        # Keep only verdicts the AI took part in, so an outage does not freeze a rule-only answer forever
+        if persist_to_store and (result.ai_analyzed or result.fixture):
             self.store.save_link_analysis(
                 target_sha256=result.target_sha256,
                 normalized_target=result.normalized_target,
@@ -683,6 +790,7 @@ class ClueHunterService:
         use_cache: bool,
         force_refresh: bool = False,
         persist_to_store: bool = True,
+        server_funded: bool = False,
     ) -> tuple[list[LinkAnalysisOut], int, int]:
         """Analyze any unanalyzed links on ``rec`` (or all if ``force_refresh=True``)."""
         targets = extract_link_targets_from_record(rec)
@@ -701,6 +809,7 @@ class ClueHunterService:
                     use_cache=use_cache,
                     force_refresh=force_refresh,
                     persist_to_store=persist_to_store,
+                    server_funded=server_funded,
                 )
                 results.append(item)
                 if ran_now:
@@ -803,8 +912,10 @@ class ClueHunterService:
         source_type: str | None = None,
         confidence: str | None = None,
         campaign_id: str | None = None,
+        viewer: Viewer = ANONYMOUS,
     ) -> tuple[GraphResponse, str]:
         snap = self._get_snapshot()
+        owned = self._owned_ids(viewer)
 
         norm_lang: str | None = None
         if language and language.strip().lower() not in {"all", ""}:
@@ -824,11 +935,9 @@ class ClueHunterService:
         norm_camp = campaign_id.strip().upper() if campaign_id and campaign_id.strip().lower() != "all" else None
 
         filter_sig = f"{norm_lang}|{norm_source}|{norm_conf}|{norm_camp}"
-        etag_full = (
-            snap.etag
-            if not any((norm_lang, norm_source, norm_conf, norm_camp))
-            else f'W/"graph-{hashlib.sha256((snap.etag + filter_sig).encode()).hexdigest()[:20]}"'
-        )
+        # Viewers see different text for the same graph, so what they can read is part of the ETag
+        visible_sig = "all" if viewer.sees_all else ",".join(sorted(owned))
+        etag_full = f'W/"graph-{hashlib.sha256(f"{snap.etag}|{filter_sig}|{visible_sig}".encode()).hexdigest()[:20]}"'
 
         filtered_nodes: list[GraphNodeOut] = []
         included_ids: set[str] = set()
@@ -847,7 +956,10 @@ class ClueHunterService:
             meta = snap.metas.get(rec.id) or {}
             media_meta = self._media_index.get(rec.id) or {}
             media_file = media_meta.get("media_file")
-            preview_full = mask_text_identifiers(rec.text, test_mode=True, defang_urls=True)
+            redacted = not self._can_read(rec, viewer, owned)
+            preview_full = (
+                PRIVATE_PREVIEW if redacted else mask_text_identifiers(rec.text, test_mode=True, defang_urls=True)
+            )
             preview = re.sub(r"\s+", " ", preview_full).strip()
             if len(preview) > 130:
                 preview = preview[:127].rstrip() + "..."
@@ -863,9 +975,13 @@ class ClueHunterService:
                     campaign_possible=camp.possible if camp else False,
                     indicator_count=len(rec.indicators),
                     cue_count=len(rec.cues),
-                    indicators=[MaskedIndicatorOut(**mask_indicator(i, defang=True)) for i in rec.indicators],
+                    indicators=[
+                        MaskedIndicatorOut(**mask_indicator(_host_only(i) if redacted else i, defang=True))
+                        for i in rec.indicators
+                    ],
                     tactics=sorted({c.type for c in rec.cues}),
                     text_preview=preview,
+                    redacted=redacted,
                     media_url=f"/media/{media_file}" if media_file else None,
                     submission_count=int(meta.get("submission_count", 1)),
                     ocr_confidence=meta.get("ocr_confidence"),
@@ -914,12 +1030,13 @@ class ClueHunterService:
         )
         return response, etag_full
 
-    def get_message_detail(self, record_id: str) -> MessageDetailResponse:
+    def get_message_detail(self, record_id: str, *, viewer: Viewer = ANONYMOUS) -> MessageDetailResponse:
         snap = self._get_snapshot()
-        rec = snap.by_id.get(record_id) or snap.by_id.get(record_id.strip().upper())
-        if rec is None:
-            raise NotFoundError(f"Message '{record_id}' not found.")
-        return self._serialize_message_detail(rec, snap=snap)
+        rec = self._find_record(record_id, snap)
+        readable = self._can_read(rec, viewer, self._owned_ids(viewer))
+        return self._serialize_message_detail(
+            rec, snap=snap, redacted=not readable, can_delete=readable and rec.origin == "real"
+        )
 
     def analyze_message_links(
         self,
@@ -929,12 +1046,10 @@ class ClueHunterService:
         force_refresh: bool = False,
         byok_key: str | None = None,
         demo_passcode: str | None = None,
+        viewer: Viewer = ANONYMOUS,
     ) -> MessageLinkAnalysisResponse:
         """Analyze any unanalyzed links on an existing message (or refresh all), caching in SQLite."""
-        snap = self._get_snapshot()
-        rec = snap.by_id.get(record_id) or snap.by_id.get(record_id.strip().upper())
-        if rec is None:
-            raise NotFoundError(f"Message '{record_id}' not found.")
+        rec = self._find_readable_record(record_id, self._get_snapshot(), viewer)
 
         mode = "active_sandbox" if self.settings.active_sandbox_enabled else "passive_sandbox"
         cached_list, has_unanalyzed = self._load_cached_links_for_record(rec)
@@ -957,9 +1072,10 @@ class ClueHunterService:
             links, analyzed_now, cached_reused = self._ensure_links_analyzed_for_record(
                 rec,
                 sarvam_client=client,
-                use_cache=(auth_mode != "byok"),
+                use_cache=(auth_mode != "byok" and rec.origin == "synthetic"),
                 force_refresh=force_refresh,
                 persist_to_store=(auth_mode != "byok"),
+                server_funded=(auth_mode != "byok"),
             )
             return MessageLinkAnalysisResponse(
                 message_id=rec.id,
@@ -1006,13 +1122,14 @@ class ClueHunterService:
                 use_cache=(auth_mode != "byok"),
                 force_refresh=force_refresh,
                 persist_to_store=(auth_mode != "byok"),
+                server_funded=(auth_mode != "byok"),
             )
             return item
         finally:
             if should_close:
                 client.close()
 
-    def check_hash(self, sha256: str) -> HashCheckResponse:
+    def check_hash(self, sha256: str, *, viewer: Viewer = ANONYMOUS) -> HashCheckResponse:
         cleaned = sha256.strip().lower()
         if not SHA256_HEX_RE.match(cleaned):
             raise ValidationErrorAPI("Invalid SHA-256 digest (expected 64 hex characters).")
@@ -1022,7 +1139,8 @@ class ClueHunterService:
         if hit is None:
             hit = self.store.find_by_text_sha256(cleaned)
             tier = "text_sha256"
-        if hit is None:
+        # Never confirm that somebody else privately submitted this content
+        if hit is None or not self._can_read(hit, viewer, self._owned_ids(viewer)):
             return HashCheckResponse(found=False, sha256=cleaned)
 
         snap = self._get_snapshot()
@@ -1051,11 +1169,11 @@ class ClueHunterService:
         force_live: bool = False,
         byok_key: str | None = None,
         demo_passcode: str | None = None,
+        viewer: Viewer = ANONYMOUS,
     ) -> HuntResponse:
         snap = self._get_snapshot()
-        resolved_seed = seed_id if seed_id in snap.by_id else seed_id.strip().upper()
-        if resolved_seed not in snap.by_id:
-            raise NotFoundError(f"Message '{seed_id}' not found.")
+        seed_record = self._find_readable_record(seed_id, snap, viewer)
+        resolved_seed = seed_record.id
 
         canonical_camp = snap.camp_by_msg.get(resolved_seed)
         canonical_camp_id = canonical_camp.id if canonical_camp else None
@@ -1090,7 +1208,7 @@ class ClueHunterService:
                 snap.records,
                 client=client,
                 lookup_service=lookup_svc,
-                use_cache=(auth_mode != "byok"),
+                use_cache=(auth_mode != "byok" and seed_record.origin == "synthetic"),
             )
         except SarvamAPIError as exc:
             raise UpstreamAPIError(f"Sarvam Hunt Agent error: {exc}") from exc
@@ -1255,7 +1373,12 @@ class ClueHunterService:
 
     def get_stix_bundle(self) -> tuple[dict[str, Any], str]:
         snap = self._get_snapshot()
-        return build_stix_bundle(snap.linking, snap.by_id, self.graph_lookup)
+        return build_stix_bundle(
+            snap.linking,
+            snap.by_id,
+            self.graph_lookup,
+            include_user_reports=self.settings.feed_include_user_reports,
+        )
 
     def passive_domain_lookup(self, *, domain: str, client_ip: str) -> PassiveLookupResponse:
         self._enforce_ip_rate_limit(client_ip)
@@ -1291,7 +1414,7 @@ class ClueHunterService:
     def get_user_history(self, user_id: str, *, limit: int = 20) -> UserHistoryResponse:
         """Return masked summaries of messages submitted by a signed-in user."""
         snap = self._get_snapshot()
-        ids = self.store.list_record_ids_for_user(user_id, limit=limit)
+        ids = self.store.list_record_ids_for_owners((f"user:{user_id}",), limit=limit)
         items: list[UserHistoryItemOut] = []
         for mid in ids:
             rec = snap.by_id.get(mid)
@@ -1337,8 +1460,8 @@ class ClueHunterService:
     ) -> AnalyzeResponse:
         if not consent:
             raise ValidationErrorAPI(
-                "Explicit consent is required: confirm that submitted content may be sent to Sarvam AI APIs "
-                "for extraction and deleted immediately after processing.",
+                "Explicit consent is required: confirm that submitted content may be sent to Sarvam AI APIs. "
+                "The uploaded file is not kept; the extracted text is stored privately until you delete it.",
                 code="CONSENT_REQUIRED",
             )
 
@@ -1355,12 +1478,50 @@ class ClueHunterService:
             basic_auth_ok=basic_auth_ok,
             require_auth=True,
         )
+        # Signed-in submissions belong to the account only, so signing out on a shared computer hides them
+        owner_key = (
+            f"user:{session_user.id}"
+            if session_user is not None
+            else self.auth.device_owner_key(norm_device_id) if norm_device_id else None
+        )
+        refund: Callable[[], None] | None = None
         try:
             self._enforce_ip_rate_limit(client_ip)
             quota_remaining: int | None = None
 
+            def _refund_personal_quota() -> None:
+                nonlocal refund, quota_remaining
+                if refund is not None:
+                    refund()
+                    refund = None
+                    quota_remaining = None if quota_remaining is None else quota_remaining + 1
+
+            def _replay(existing: MessageRecord, tier: str) -> AnalyzeResponse:
+                (self.metrics.record_dedup_tier1 if tier == "content_sha256" else self.metrics.record_dedup_tier2)()
+                new_count = self.store.increment_submission(existing.id)
+                if owner_key is not None:
+                    self.store.add_submitter(existing.id, owner_key)
+                self.invalidate_cache()
+                return AnalyzeResponse(
+                    dedup_hit=True,
+                    dedup_tier=tier,  # type: ignore[arg-type]
+                    submission_count=new_count,
+                    auth_mode=auth_mode,  # type: ignore[arg-type]
+                    quota_remaining=quota_remaining,
+                    low_clarity_ocr=low_clarity_ocr,
+                    ocr_warnings=ocr_warnings,
+                    record=self._serialize_message_detail(
+                        existing,
+                        snap=self._get_snapshot(),
+                        can_delete=existing.origin == "real" and owner_key is not None,
+                    ),
+                )
+
+            def _is_incomplete(existing: MessageRecord) -> bool:
+                return bool((self.store.get_record_meta(existing.id) or {}).get("analysis_incomplete"))
+
             def _charge_server_and_user_quota() -> None:
-                nonlocal quota_remaining
+                nonlocal quota_remaining, refund
                 if auth_mode == "byok":
                     return
                 if auth_mode == "guest":
@@ -1381,6 +1542,8 @@ class ClueHunterService:
                             code="GUEST_QUOTA_EXCEEDED",
                         )
                     quota_remaining = rem_guest
+                    if rem_guest is not None:
+                        refund = lambda: self.auth.refund_guest_quota(client_ip=client_ip, device_id=norm_device_id)
                 elif auth_mode == "session" and session_user is not None:
                     allowed_user, rem_user = self.auth.consume_user_weekly_quota(session_user.id)
                     if not allowed_user:
@@ -1391,6 +1554,8 @@ class ClueHunterService:
                             code="WEEKLY_QUOTA_EXCEEDED",
                         )
                     quota_remaining = rem_user
+                    if rem_user is not None:
+                        refund = lambda: self.auth.refund_user_weekly_quota(session_user.id)
                 if not self.limiter.consume_server_quota():
                     raise RateLimitError(
                         "Daily server API budget reached. Provide your own X-Sarvam-Api-Key (BYOK)."
@@ -1405,7 +1570,9 @@ class ClueHunterService:
                 except ValueError as exc:
                     raise ValidationErrorAPI(str(exc)) from exc
 
-            use_disk_cache = auth_mode != "byok"
+            # The Sarvam disk cache would keep a second, undeletable copy of what people submit
+            use_disk_cache = False
+            retry_of: MessageRecord | None = None  # an earlier attempt the AI never finished
             ocr_confidence: float | None = None
             low_clarity_ocr = False
             ocr_warnings: list[str] = []
@@ -1424,24 +1591,15 @@ class ClueHunterService:
 
                 existing = self.store.find_by_content_sha256(content_sha) or self.store.find_by_text_sha256(text_sha)
                 if existing is not None:
-                    self.metrics.record_dedup_tier2()
-                    new_count = self.store.increment_submission(existing.id)
-                    self.invalidate_cache()
-                    snap = self._get_snapshot()
-                    return AnalyzeResponse(
-                        dedup_hit=True,
-                        dedup_tier="text_sha256",
-                        submission_count=new_count,
-                        auth_mode=auth_mode,  # type: ignore[arg-type]
-                        low_clarity_ocr=False,
-                        record=self._serialize_message_detail(existing, snap=snap),
-                    )
+                    if not _is_incomplete(existing):
+                        return _replay(existing, "text_sha256")
+                    retry_of = existing
 
                 _charge_server_and_user_quota()
 
                 extracted_text = raw_text
                 if resolved_lang == "unknown":
-                    resolved_lang = detect_script_language(extracted_text, default="hi-IN")
+                    resolved_lang = detect_message_language(extracted_text)
             else:
                 if upload_filename is None or upload_bytes is None:
                     raise ValidationErrorAPI(f"file upload is required when source_type='{norm_source}'.")
@@ -1472,18 +1630,9 @@ class ClueHunterService:
                 content_sha = compute_bytes_sha256(upload_bytes)
                 existing_file = self.store.find_by_content_sha256(content_sha)
                 if existing_file is not None:
-                    self.metrics.record_dedup_tier1()
-                    new_count = self.store.increment_submission(existing_file.id)
-                    self.invalidate_cache()
-                    snap = self._get_snapshot()
-                    return AnalyzeResponse(
-                        dedup_hit=True,
-                        dedup_tier="content_sha256",
-                        submission_count=new_count,
-                        auth_mode=auth_mode,  # type: ignore[arg-type]
-                        low_clarity_ocr=False,
-                        record=self._serialize_message_detail(existing_file, snap=snap),
-                    )
+                    if not _is_incomplete(existing_file):
+                        return _replay(existing_file, "content_sha256")
+                    retry_of = existing_file
 
                 _charge_server_and_user_quota()
 
@@ -1495,7 +1644,8 @@ class ClueHunterService:
                             doc_lang = "hi-IN" if resolved_lang == "unknown" else resolved_lang
                             parsed = client.parse_document(temp_path, language=doc_lang, use_cache=use_disk_cache)
                             extracted_text = parsed["text"]
-                            resolved_lang = doc_lang
+                            if resolved_lang == "unknown":
+                                resolved_lang = detect_message_language(extracted_text)
                             ocr_confidence = parsed.get("ocr_confidence")
 
                             reported_width = image_width
@@ -1534,9 +1684,9 @@ class ClueHunterService:
                                     try:
                                         resolved_lang = normalize_language_code(str(detected))
                                     except ValueError:
-                                        resolved_lang = detect_script_language(extracted_text, default="hi-IN")
+                                        resolved_lang = detect_message_language(extracted_text)
                                 else:
-                                    resolved_lang = detect_script_language(extracted_text, default="hi-IN")
+                                    resolved_lang = detect_message_language(extracted_text)
                     except ValueError as exc:
                         raise ValidationErrorAPI(str(exc)) from exc
                     except SarvamAPIError as exc:
@@ -1547,30 +1697,25 @@ class ClueHunterService:
                 if text_sha:
                     existing_text = self.store.find_by_text_sha256(text_sha)
                     if existing_text is not None:
-                        self.metrics.record_dedup_tier2()
-                        new_count = self.store.increment_submission(existing_text.id)
-                        self.invalidate_cache()
-                        snap = self._get_snapshot()
-                        return AnalyzeResponse(
-                            dedup_hit=True,
-                            dedup_tier="text_sha256",
-                            submission_count=new_count,
-                            auth_mode=auth_mode,  # type: ignore[arg-type]
-                            low_clarity_ocr=low_clarity_ocr,
-                            ocr_warnings=ocr_warnings,
-                            record=self._serialize_message_detail(existing_text, snap=snap),
-                        )
+                        if not _is_incomplete(existing_text):
+                            return _replay(existing_text, "text_sha256")
+                        retry_of = existing_text
 
             # Novel message -> deterministic regex + fast Sarvam-105B (reasoning_effort="none")
             self.metrics.record_novel_analysis()
             indicators = extract_indicators(extracted_text, test_mode=self.settings.test_mode)
+            cue_meta: dict[str, Any] = {}
             cues = extract_cues(
                 extracted_text,
                 client,
                 use_cache=use_disk_cache,
                 reasoning_effort="none",
+                meta_out=cue_meta,
             )
-            record_id = self._next_user_record_id()
+            cues_failed = bool(cue_meta.get("cues_failed"))
+            if cues_failed:
+                _refund_personal_quota()
+            record_id = retry_of.id if retry_of is not None else self.store.allocate_user_record_id()
             source_typed: SourceType = norm_source  # type: ignore[assignment]
             new_record = MessageRecord(
                 id=record_id,
@@ -1587,26 +1732,35 @@ class ClueHunterService:
                 text_sha256=text_sha,
                 ocr_confidence=ocr_confidence,
                 submitted_by_user_id=session_user.id if session_user is not None else None,
+                analysis_incomplete=cues_failed or not extracted_text.strip(),
             )
+            submission_count = self.store.increment_submission(record_id) if retry_of is not None else 1
+            if owner_key is not None:
+                self.store.add_submitter(record_id, owner_key)
             # Automatically analyze any extracted URLs/domains in sandbox mode for newly submitted messages
+            # (covered by this submission's own quota charge; at most four links)
             self._ensure_links_analyzed_for_record(
                 new_record,
-                sarvam_client=client,
+                sarvam_client=None if cues_failed else client,
                 use_cache=use_disk_cache,
-                persist_to_store=True,
+                persist_to_store=not cues_failed,
             )
             self.invalidate_cache()
             snap = self._get_snapshot()
             return AnalyzeResponse(
                 dedup_hit=False,
                 dedup_tier=None,
-                submission_count=1,
+                submission_count=submission_count,
                 auth_mode=auth_mode,  # type: ignore[arg-type]
                 quota_remaining=quota_remaining,
                 low_clarity_ocr=low_clarity_ocr,
                 ocr_warnings=ocr_warnings,
-                record=self._serialize_message_detail(new_record, snap=snap),
+                record=self._serialize_message_detail(new_record, snap=snap, can_delete=owner_key is not None),
             )
+        except Exception:
+            if refund is not None:
+                refund()
+            raise
         finally:
             if should_close:
                 client.close()

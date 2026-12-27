@@ -157,6 +157,7 @@ class GraphNodeOut(BaseModel):
     indicators: list[MaskedIndicatorOut] = Field(default_factory=list)
     tactics: list[str] = Field(default_factory=list)
     text_preview: str
+    redacted: bool = False
     media_url: str | None = None
     submission_count: int = 1
     ocr_confidence: float | None = None
@@ -299,6 +300,16 @@ class MessageDetailResponse(BaseModel):
     edges: list[GraphEdgeOut]
     link_analyses: list[LinkAnalysisOut] = Field(default_factory=list)
     has_unanalyzed_links: bool = False
+    analysis_incomplete: bool = Field(
+        default=False, description="The AI or text reading failed, so an absence of warnings proves nothing."
+    )
+    redacted: bool = Field(default=False, description="Text is hidden because the viewer did not submit it.")
+    can_delete: bool = False
+
+
+class DeleteResponse(BaseModel):
+    ok: bool = True
+    deleted: bool = Field(..., description="False when someone else also submitted the same message.")
 
 
 class HashCheckResponse(BaseModel):

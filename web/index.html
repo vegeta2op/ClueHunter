@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="ClueHunter — Check suspicious Indian-language messages, analyze links in sandbox mode, and uncover linked scam campaigns.">
   <title>ClueHunter</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
@@ -39,7 +40,7 @@
           </svg>
         </button>
 
-        <a href="/api/auth/google/start" class="btn btn-google btn-sm" id="google-signin-btn">
+        <a href="/api/auth/google/start" class="btn btn-google btn-sm hidden" id="google-signin-btn">
           <svg class="google-icon" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
             <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/>
             <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"/>
@@ -72,7 +73,7 @@
       <section class="simple-header-row">
         <div>
           <h1 class="simple-title">Scam check</h1>
-          <p class="simple-lead">Check a screenshot, call recording or text in any Indian language.</p>
+          <p class="simple-lead">Check a screenshot, call recording or text in English or 10 Indian languages.</p>
         </div>
         <button type="button" class="btn btn-accent-solid hidden" id="btn-check-another">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
@@ -85,8 +86,8 @@
       <div class="simple-split">
         <!-- LEFT COLUMN: Input / Checked Source + Highlighted Extracted Text -->
         <section class="simple-pane simple-pane-left" aria-label="Message input">
-          <div class="underline-tabs" role="radiogroup" aria-label="Input format">
-            <button type="button" class="utab-btn active" data-modality="screenshot">
+          <div class="underline-tabs" role="group" aria-label="Input format">
+            <button type="button" class="utab-btn active" aria-pressed="true" data-modality="screenshot">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
                 <rect x="3" y="4" width="18" height="16" rx="2.5"/>
                 <circle cx="8.5" cy="9.5" r="1.5"/>
@@ -94,13 +95,13 @@
               </svg>
               <span>Screenshot</span>
             </button>
-            <button type="button" class="utab-btn" data-modality="audio">
+            <button type="button" class="utab-btn" aria-pressed="false" data-modality="audio">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
                 <path stroke-linecap="round" d="M4 10v4m4-7v10m4-13v16m4-11v6m4-4v2"/>
               </svg>
               <span>Call audio</span>
             </button>
-            <button type="button" class="utab-btn" data-modality="text">
+            <button type="button" class="utab-btn" aria-pressed="false" data-modality="text">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
                 <path stroke-linecap="round" d="M5 6h14M12 6v13M9 19h6"/>
               </svg>
@@ -131,13 +132,13 @@
               </div>
 
               <div id="field-text-wrap" class="input-block hidden">
-                <textarea id="upload-text" class="clean-textarea" rows="5" placeholder="Paste the SMS, WhatsApp text, or suspicious link here..."></textarea>
+                <textarea id="upload-text" aria-label="Message text" class="clean-textarea" rows="5" placeholder="Paste the SMS, WhatsApp text, or suspicious link here..."></textarea>
               </div>
 
               <div class="simple-action-strip">
                 <label class="consent-inline" id="consent-label">
                   <input type="checkbox" id="upload-consent">
-                  <span>Send to Sarvam AI to read text or speech. Files are deleted right after.</span>
+                  <span>Send to Sarvam AI to read the text or speech. The file is not kept. The text stays private to you until you delete it; masked clues such as domains and phone numbers join the public campaign graph.</span>
                 </label>
                 <div class="submit-row">
                   <select id="upload-language" class="lang-select-compact" aria-label="Message language">
@@ -238,7 +239,7 @@
         <div class="stat-strip" aria-label="Corpus summary">
           <span class="stat-pill" id="stat-messages">40 messages</span>
           <span class="stat-pill" id="stat-campaigns">5 campaigns</span>
-          <span class="stat-pill stat-pill-safe" id="stat-precision">100% precision</span>
+          <span class="stat-pill stat-pill-safe" id="stat-precision" title="Measured on 40 synthetic messages written for this project, not on real traffic">Demo-set precision</span>
         </div>
       </div>
     </section>
@@ -384,7 +385,7 @@
               <h2 class="subcard-title">Sandboxed AI link &amp; domain check</h2>
               <p class="muted-note">Analyze any URL or domain in sandbox mode (static checks, passive RDAP + crt.sh, opt-in isolated redirect unwrapper, and Sarvam-105B AI).</p>
               <form id="passive-lookup-form" class="inline-form">
-                <input type="text" id="passive-domain-input" placeholder="e.g. https://bit.ly/... or sarvam.ai" autocomplete="off" required>
+                <input type="text" id="passive-domain-input" aria-label="URL or domain to analyze" placeholder="e.g. https://bit.ly/... or sarvam.ai" autocomplete="off" required>
                 <button type="submit" class="btn btn-accent-solid btn-sm" id="passive-lookup-btn">Analyze</button>
               </form>
               <div id="passive-lookup-result" class="lookup-result hidden"></div>
@@ -418,14 +419,14 @@
           <button type="button" class="adv-mod-btn" data-modality="text">Text</button>
         </div>
         <div id="adv-file-wrap" class="input-block">
-          <input type="file" id="adv-upload-file" accept=".png,.jpg,.jpeg,.pdf">
+          <input type="file" id="adv-upload-file" aria-label="File to analyze" accept=".png,.jpg,.jpeg,.pdf">
           <label class="consent-inline" id="adv-keep-orig-wrap">
             <input type="checkbox" id="adv-keep-original-cb">
             <span>Keep original resolution (skip automatic JPEG Q82 compression)</span>
           </label>
         </div>
         <div id="adv-text-wrap" class="input-block hidden">
-          <textarea id="adv-upload-text" class="clean-textarea" rows="4" placeholder="Paste message text..."></textarea>
+          <textarea id="adv-upload-text" aria-label="Message text" class="clean-textarea" rows="4" placeholder="Paste message text..."></textarea>
         </div>
         <div class="controls-grid">
           <label class="filter-field">
@@ -443,7 +444,7 @@
         </label>
         <label class="consent-inline">
           <input type="checkbox" id="adv-consent" required>
-          <span>Send to Sarvam AI APIs for extraction and delete immediately after processing.</span>
+          <span>Send to Sarvam AI to read the text or speech. The file is not kept. The text stays private to you until you delete it; masked clues such as domains and phone numbers join the public campaign graph.</span>
         </label>
         <div id="adv-upload-status" class="simple-status hidden"></div>
         <div id="adv-upload-error" class="simple-error hidden"></div>

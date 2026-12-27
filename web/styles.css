@@ -311,6 +311,9 @@ body {
 }
 
 .btn-link:hover { text-decoration: underline; }
+.btn-link-danger { color: var(--signal-strong); }
+.footer-actions { display: flex; flex-wrap: wrap; gap: 16px; }
+.drop-area:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .user-chip {
   display: inline-flex;
@@ -1287,8 +1290,9 @@ body {
 /* ── Tablet & Mobile Responsive (< 920px) ────────────────────────────────── */
 
 @media (max-width: 920px) {
-  .topbar-inner { grid-template-columns: auto auto; padding: 11px 16px; }
-  .view-switcher { grid-column: 1 / -1; justify-self: stretch; }
+  .topbar-inner { grid-template-columns: auto minmax(0, 1fr); padding: 11px 16px; }
+  .view-switcher { grid-column: 1 / -1; justify-self: stretch; order: 3; }
+  .topbar-right { justify-self: end; flex-wrap: wrap; justify-content: flex-end; }
   .simple-shell { padding: 22px 16px 40px; }
   .simple-split { grid-template-columns: 1fr; gap: 28px; }
   .simple-pane-right { padding-left: 0; border-left: 0; padding-top: 24px; border-top: 1px solid var(--border); }
@@ -1299,6 +1303,10 @@ body {
   .cy-canvas { height: 360px; }
   .inspector-panel { min-height: 440px; max-height: none; }
   .footer { padding: 14px 16px 20px; }
+}
+
+@media (max-width: 560px) {
+  .user-name { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

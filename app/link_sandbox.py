@@ -35,11 +35,12 @@ from pydantic import BaseModel, Field, ValidationError
 from app.lookups import (
     LookupService,
     is_ignored_shortener,
+    is_official_domain,
     normalize_lookup_domain,
     validate_domain_for_lookup,
 )
 from app.models import MessageRecord
-from app.report import defang_url, mask_text_identifiers
+from app.report import defang_url, mask_text_identifiers, public_url
 from app.sarvam import SarvamAPIError, SarvamClient, strip_reasoning_and_fences
 
 RiskLevel = Literal["high", "medium", "low"]
@@ -84,29 +85,6 @@ _IMPERSONATION_KEYWORDS: dict[str, str] = {
     "parcel": "Parcel / Delivery",
 }
 
-_OFFICIAL_TRUSTED_ROOTS: frozenset[str] = frozenset(
-    {
-        "sbi.co.in",
-        "onlinesbi.sbi",
-        "hdfcbank.com",
-        "icicibank.com",
-        "axisbank.com",
-        "kotak.com",
-        "rbi.org.in",
-        "uidai.gov.in",
-        "cybercrime.gov.in",
-        "indiapost.gov.in",
-        "irctc.co.in",
-        "npci.org.in",
-        "paytm.com",
-        "phonepe.com",
-        "google.com",
-        "sarvam.ai",
-        "gov.in",
-        "nic.in",
-    }
-)
-
 _SUSPICIOUS_TLDS: frozenset[str] = frozenset(
     {
         "xyz", "top", "click", "tk", "ml", "ga", "cf", "gq", "zip", "mov",
@@ -119,6 +97,44 @@ _PHISHING_ACTION_TOKENS = (
     "unlock", "unblock", "suspend", "disconnect", "clearance", "penalty",
     "fine", "arrest", "warrant", "support-desk", "secure-login", "fast-job",
 )
+
+# Distinctive names that are safe to match anywhere. Short ones ("upi", "sbi", "trai", "axis") also occur
+# inside ordinary words (cupid, training, taxis), so they need the whole token to be made of lure words.
+_DISTINCTIVE_BRANDS = frozenset(
+    {
+        "onlinesbi", "hdfc", "icici", "kotak", "paytm", "phonepe", "uidai", "aadhaar", "irctc", "indiapost",
+        "cybercrime", "bescom", "msedcl", "delhivery", "bluedart",
+    }
+)
+_LURE_AFFIXES = (
+    "my", "the", "net", "e", "m", "in", "india", "bank", "banking", "online", "login", "secure", "security",
+    "app", "apk", "web", "site", "portal", "help", "helpline", "support", "care", "customer", "service",
+    "services", "alert", "alerts", "account", "card", "cards", "credit", "debit", "pay", "payment", "payments",
+    "bill", "bills", "fee", "fees", "tax", "duty", "post", "track", "tracking", "delivery", "courier", "office",
+    "official", "govt", "gov", "new", "now", "free", "win", "offer", "bonus", "cashback", "otp", "pan", "link",
+    "verification", "suspended", "blocked", "refunds", "rewards", "claims", "updates",
+)
+_LURE_TOKEN_RE = re.compile(
+    r"(?:\d|"
+    + "|".join(
+        sorted(
+            (re.escape(w) for w in {*_IMPERSONATION_KEYWORDS, *_PHISHING_ACTION_TOKENS, *_LURE_AFFIXES} if "-" not in w),
+            key=len,
+            reverse=True,
+        )
+    )
+    + r")+"
+)
+
+
+def _mentions_lure_word(text: str, word: str) -> bool:
+    """True if ``word`` is really used in a host/path, not just a coincidental substring."""
+    if "-" in word:
+        return re.search(rf"(?<![a-z0-9]){re.escape(word)}(?![a-z0-9])", text) is not None
+    if word in _DISTINCTIVE_BRANDS:
+        return word in text
+    return any(word in tok and _LURE_TOKEN_RE.fullmatch(tok) for tok in re.findall(r"[a-z0-9]+", text))
+
 
 _DANGEROUS_FILE_EXTS = (".apk", ".xapk", ".exe", ".msi", ".scr", ".bat", ".cmd", ".dmg", ".zip")
 
@@ -263,10 +279,6 @@ def extract_link_targets_from_record(record: MessageRecord, *, max_links: int = 
     return targets
 
 
-def _is_official_trusted_domain(host: str) -> bool:
-    return any(host == root or host.endswith(f".{root}") for root in _OFFICIAL_TRUSTED_ROOTS)
-
-
 def _compute_domain_age_days(registered_at: str | None) -> int | None:
     if not registered_at:
         return None
@@ -336,11 +348,11 @@ def inspect_url_statically(canonical_url: str, host: str) -> dict[str, Any]:
         risk_points += 1
 
     impersonated: str | None = None
-    trusted_root = _is_official_trusted_domain(host_lower)
+    trusted_root = is_official_domain(host_lower)
     if not trusted_root and not is_short:
         combined = f"{host_lower} {path_lower}"
         for kw, brand_label in _IMPERSONATION_KEYWORDS.items():
-            if kw in combined:
+            if _mentions_lure_word(combined, kw):
                 impersonated = brand_label
                 red_flags.append(
                     f"Mentions '{brand_label}' on an unofficial domain ({defang_url(host_lower)})."
@@ -348,7 +360,7 @@ def inspect_url_statically(canonical_url: str, host: str) -> dict[str, Any]:
                 risk_points += 3
                 break
 
-        matched_phish_words = [tok for tok in _PHISHING_ACTION_TOKENS if tok in combined]
+        matched_phish_words = [tok for tok in _PHISHING_ACTION_TOKENS if _mentions_lure_word(combined, tok)]
         if matched_phish_words:
             red_flags.append(
                 f"URL path/domain uses urgent account-action lure keywords ({', '.join(matched_phish_words[:3])})."
@@ -642,7 +654,7 @@ def analyze_link_in_sandbox(
         active_executed = bool(active_result.get("executed"))
         if active_result.get("redirect_chain"):
             redirect_chain_defanged = [
-                defang_url(str(hop.get("url", "")))
+                public_url(str(hop.get("url", "")))
                 for hop in active_result["redirect_chain"]
                 if isinstance(hop, dict) and hop.get("url")
             ]
@@ -787,9 +799,9 @@ def analyze_link_in_sandbox(
         message_has_cues=bool(cues_clean),
     )
 
-    url_defanged = defang_url(canonical_url)
+    url_defanged = public_url(canonical_url)
     domain_defanged = defang_url(host)
-    final_url_defanged = defang_url(final_url) if final_url != canonical_url else None
+    final_url_defanged = public_url(final_url) if final_url != canonical_url else None
     final_domain_defanged = defang_url(final_host) if final_host != host else None
 
     # Step 3: Prompt-injection-fenced Sarvam-105B synthesis (with deterministic floor guardrail!)
@@ -828,7 +840,9 @@ def analyze_link_in_sandbox(
         use_cache=use_cache,
     )
     ai_analyzed = ai_assessment is not None
-    if ai_assessment is None:
+    # Guardrail: Sarvam-105B may raise risk but never lower it below the deterministic floor. When it tries, its
+    # wording ("safe to open") is dropped too, because a page can talk the model into reassuring people.
+    if ai_assessment is None or _RISK_ORDER[ai_assessment.risk_level] < _RISK_ORDER[deterministic_floor]:
         ai_assessment = _fallback_assessment(
             risk_level=deterministic_floor,
             domain_defanged=domain_defanged,
@@ -839,13 +853,6 @@ def analyze_link_in_sandbox(
             red_flags=red_flags,
         )
 
-    # Hard security guardrail: Sarvam-105B may raise risk based on nuance, NEVER downgrade below deterministic floor!
-    final_risk: RiskLevel = (
-        ai_assessment.risk_level
-        if _RISK_ORDER[ai_assessment.risk_level] >= _RISK_ORDER[deterministic_floor]
-        else deterministic_floor
-    )
-
     return LinkAnalysisResult(
         target_sha256=target_sha,
         normalized_target=canonical_url,
@@ -855,7 +862,7 @@ def analyze_link_in_sandbox(
         final_domain_defanged=final_domain_defanged,
         sandbox_mode=sandbox_mode,
         active_sandbox_executed=active_executed,
-        risk_level=final_risk,
+        risk_level=ai_assessment.risk_level,
         deterministic_floor=deterministic_floor,
         verdict_title=mask_text_identifiers(ai_assessment.verdict_title, test_mode=True, defang_urls=True),
         plain_summary=mask_text_identifiers(ai_assessment.plain_summary, test_mode=True, defang_urls=True),

@@ -18,13 +18,14 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from app.auth import DEVICE_COOKIE_NAME, SESSION_COOKIE_NAME, AuthServiceError
+from app.auth import DEVICE_COOKIE_NAME, OAUTH_STATE_COOKIE_NAME, SESSION_COOKIE_NAME, AuthServiceError
 from app.config import Settings
 from app.lookups import LookupService
 from app.sarvam import DOC_AI_MAX_FILE_BYTES, SAARAS_MAX_FILE_BYTES, SarvamClient
 from app.schemas import (
     AnalyzeResponse,
     AuthStateResponse,
+    DeleteResponse,
     ErrorDetail,
     ErrorResponse,
     GraphResponse,
@@ -50,7 +51,7 @@ from app.schemas import (
     WarningResponse,
 )
 from app.security import CSP_POLICY, configure_logger, extract_client_ip, verify_basic_auth_header
-from app.service import ALLOWED_MEDIA_FILENAME_RE, ClueHunterService, ServiceError
+from app.service import ALLOWED_MEDIA_FILENAME_RE, ClueHunterService, ServiceError, Viewer
 from app.storage import ClueStore
 
 _REQUEST_ID_SAFE_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
@@ -67,6 +68,7 @@ _OPENAPI_TAGS = [
 _COMMON_ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
     400: {"model": ErrorResponse, "description": "Invalid input or failed validation"},
     401: {"model": ErrorResponse, "description": "Authentication required (Passcode or BYOK API key)"},
+    403: {"model": ErrorResponse, "description": "The message belongs to someone else"},
     404: {"model": ErrorResponse, "description": "Requested resource not found"},
     429: {"model": ErrorResponse, "description": "Per-IP rate limit or daily server quota exceeded"},
 }
@@ -307,7 +309,7 @@ def create_app(
         api.add_middleware(
             CORSMiddleware,
             allow_origins=cfg.cors_origins,
-            allow_methods=["GET", "POST", "OPTIONS"],
+            allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
             allow_headers=["Content-Type", "X-Demo-Passcode", "X-Sarvam-Api-Key", "X-Device-ID", "X-Request-ID", "If-None-Match"],
             expose_headers=["X-Request-ID", "X-Process-Time-Ms", "ETag", "X-STIX-Version", "X-ClueHunter-Cached"],
         )
@@ -362,7 +364,7 @@ def create_app(
                     "path": request.url.path,
                     "status": 500,
                     "duration_ms": duration_ms,
-                    "client_ip": extract_client_ip(request, trust_proxy_headers=cfg.trust_proxy_headers),
+                    "client_ip": _client_ip(request),
                 },
             )
             resp = _build_error_response(
@@ -386,7 +388,7 @@ def create_app(
                 "path": request.url.path,
                 "status": response.status_code,
                 "duration_ms": duration_ms,
-                "client_ip": extract_client_ip(request, trust_proxy_headers=cfg.trust_proxy_headers),
+                "client_ip": _client_ip(request),
             },
         )
         return response
@@ -450,7 +452,9 @@ def create_app(
         )
 
     def _client_ip(request: Request) -> str:
-        return extract_client_ip(request, trust_proxy_headers=cfg.trust_proxy_headers)
+        return extract_client_ip(
+            request, trust_proxy_headers=cfg.trust_proxy_headers, proxy_hops=cfg.trusted_proxy_hops
+        )
 
     def _is_https(request: Request) -> bool:
         if cfg.cookie_secure:
@@ -480,6 +484,13 @@ def create_app(
             return cookie_dev
         return service.auth.normalize_device_id(header_device_id)
 
+    def _viewer(request: Request, header_device_id: str | None) -> Viewer:
+        return service.viewer_for(
+            user=_current_user(request),
+            device_id=_effective_device_id(request, header_device_id),
+            sees_all=bool(getattr(request.state, "basic_auth_ok", False)),
+        )
+
     # ── Google-Only Account & Session Routes ──────────────────────────────────
 
     @api.get(
@@ -508,13 +519,23 @@ def create_app(
         if _is_https(request) and callback_url.startswith("http://"):
             callback_url = "https://" + callback_url[len("http://") :]
         try:
-            auth_url = service.auth.start_google_oauth(callback_url=callback_url)
+            auth_url, oauth_state = service.auth.start_google_oauth(callback_url=callback_url)
         except AuthServiceError as exc:
             accept = request.headers.get("accept", "")
             if "application/json" in accept and "text/html" not in accept:
                 raise
             return RedirectResponse(url="/?auth_error=google_not_configured", status_code=302)
-        return RedirectResponse(url=auth_url, status_code=302)
+        resp = RedirectResponse(url=auth_url, status_code=302)
+        resp.set_cookie(
+            key=OAUTH_STATE_COOKIE_NAME,
+            value=oauth_state,
+            max_age=600,
+            httponly=True,
+            samesite="lax",
+            secure=_is_https(request),
+            path="/api/auth/google",
+        )
+        return resp
 
     @api.get(
         "/api/auth/google/callback",
@@ -533,7 +554,9 @@ def create_app(
         if not code or not state:
             return RedirectResponse(url="/?auth_error=missing_params", status_code=302)
         try:
-            _, session_token = service.auth.complete_google_oauth(code=code, state=state)
+            _, session_token = service.auth.complete_google_oauth(
+                code=code, state=state, browser_state=request.cookies.get(OAUTH_STATE_COOKIE_NAME)
+            )
         except AuthServiceError as exc:
             accept = request.headers.get("accept", "")
             if "application/json" in accept and "text/html" not in accept:
@@ -542,6 +565,7 @@ def create_app(
 
         resp = RedirectResponse(url="/", status_code=302)
         _set_session_cookie(resp, session_token, request)
+        resp.delete_cookie(key=OAUTH_STATE_COOKIE_NAME, path="/api/auth/google")
         return resp
 
     @api.post(
@@ -587,18 +611,24 @@ def create_app(
     def index_page():
         index_file = cfg.web_dir / "index.html"
         if index_file.is_file():
-            return FileResponse(index_file, media_type="text/html; charset=utf-8")
+            return FileResponse(
+                index_file, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"}
+            )
         return HTMLResponse(_fallback_index_html(), status_code=200)
 
     @api.get("/static/{asset_path:path}", tags=["System"], include_in_schema=False)
-    def serve_static_asset(asset_path: str):
+    def serve_static_asset(asset_path: str, if_none_match: str | None = Header(default=None)):
         if ".." in asset_path or asset_path.startswith("/"):
             raise HTTPException(status_code=404, detail="Static asset not found.")
         base_dir = cfg.web_dir.resolve()
         candidate = (base_dir / asset_path).resolve()
         if not candidate.is_file() or not candidate.is_relative_to(base_dir):
             raise HTTPException(status_code=404, detail="Static asset not found.")
-        return FileResponse(candidate, headers={"Cache-Control": "public, max-age=3600"})
+        # File names carry no version, so browsers must revalidate or a deploy would mix new HTML with old JS
+        resp = FileResponse(candidate, headers={"Cache-Control": "no-cache"}, stat_result=candidate.stat())
+        if _etag_matches(if_none_match, resp.headers["etag"]):
+            return Response(status_code=304, headers={"ETag": resp.headers["etag"], "Cache-Control": "no-cache"})
+        return resp
 
     @api.get("/media/{filename}", tags=["System"], include_in_schema=False)
     def serve_sample_media(filename: str):
@@ -655,19 +685,22 @@ def create_app(
         responses={304: {"description": "Not Modified (ETag matched)"}, 400: _COMMON_ERROR_RESPONSES[400]},
     )
     def api_graph(
+        request: Request,
         language: str | None = Query(default=None),
         source_type: str | None = Query(default=None),
         confidence: str | None = Query(default=None),
         campaign_id: str | None = Query(default=None),
         if_none_match: str | None = Header(default=None),
+        x_device_id: str | None = Header(default=None),
     ) -> Response:
         graph_data, etag = service.get_graph(
             language=language,
             source_type=source_type,
             confidence=confidence,
             campaign_id=campaign_id,
+            viewer=_viewer(request, x_device_id),
         )
-        headers = {"ETag": etag, "Cache-Control": "no-cache"}
+        headers = {"ETag": etag, "Cache-Control": "private, no-cache"}
         if _etag_matches(if_none_match, etag):
             return Response(status_code=304, headers=headers)
         return JSONResponse(content=graph_data.model_dump(), headers=headers)
@@ -679,8 +712,22 @@ def create_app(
         summary="Masked evidence, OCR/ASR text, media URL, cached link analyses, and links for one message",
         responses={404: _COMMON_ERROR_RESPONSES[404]},
     )
-    def api_get_message(record_id: str) -> MessageDetailResponse:
-        return service.get_message_detail(record_id)
+    def api_get_message(
+        record_id: str, request: Request, x_device_id: str | None = Header(default=None)
+    ) -> MessageDetailResponse:
+        return service.get_message_detail(record_id, viewer=_viewer(request, x_device_id))
+
+    @api.delete(
+        "/api/messages/{record_id}",
+        response_model=DeleteResponse,
+        tags=["Investigation"],
+        summary="Delete a message you submitted, including its extracted text",
+        responses={403: _COMMON_ERROR_RESPONSES[403], 404: _COMMON_ERROR_RESPONSES[404]},
+    )
+    def api_delete_message(
+        record_id: str, request: Request, x_device_id: str | None = Header(default=None)
+    ) -> DeleteResponse:
+        return service.delete_submission(record_id, viewer=_viewer(request, x_device_id))
 
     @api.post(
         "/api/messages/{record_id}/analyze-links",
@@ -695,6 +742,7 @@ def create_app(
         body: MessageLinkAnalyzeRequest | None = None,
         x_sarvam_api_key: str | None = Header(default=None),
         x_demo_passcode: str | None = Header(default=None),
+        x_device_id: str | None = Header(default=None),
     ) -> MessageLinkAnalysisResponse:
         return service.analyze_message_links(
             record_id,
@@ -702,6 +750,7 @@ def create_app(
             force_refresh=bool(body.force_refresh) if body is not None else False,
             byok_key=x_sarvam_api_key,
             demo_passcode=x_demo_passcode,
+            viewer=_viewer(request, x_device_id),
         )
 
     @api.post(
@@ -732,8 +781,10 @@ def create_app(
         summary="VirusTotal-style zero-byte SHA-256 deduplication pre-check (<5ms, ₹0)",
         responses={400: _COMMON_ERROR_RESPONSES[400]},
     )
-    def api_check_hash(sha256: str) -> HashCheckResponse:
-        return service.check_hash(sha256)
+    def api_check_hash(
+        sha256: str, request: Request, x_device_id: str | None = Header(default=None)
+    ) -> HashCheckResponse:
+        return service.check_hash(sha256, viewer=_viewer(request, x_device_id))
 
     # ── Hunt Agent & SSE Streaming Routes ─────────────────────────────────────
 
@@ -749,6 +800,7 @@ def create_app(
         request: Request,
         x_sarvam_api_key: str | None = Header(default=None),
         x_demo_passcode: str | None = Header(default=None),
+        x_device_id: str | None = Header(default=None),
     ) -> HuntResponse:
         return service.resolve_hunt(
             body.seed_id.strip(),
@@ -757,6 +809,7 @@ def create_app(
             force_live=body.force_live,
             byok_key=x_sarvam_api_key,
             demo_passcode=x_demo_passcode,
+            viewer=_viewer(request, x_device_id),
         )
 
     @api.get(
@@ -772,6 +825,7 @@ def create_app(
         live_lookups: bool = Query(default=False),
         x_sarvam_api_key: str | None = Header(default=None),
         x_demo_passcode: str | None = Header(default=None),
+        x_device_id: str | None = Header(default=None),
     ) -> StreamingResponse:
         hunt_data = service.resolve_hunt(
             seed.strip(),
@@ -780,6 +834,7 @@ def create_app(
             force_live=False,
             byok_key=x_sarvam_api_key,
             demo_passcode=x_demo_passcode,
+            viewer=_viewer(request, x_device_id),
         )
         dumped = hunt_data.model_dump()
 
@@ -965,8 +1020,9 @@ def create_app(
             device_id=effective_dev,
             basic_auth_ok=bool(getattr(request.state, "basic_auth_ok", False)),
         )
-        # Anchor device ID in HttpOnly cookie so clearing browser localStorage doesn't reset the 3-check guest allowance
-        if result.auth_mode == "guest" and effective_dev and not request.cookies.get(DEVICE_COOKIE_NAME):
+        # Anchor device ID in HttpOnly cookie so clearing browser localStorage neither resets the guest allowance
+        # nor locks people out of their own submissions (EventSource cannot send X-Device-ID at all)
+        if effective_dev and not request.cookies.get(DEVICE_COOKIE_NAME):
             response.set_cookie(
                 key=DEVICE_COOKIE_NAME,
                 value=effective_dev,

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import re
 import secrets
 import uuid
@@ -26,6 +27,7 @@ from app.storage import ClueStore
 
 SESSION_COOKIE_NAME = "cluehunter_session"
 DEVICE_COOKIE_NAME = "cluehunter_device"
+OAUTH_STATE_COOKIE_NAME = "cluehunter_oauth_state"
 DEVICE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{12,64}$")
 
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -124,8 +126,14 @@ class AuthService:
     @staticmethod
     def guest_usage_keys(*, client_ip: str, device_id: str) -> tuple[str, str]:
         dev_key = hashlib.sha256(f"dev:{client_ip}|{device_id}".encode("utf-8")).hexdigest()
-        ip_key = hashlib.sha256(f"ip:{client_ip}".encode("utf-8")).hexdigest()
+        # Indian mobile carriers put thousands of people behind one IP, so its ceiling resets every UTC day
+        today = datetime.now(timezone.utc).date().isoformat()
+        ip_key = hashlib.sha256(f"ip:{client_ip}|{today}".encode("utf-8")).hexdigest()
         return dev_key, ip_key
+
+    @staticmethod
+    def device_owner_key(device_id: str) -> str:
+        return f"dev:{hashlib.sha256(f'owner:{device_id}'.encode('utf-8')).hexdigest()}"
 
     def _effective_guest_ip_cap(self) -> int | None:
         if self.settings.guest_ip_cap is not None:
@@ -139,11 +147,10 @@ class AuthService:
         if dev_limit is None:
             return None
         ip_limit = self._effective_guest_ip_cap()
-        ip_key = hashlib.sha256(f"ip:{client_ip}".encode("utf-8")).hexdigest()
+        dev_key, ip_key = self.guest_usage_keys(client_ip=client_ip, device_id=device_id or "")
         ip_rem = max(0, ip_limit - self.store.get_guest_usage(ip_key)) if ip_limit is not None else dev_limit
         if not device_id:
             return min(dev_limit, ip_rem)
-        dev_key, _ = self.guest_usage_keys(client_ip=client_ip, device_id=device_id)
         dev_rem = max(0, dev_limit - self.store.get_guest_usage(dev_key))
         return min(dev_rem, ip_rem)
 
@@ -161,6 +168,12 @@ class AuthService:
         )
         rem = max(0, dev_limit - used)
         return allowed, rem
+
+    def refund_guest_quota(self, *, client_ip: str, device_id: str) -> None:
+        self.store.refund_guest_usage(*self.guest_usage_keys(client_ip=client_ip, device_id=device_id))
+
+    def refund_user_weekly_quota(self, user_id: str) -> None:
+        self.store.refund_user_weekly_usage(user_id, self.current_iso_week())
 
     def get_auth_state(
         self,
@@ -197,7 +210,8 @@ class AuthService:
 
     # ── Google OAuth 2.0 Authorization Code + PKCE (RFC 7636) ─────────────────
 
-    def start_google_oauth(self, *, callback_url: str) -> str:
+    def start_google_oauth(self, *, callback_url: str) -> tuple[str, str]:
+        """Return ``(google_auth_url, state)``; the caller must also store ``state`` in the browser."""
         if not self.google_oauth_enabled:
             raise AuthServiceError(
                 "Google sign-in is not configured on this server (set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET).",
@@ -226,16 +240,19 @@ class AuthService:
             "access_type": "online",
             "prompt": "select_account",
         }
-        return f"{GOOGLE_AUTH_URL}?{urlencode(params)}"
+        return f"{GOOGLE_AUTH_URL}?{urlencode(params)}", state
 
-    def complete_google_oauth(self, *, code: str, state: str) -> tuple[UserOut, str]:
+    def complete_google_oauth(self, *, code: str, state: str, browser_state: str | None) -> tuple[UserOut, str]:
         if not self.google_oauth_enabled:
             raise AuthServiceError(
                 "Google sign-in is not configured on this server.",
                 status_code=503,
                 code="GOOGLE_OAUTH_NOT_CONFIGURED",
             )
-        saved = self.store.consume_oauth_state(state)
+        # The state must come back to the browser that started sign-in. Otherwise an attacker could send a victim
+        # their own callback link and have the victim submit messages into the attacker's account.
+        same_browser = hmac.compare_digest((browser_state or "").encode("utf-8"), state.encode("utf-8"))
+        saved = self.store.consume_oauth_state(state) if same_browser else None
         if saved is None:
             raise AuthServiceError(
                 "Google sign-in session expired or failed CSRF validation. Please try signing in again.",

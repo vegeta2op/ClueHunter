@@ -5,7 +5,8 @@ Implements docs/PLAN.md Section 5 exactly:
 - Medium: domains share a TLS certificate, OR share a registrar and were registered within 48h
           -> requires a second medium signal OR a matching script (weak) signal.
 - Weak:   same script (matching cues in a similar order) -> never links by itself.
-- Ignored: URL shorteners, shared hosting, common registrars alone -> no effect.
+- Ignored: URL shorteners, official bank/government domains, shared platforms (YouTube, WhatsApp),
+  common registrars alone -> no effect.
 """
 
 from __future__ import annotations
@@ -14,11 +15,12 @@ import re
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from itertools import combinations
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.lookups import LookupService, is_ignored_shortener, normalize_lookup_domain
+from app.lookups import LookupService, is_non_attributable_domain, normalize_lookup_domain
 from app.models import MessageRecord
 
 EvidenceStrength = Literal["strong", "medium", "weak"]
@@ -179,7 +181,7 @@ def _extract_strong_sets(record: MessageRecord) -> dict[str, set[str]]:
             result["phone"].add(ind.value)
         elif ind.type == "domain":
             norm = normalize_lookup_domain(ind.value)
-            if not is_ignored_shortener(norm):
+            if not is_non_attributable_domain(norm):
                 result["domain"].add(norm)
     return result
 
@@ -378,7 +380,7 @@ def _group_campaigns(records: list[MessageRecord], edges: list[LinkEdge]) -> Lin
             langs.add(rec.language)
             seen_inds = {(i.type, i.value) for i in rec.indicators if i.type in {"upi", "phone", "domain"}}
             for pair in seen_inds:
-                if pair[0] == "domain" and is_ignored_shortener(pair[1]):
+                if pair[0] == "domain" and is_non_attributable_domain(pair[1]):
                     continue
                 ind_counts[pair] += 1
             for cue_type in {c.type for c in rec.cues}:
@@ -410,6 +412,36 @@ def _group_campaigns(records: list[MessageRecord], edges: list[LinkEdge]) -> Lin
     return LinkingResult(campaigns=campaigns, edges=edges, unlinked_ids=unlinked)
 
 
+def _candidate_pairs(
+    records: list[MessageRecord],
+    *,
+    rdap_by_domain: dict[str, dict],
+    certs_by_domain: dict[str, dict],
+) -> list[tuple[int, int]]:
+    """Return index pairs that share at least one linkable signal.
+
+    ``evaluate_pair`` can only link messages with a common UPI/phone/domain, certificate, or registrar, so
+    bucketing on those keys gives the same edges as comparing every pair without the quadratic cost.
+    """
+    buckets: dict[tuple[str, str], set[int]] = defaultdict(set)
+    for idx, rec in enumerate(records):
+        for ind_type, values in _extract_strong_sets(rec).items():
+            for value in values:
+                buckets[(ind_type, value)].add(idx)
+                if ind_type != "domain":
+                    continue
+                for cert in (certs_by_domain.get(value) or {}).get("certificates") or []:
+                    if not isinstance(cert, dict) or not cert.get("fingerprint"):
+                        continue
+                    buckets[("cert", str(cert["fingerprint"]))].add(idx)
+                    for san in cert.get("san_domains") or []:
+                        buckets[("domain", normalize_lookup_domain(str(san)))].add(idx)
+                registrar = ((rdap_by_domain.get(value) or {}).get("registrar") or "").strip().lower()
+                if registrar:
+                    buckets[("registrar", registrar)].add(idx)
+    return sorted({pair for members in buckets.values() for pair in combinations(sorted(members), 2)})
+
+
 def link_records(
     records: list[MessageRecord],
     *,
@@ -425,7 +457,7 @@ def link_records(
         for ind in rec.indicators:
             if ind.type == "domain":
                 norm = normalize_lookup_domain(ind.value)
-                if not is_ignored_shortener(norm):
+                if not is_non_attributable_domain(norm):
                     all_domains.add(norm)
 
     def _safe_rdap(dom: str) -> dict:
@@ -458,16 +490,15 @@ def link_records(
 
     ordered = sorted(records, key=lambda r: r.id)
     edges: list[LinkEdge] = []
-    for i in range(len(ordered)):
-        for j in range(i + 1, len(ordered)):
-            edge = evaluate_pair(
-                ordered[i],
-                ordered[j],
-                rdap_by_domain=rdap_by_domain,
-                certs_by_domain=certs_by_domain,
-            )
-            if edge is not None:
-                edges.append(edge)
+    for i, j in _candidate_pairs(ordered, rdap_by_domain=rdap_by_domain, certs_by_domain=certs_by_domain):
+        edge = evaluate_pair(
+            ordered[i],
+            ordered[j],
+            rdap_by_domain=rdap_by_domain,
+            certs_by_domain=certs_by_domain,
+        )
+        if edge is not None:
+            edges.append(edge)
 
     return _group_campaigns(ordered, edges)
 

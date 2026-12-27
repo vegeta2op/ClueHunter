@@ -17,8 +17,9 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.link import LinkingResult
-from app.lookups import LookupService, is_ignored_shortener
+from app.lookups import LookupService, is_non_attributable_domain
 from app.models import MessageRecord
+from app.report import mask_text_identifiers
 
 # Official OASIS STIX 2.1 TLP:CLEAR marking definition UUID
 TLP_CLEAR_MARKING_ID = "marking-definition--613f2e26-407d-48c7-9eca-b8e91df99dc9"
@@ -33,8 +34,14 @@ def build_stix_bundle(
     linking: LinkingResult,
     records_by_id: dict[str, MessageRecord],
     lookup_service: LookupService,
+    *,
+    include_user_reports: bool = False,
 ) -> tuple[dict[str, Any], str]:
-    """Return ``(stix_bundle_dict, weak_etag)`` for all High-confidence campaigns."""
+    """Return ``(stix_bundle_dict, weak_etag)`` for all High-confidence campaigns.
+
+    Anyone can submit two messages naming an innocent website, which is enough to form a High-confidence cluster.
+    Nobody reviews submissions, so they are published only when the operator sets ``include_user_reports``.
+    """
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
     objects: list[dict[str, Any]] = []
     seen_object_ids: set[str] = set()
@@ -76,6 +83,13 @@ def build_stix_bundle(
     for camp in linking.campaigns:
         if camp.confidence != "High" or camp.possible:
             continue
+        publishable = [
+            rec
+            for mid in camp.message_ids
+            if (rec := records_by_id.get(mid)) is not None and (include_user_reports or rec.origin == "synthetic")
+        ]
+        if not publishable:
+            continue
         exported_campaigns += 1
 
         camp_stix_id = _stix_id("campaign", camp.id)
@@ -105,18 +119,18 @@ def build_stix_bundle(
         apk_urls: set[str] = set()
         cert_fps: set[str] = set()
 
-        for mid in camp.message_ids:
-            rec = records_by_id.get(mid)
-            if rec is None:
-                continue
+        for rec in publishable:
             for ind in rec.indicators:
-                if ind.type == "domain" and not is_ignored_shortener(ind.value):
+                if ind.type == "domain" and not is_non_attributable_domain(ind.value):
                     domains.add(ind.value.lower())
                 elif ind.type == "apk_link":
                     host_match = _HOST_RE.search(ind.value)
                     host = host_match.group(1).lower() if host_match else ""
-                    if host and not is_ignored_shortener(host):
-                        apk_urls.add(ind.value)
+                    # Query strings often carry a victim's phone number or tracking ID
+                    clean_url = re.split(r"[?#]", ind.value, maxsplit=1)[0]
+                    has_pii = mask_text_identifiers(clean_url, test_mode=True) != clean_url
+                    if host and not is_non_attributable_domain(host) and not has_pii:
+                        apk_urls.add(clean_url)
 
         for dom in sorted(domains):
             try:
@@ -174,11 +188,13 @@ def build_stix_bundle(
             escaped = apk.replace("'", "\\'")
             _add_indicator("apk_link", apk, f"[url:value = '{escaped}']", "Malicious APK URL")
         for fp in sorted(cert_fps):
-            escaped = fp.replace("'", "\\'")
+            algo, _, digest = fp.partition(":")
+            if algo != "sha256" or not digest.isalnum():
+                continue  # crt.sh row IDs are not a certificate property that STIX consumers can match
             _add_indicator(
                 "tls_cert",
                 fp,
-                f"[x509-certificate:serial_number = '{escaped}']",
+                f"[x509-certificate:hashes.'SHA-256' = '{digest}']",
                 "Observed TLS certificate",
             )
 

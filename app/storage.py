@@ -10,7 +10,7 @@ import threading
 import unicodedata
 from collections import defaultdict
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -33,7 +33,30 @@ CREATE TABLE IF NOT EXISTS messages (
     submission_count INTEGER NOT NULL DEFAULT 1,
     last_seen_at TEXT NOT NULL DEFAULT '',
     ocr_confidence REAL,
-    submitted_by_user_id TEXT
+    submitted_by_user_id TEXT,
+    analysis_incomplete INTEGER NOT NULL DEFAULT 0
+);
+
+-- Who may read a submission in full. Many-to-many because identical messages are deduplicated.
+CREATE TABLE IF NOT EXISTS message_submitters (
+    message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    owner_key TEXT NOT NULL,
+    submitted_at TEXT NOT NULL,
+    PRIMARY KEY (message_id, owner_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_message_submitters_owner
+    ON message_submitters(owner_key, submitted_at);
+
+-- Permanent campaign numbers, so CH-001 keeps meaning the same cluster as reports arrive.
+CREATE TABLE IF NOT EXISTS campaign_labels (
+    message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+    campaign_no INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS counters (
+    name TEXT PRIMARY KEY,
+    value INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS users (
@@ -190,6 +213,10 @@ class ClueStore:
                 ("last_seen_at", "ALTER TABLE messages ADD COLUMN last_seen_at TEXT NOT NULL DEFAULT ''"),
                 ("ocr_confidence", "ALTER TABLE messages ADD COLUMN ocr_confidence REAL"),
                 ("submitted_by_user_id", "ALTER TABLE messages ADD COLUMN submitted_by_user_id TEXT"),
+                (
+                    "analysis_incomplete",
+                    "ALTER TABLE messages ADD COLUMN analysis_incomplete INTEGER NOT NULL DEFAULT 0",
+                ),
             ]
             for col_name, ddl in migrations:
                 if col_name not in cols:
@@ -197,6 +224,15 @@ class ClueStore:
             conn.execute("CREATE INDEX IF NOT EXISTS idx_messages_content_sha256 ON messages(content_sha256)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_messages_text_sha256 ON messages(text_sha256)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_messages_submitted_by_user_id ON messages(submitted_by_user_id)")
+            if "analysis_incomplete" not in cols:
+                # One-time backfill of ownership for rows saved before message_submitters existed
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO message_submitters (message_id, owner_key, submitted_at)
+                    SELECT id, 'user:' || submitted_by_user_id, created_at
+                    FROM messages WHERE submitted_by_user_id IS NOT NULL
+                    """
+                )
 
     def save_record(
         self,
@@ -207,6 +243,7 @@ class ClueStore:
         ocr_confidence: float | None = None,
         submission_count: int = 1,
         submitted_by_user_id: str | None = None,
+        analysis_incomplete: bool = False,
     ) -> None:
         """Insert or replace a MessageRecord with its indicators, cues, and SHA-256 dedup metadata."""
         now = datetime.now(timezone.utc).isoformat()
@@ -221,21 +258,21 @@ class ClueStore:
                 INSERT INTO messages (
                     id, source_type, origin, language, text, created_at,
                     content_sha256, text_sha256, submission_count, last_seen_at,
-                    ocr_confidence, submitted_by_user_id
+                    ocr_confidence, submitted_by_user_id, analysis_incomplete
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     source_type = excluded.source_type,
                     origin = excluded.origin,
                     language = excluded.language,
                     text = excluded.text,
-                    created_at = excluded.created_at,
                     content_sha256 = COALESCE(excluded.content_sha256, messages.content_sha256),
                     text_sha256 = COALESCE(excluded.text_sha256, messages.text_sha256),
                     submission_count = MAX(messages.submission_count, excluded.submission_count),
                     last_seen_at = excluded.last_seen_at,
                     ocr_confidence = COALESCE(excluded.ocr_confidence, messages.ocr_confidence),
-                    submitted_by_user_id = COALESCE(excluded.submitted_by_user_id, messages.submitted_by_user_id)
+                    submitted_by_user_id = COALESCE(excluded.submitted_by_user_id, messages.submitted_by_user_id),
+                    analysis_incomplete = excluded.analysis_incomplete
                 """,
                 (
                     record.id,
@@ -250,6 +287,7 @@ class ClueStore:
                     now,
                     ocr_confidence,
                     submitted_by_user_id,
+                    int(analysis_incomplete),
                 ),
             )
             conn.execute("DELETE FROM indicators WHERE message_id = ?", (record.id,))
@@ -294,7 +332,7 @@ class ClueStore:
             row = conn.execute(
                 """
                 SELECT id, content_sha256, text_sha256, submission_count,
-                       created_at, last_seen_at, ocr_confidence
+                       created_at, last_seen_at, ocr_confidence, analysis_incomplete
                 FROM messages WHERE id = ?
                 """,
                 (record_id,),
@@ -307,7 +345,7 @@ class ClueStore:
             rows = conn.execute(
                 """
                 SELECT id, content_sha256, text_sha256, submission_count,
-                       created_at, last_seen_at, ocr_confidence
+                       created_at, last_seen_at, ocr_confidence, analysis_incomplete
                 FROM messages
                 """
             ).fetchall()
@@ -414,19 +452,105 @@ class ClueStore:
             row = conn.execute("SELECT COUNT(*) AS cnt FROM messages").fetchone()
             return int(row["cnt"])
 
-    def list_record_ids_for_user(self, user_id: str, *, limit: int = 25) -> list[str]:
-        """Return most recent message IDs submitted by a specific signed-in user."""
+    # ── Submission Ownership, ID Allocation & Stable Campaign Numbers ─────────
+
+    def allocate_user_record_id(self) -> str:
+        """Reserve the next ``U-NNN`` ID in SQLite so processes never collide and deleted IDs are not reused."""
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                """
+                SELECT MAX(
+                    COALESCE((SELECT value FROM counters WHERE name = 'user_record'), 0),
+                    COALESCE((SELECT MAX(CAST(SUBSTR(id, 3) AS INTEGER)) FROM messages WHERE id GLOB 'U-[0-9]*'), 0)
+                ) + 1 AS seq
+                """
+            ).fetchone()
+            seq = int(row["seq"])
+            conn.execute(
+                "INSERT INTO counters (name, value) VALUES ('user_record', ?) "
+                "ON CONFLICT(name) DO UPDATE SET value = excluded.value",
+                (seq,),
+            )
+        return f"U-{seq:03d}"
+
+    def add_submitter(self, record_id: str, owner_key: str) -> None:
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO message_submitters (message_id, owner_key, submitted_at) VALUES (?, ?, ?)
+                ON CONFLICT(message_id, owner_key) DO UPDATE SET submitted_at = excluded.submitted_at
+                """,
+                (record_id, owner_key, now),
+            )
+
+    def list_record_ids_for_owners(self, owner_keys: tuple[str, ...], *, limit: int | None = None) -> list[str]:
+        """Return message IDs submitted under any of ``owner_keys``, most recent first."""
+        if not owner_keys:
+            return []
+        placeholders = ",".join("?" for _ in owner_keys)
         with self._connect() as conn:
             rows = conn.execute(
-                """
-                SELECT id FROM messages
-                WHERE submitted_by_user_id = ?
-                ORDER BY last_seen_at DESC, created_at DESC
-                LIMIT ?
+                f"""
+                SELECT message_id, MAX(submitted_at) AS latest FROM message_submitters
+                WHERE owner_key IN ({placeholders})
+                GROUP BY message_id ORDER BY latest DESC LIMIT ?
                 """,
-                (user_id, max(1, int(limit))),
+                (*owner_keys, -1 if limit is None else max(1, int(limit))),
             ).fetchall()
-        return [str(r["id"]) for r in rows]
+        return [str(r["message_id"]) for r in rows]
+
+    def release_submission(self, record_id: str, owner_keys: tuple[str, ...], *, force: bool = False) -> bool:
+        """Drop ownership and delete the message once nobody holds it. Returns True if the row was deleted."""
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.executemany(
+                "DELETE FROM message_submitters WHERE message_id = ? AND owner_key = ?",
+                [(record_id, key) for key in owner_keys],
+            )
+            held = conn.execute(
+                "SELECT 1 FROM message_submitters WHERE message_id = ? LIMIT 1", (record_id,)
+            ).fetchone()
+            if held is not None and not force:
+                return False
+            return conn.execute("DELETE FROM messages WHERE id = ?", (record_id,)).rowcount > 0
+
+    def assign_campaign_numbers(self, components: list[list[str]]) -> list[int]:
+        """Return a permanent number per component, reusing the lowest number its members already hold."""
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            labels = {
+                str(r["message_id"]): int(r["campaign_no"])
+                for r in conn.execute("SELECT message_id, campaign_no FROM campaign_labels").fetchall()
+            }
+            row = conn.execute("SELECT value FROM counters WHERE name = 'campaign'").fetchone()
+            last = int(row["value"]) if row is not None else 0
+            taken: set[int] = set()
+            numbers: list[int] = []
+            changed: list[tuple[str, int]] = []
+            for members in components:
+                known = sorted({labels[m] for m in members if m in labels} - taken)
+                if known:
+                    number = known[0]
+                else:
+                    last += 1
+                    number = last
+                taken.add(number)
+                numbers.append(number)
+                changed.extend((m, number) for m in members if labels.get(m) != number)
+            if changed:
+                conn.executemany(
+                    "INSERT INTO campaign_labels (message_id, campaign_no) VALUES (?, ?) "
+                    "ON CONFLICT(message_id) DO UPDATE SET campaign_no = excluded.campaign_no",
+                    changed,
+                )
+                conn.execute(
+                    "INSERT INTO counters (name, value) VALUES ('campaign', ?) "
+                    "ON CONFLICT(name) DO UPDATE SET value = excluded.value",
+                    (last,),
+                )
+        return numbers
 
     # ── User Accounts, Server-Backed Sessions, OAuth PKCE States & Per-User Quota ──
 
@@ -522,13 +646,14 @@ class ClueStore:
         with self._connect() as conn:
             row = conn.execute(
                 """
-                SELECT u.* FROM sessions s
+                SELECT u.*, s.last_seen_at AS session_seen_at FROM sessions s
                 JOIN users u ON u.id = s.user_id
                 WHERE s.token_sha256 = ? AND s.expires_at > ?
                 """,
                 (token_sha256, now),
             ).fetchone()
-            if row is not None:
+            # Refresh at most hourly so ordinary page reads do not each take SQLite's single write lock
+            if row is not None and str(row["session_seen_at"])[:13] != now[:13]:
                 conn.execute("UPDATE sessions SET last_seen_at = ? WHERE token_sha256 = ?", (now, token_sha256))
         return dict(row) if row is not None else None
 
@@ -560,11 +685,9 @@ class ClueStore:
         now = datetime.now(timezone.utc).isoformat()
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT * FROM oauth_states WHERE state = ? AND expires_at > ?",
+                "DELETE FROM oauth_states WHERE state = ? AND expires_at > ? RETURNING *",
                 (state, now),
             ).fetchone()
-            if row is not None:
-                conn.execute("DELETE FROM oauth_states WHERE state = ?", (state,))
         return dict(row) if row is not None else None
 
     def get_user_weekly_usage(self, user_id: str, usage_week: str) -> int:
@@ -578,6 +701,7 @@ class ClueStore:
     def increment_user_weekly_usage(self, user_id: str, usage_week: str, limit: int) -> tuple[bool, int]:
         """Atomically increment per-user weekly count if below ``limit``. Returns ``(allowed, count)``."""
         with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")  # hold the write lock across check + increment
             row = conn.execute(
                 "SELECT count FROM user_weekly_usage WHERE user_id = ? AND usage_week = ?",
                 (user_id, usage_week),
@@ -596,6 +720,20 @@ class ClueStore:
             )
             return True, new_count
 
+    def refund_user_weekly_usage(self, user_id: str, usage_week: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE user_weekly_usage SET count = count - 1 WHERE user_id = ? AND usage_week = ? AND count > 0",
+                (user_id, usage_week),
+            )
+
+    def refund_guest_usage(self, *keys_sha256: str) -> None:
+        with self._connect() as conn:
+            conn.executemany(
+                "UPDATE guest_device_usage SET count = count - 1 WHERE key_sha256 = ? AND count > 0",
+                [(key,) for key in keys_sha256],
+            )
+
     def get_guest_usage(self, key_sha256: str) -> int:
         with self._connect() as conn:
             row = conn.execute(
@@ -613,8 +751,15 @@ class ClueStore:
         ip_limit: int,
     ) -> tuple[bool, int]:
         """Atomically check & increment BOTH (IP + Device ID) and IP guest quotas in one transaction."""
-        now = datetime.now(timezone.utc).isoformat()
+        now_dt = datetime.now(timezone.utc)
+        now = now_dt.isoformat()
         with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")  # hold the write lock across check + increment
+            # IP counters are keyed per UTC day, so older ones are dead weight
+            conn.execute(
+                "DELETE FROM guest_device_usage WHERE kind = 'ip' AND updated_at < ?",
+                ((now_dt - timedelta(days=2)).isoformat(),),
+            )
             dev_row = conn.execute(
                 "SELECT count FROM guest_device_usage WHERE key_sha256 = ?",
                 (device_key_sha256,),
@@ -684,6 +829,12 @@ class ClueStore:
                     json.dumps(payload, ensure_ascii=False),
                     analyzed_at,
                 ),
+            )
+
+    def delete_link_analyses(self, target_sha256s: list[str]) -> None:
+        with self._connect() as conn:
+            conn.executemany(
+                "DELETE FROM link_analyses WHERE target_sha256 = ?", [(d,) for d in target_sha256s]
             )
 
     def get_link_analysis(self, target_sha256: str) -> dict[str, Any] | None:

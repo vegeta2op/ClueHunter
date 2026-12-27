@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hmac
+import ipaddress
 import json
 import logging
 import re
@@ -181,14 +182,41 @@ def verify_basic_auth_header(
     return user_ok and pass_ok
 
 
-def extract_client_ip(request: Request, *, trust_proxy_headers: bool = True) -> str:
-    """Resolve client IP, optionally trusting the first hop of X-Forwarded-For behind a reverse proxy."""
-    if trust_proxy_headers:
-        xff = request.headers.get("x-forwarded-for", "").strip()
-        if xff:
-            first_hop = xff.split(",")[0].strip()
-            if first_hop:
-                return first_hop
+_INTERNAL_PROXY_NETS = tuple(
+    ipaddress.ip_network(net)
+    for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "100.64.0.0/10", "::1/128", "fc00::/7")
+)
+
+
+def _is_internal_hop(value: str) -> bool:
+    try:
+        addr = ipaddress.ip_address(value)
+    except ValueError:
+        return False
+    return any(addr in net for net in _INTERNAL_PROXY_NETS if net.version == addr.version)
+
+
+def _is_public_ip(value: str) -> bool:
+    try:
+        return ipaddress.ip_address(value).is_global
+    except ValueError:
+        return False
+
+
+def extract_client_ip(request: Request, *, trust_proxy_headers: bool = True, proxy_hops: int | None = None) -> str:
+    """Resolve the client IP behind ``proxy_hops`` trusted reverse proxies.
+
+    Proxies append to X-Forwarded-For, so only entries counted from the right are trustworthy. Anything
+    further left is supplied by the caller and must never decide quotas or rate limits. Unless ``proxy_hops`` is
+    set explicitly, a connection arriving straight from a public address has no proxy and its header is ignored.
+    """
+    peer = request.client.host if request.client else ""
+    if trust_proxy_headers and (proxy_hops is not None or not _is_public_ip(peer)):
+        hops = [h.strip() for h in request.headers.get("x-forwarded-for", "").split(",") if h.strip()]
+        while len(hops) > 1 and _is_internal_hop(hops[-1]):
+            hops.pop()
+        if hops:
+            return hops[-min(proxy_hops or 1, len(hops))]
     if request.client and request.client.host:
         return request.client.host
     return "unknown"

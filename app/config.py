@@ -18,23 +18,20 @@ def _env_bool(name: str, default: bool) -> bool:
 
 
 def _env_optional_int(name: str) -> int | None:
-    raw = os.getenv(name)
-    if raw is None or not raw.strip():
+    """Read an optional limit. A typo must stop startup: treating it as "unset" would silently remove the limit."""
+    # `docker run --env-file` keeps inline comments ("3   # note"), unlike python-dotenv
+    raw = os.getenv(name, "").split("#", 1)[0].strip()
+    if not raw:
         return None
     try:
-        return int(raw.strip())
-    except ValueError:
-        return None
+        return int(raw)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be a whole number, got '{raw}'.") from exc
 
 
 def _env_int(name: str, default: int) -> int:
-    raw = os.getenv(name)
-    if raw is None or not raw.strip():
-        return default
-    try:
-        return int(raw.strip())
-    except ValueError:
-        return default
+    value = _env_optional_int(name)
+    return default if value is None else value
 
 
 def _env_list(name: str) -> list[str]:
@@ -68,6 +65,7 @@ class Settings(BaseModel):
     google_client_secret: str = ""
     google_redirect_uri: str = ""
     active_sandbox_enabled: bool = False
+    feed_include_user_reports: bool = False
     sandbox_proxy_url: str = ""
     urlscan_api_key: str = ""
     session_ttl_days: int = Field(default=14, ge=1, le=90)
@@ -77,6 +75,7 @@ class Settings(BaseModel):
     user_weekly_quota: int | None = Field(default=None, ge=1, le=10_000)
     test_mode: bool = True
     trust_proxy_headers: bool = True
+    trusted_proxy_hops: int | None = Field(default=None, ge=1, le=10)
     cors_origins: list[str] = Field(default_factory=list)
     log_level: str = "INFO"
     json_logs: bool = True
@@ -124,6 +123,7 @@ class Settings(BaseModel):
             google_client_secret=os.getenv("GOOGLE_CLIENT_SECRET", "").strip(),
             google_redirect_uri=os.getenv("GOOGLE_REDIRECT_URI", "").strip(),
             active_sandbox_enabled=_env_bool("CLUEHUNTER_ACTIVE_SANDBOX", False),
+            feed_include_user_reports=_env_bool("CLUEHUNTER_FEED_INCLUDE_USER_REPORTS", False),
             sandbox_proxy_url=os.getenv("CLUEHUNTER_SANDBOX_PROXY", "").strip(),
             urlscan_api_key=os.getenv("URLSCAN_API_KEY", "").strip(),
             session_ttl_days=_env_int("CLUEHUNTER_SESSION_TTL_DAYS", 14),
@@ -133,6 +133,7 @@ class Settings(BaseModel):
             user_weekly_quota=_env_optional_int("CLUEHUNTER_USER_WEEKLY_QUOTA"),
             test_mode=_env_bool("CLUEHUNTER_TEST_MODE", True),
             trust_proxy_headers=_env_bool("CLUEHUNTER_TRUST_PROXY_HEADERS", True),
+            trusted_proxy_hops=_env_optional_int("CLUEHUNTER_TRUSTED_PROXY_HOPS"),
             cors_origins=_env_list("CLUEHUNTER_CORS_ORIGINS"),
             log_level=os.getenv("CLUEHUNTER_LOG_LEVEL", "INFO"),
             json_logs=_env_bool("CLUEHUNTER_JSON_LOGS", True),

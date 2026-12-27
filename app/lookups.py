@@ -37,6 +37,34 @@ IGNORED_URL_SHORTENERS: frozenset[str] = frozenset(
     }
 )
 
+# Genuine bank, government, courier, and utility domains (".bank.in" is restricted to RBI-regulated banks).
+OFFICIAL_ROOTS: frozenset[str] = frozenset(
+    {
+        "bank.in", "gov.in", "nic.in",
+        "sbi.co.in", "onlinesbi.sbi", "bank.sbi", "hdfcbank.com", "icicibank.com", "axisbank.com", "kotak.com",
+        "canarabank.com", "pnbindia.in", "bankofbaroda.in", "unionbankofindia.co.in", "rbi.org.in",
+        "npci.org.in", "paytm.com", "phonepe.com", "irctc.co.in",
+        "delhivery.com", "bluedart.com", "dtdc.in", "dtdc.com",
+        "mahadiscom.in", "bescom.org", "tnebnet.org",
+        "google.com", "sarvam.ai",
+    }
+)
+
+# Platforms used by everybody: two messages mentioning one says nothing about a shared operator.
+SHARED_PLATFORM_ROOTS: frozenset[str] = frozenset(
+    {
+        "wa.me", "whatsapp.com", "t.me", "telegram.me", "telegram.org", "youtube.com", "youtu.be",
+        "facebook.com", "fb.com", "instagram.com", "x.com", "twitter.com", "linkedin.com",
+        "gmail.com", "outlook.com", "yahoo.com", "microsoft.com", "apple.com", "forms.gle", "g.co",
+        "amazon.in", "amazon.com", "flipkart.com", "truecaller.com", "zoom.us", "github.com",
+    }
+)
+
+# Google hosts where anybody can publish a page, so "google.com" is no evidence of safety there.
+USER_CONTENT_HOSTS: frozenset[str] = frozenset(
+    {"sites.google.com", "docs.google.com", "drive.google.com", "script.google.com", "forms.gle"}
+)
+
 _DOMAIN_RE = re.compile(
     r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$"
 )
@@ -52,6 +80,21 @@ def normalize_lookup_domain(domain: str) -> str:
 
 def is_ignored_shortener(domain: str) -> bool:
     return normalize_lookup_domain(domain) in IGNORED_URL_SHORTENERS
+
+
+def _under(host: str, roots: frozenset[str]) -> bool:
+    return any(host == root or host.endswith(f".{root}") for root in roots)
+
+
+def is_official_domain(domain: str) -> bool:
+    host = normalize_lookup_domain(domain)
+    return _under(host, OFFICIAL_ROOTS) and not _under(host, USER_CONTENT_HOSTS)
+
+
+def is_non_attributable_domain(domain: str) -> bool:
+    """True when sharing ``domain`` cannot show that two messages come from the same scammer."""
+    host = normalize_lookup_domain(domain)
+    return is_ignored_shortener(host) or _under(host, OFFICIAL_ROOTS) or _under(host, SHARED_PLATFORM_ROOTS)
 
 
 def validate_domain_for_lookup(domain: str) -> str:

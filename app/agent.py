@@ -28,7 +28,7 @@ from app.link import (
     evaluate_pair,
     link_records,
 )
-from app.lookups import LookupService, is_ignored_shortener, normalize_lookup_domain
+from app.lookups import LookupService, is_non_attributable_domain, normalize_lookup_domain
 from app.models import MessageRecord
 from app.sarvam import SarvamAPIError, SarvamClient, strip_reasoning_and_fences
 from app.storage import ClueStore
@@ -143,7 +143,7 @@ def _allowed_arguments_from_records(records: list[MessageRecord]) -> dict[str, s
             norm_val = ind.value.lower() if ind.type in {"upi", "domain"} else ind.value
             if ind.type == "domain":
                 norm_val = normalize_lookup_domain(ind.value)
-                if is_ignored_shortener(norm_val):
+                if is_non_attributable_domain(norm_val):
                     continue
                 domains.add(norm_val)
                 feed_targets.add(norm_val)
@@ -210,7 +210,7 @@ def _build_turn_prompt(
 ) -> str:
     discovered_summary = []
     for rec in discovered:
-        inds = [f"{i.type}:{i.value}" for i in rec.indicators if not (i.type == "domain" and is_ignored_shortener(i.value))]
+        inds = [f"{i.type}:{i.value}" for i in rec.indicators if not (i.type == "domain" and is_non_attributable_domain(i.value))]
         cues = [f"{c.type}({c.target})" if c.target else c.type for c in rec.cues]
         discovered_summary.append(
             {
@@ -295,7 +295,7 @@ def run_hunt(
         for ind in rec.indicators:
             if ind.type == "domain":
                 dom = normalize_lookup_domain(ind.value)
-                if not is_ignored_shortener(dom):
+                if not is_non_attributable_domain(dom):
                     corpus_by_domain.setdefault(dom, []).append(rec.id)
 
     for step_num in range(1, max_steps + 1):

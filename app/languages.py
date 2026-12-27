@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 
@@ -131,6 +132,23 @@ def detect_script_language(text: str, *, default: str = "en-IN") -> str:
     if not counts:
         return default
     return max(counts.items(), key=lambda item: item[1])[0]
+
+
+# Common romanized Hindi words that do not double as English words.
+_HINGLISH_WORDS = frozenset(
+    "aap aapka aapke aapki apka apke apki hai hain ho hoga hogi jayega jaega jayegi raha rahi rahe karo kare karein "
+    "karen kijiye kariye turant abhi nahi nahin mat ke ki ka ko se mein liye bhej bhejo bheje bhejein wala wale "
+    "paisa paise rupaye khata khate bijli kal aaj kripya warna varna band chalu jaldi sirf yeh kya".split()
+)
+
+
+def detect_message_language(text: str) -> str:
+    """Detect language from script, separating romanized Hindi (Hinglish) from English for Latin text."""
+    by_script = detect_script_language(text, default="")
+    if by_script:
+        return by_script
+    hits = sum(word in _HINGLISH_WORDS for word in re.findall(r"[a-z]+", text.lower()))
+    return "hi-IN" if hits >= 2 else "en-IN"
 
 
 def list_indian_language_codes() -> list[str]:

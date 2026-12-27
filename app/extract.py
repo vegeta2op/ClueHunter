@@ -15,7 +15,7 @@ from urllib.parse import urlparse
 
 from pydantic import ValidationError
 
-from app.languages import detect_script_language, normalize_language_code
+from app.languages import detect_message_language, normalize_language_code
 from app.models import Cue, CueExtractionResponse, Indicator, MessageRecord, OriginType, SourceType
 from app.sarvam import SarvamAPIError, SarvamClient, strip_reasoning_and_fences
 
@@ -338,12 +338,16 @@ def extract_cues(
     use_cache: bool = True,
     max_tokens: int = 4096,
     reasoning_effort: str | None = "low",
+    meta_out: dict[str, Any] | None = None,
 ) -> list[Cue]:
     """Extract grounded social-engineering cues using Sarvam-105B.
 
     Follows docs/PLAN.md Section 3: ask for JSON, validate with Pydantic, retry once,
-    then fall back to empty cues (preserving regex indicators).
+    then fall back to empty cues (preserving regex indicators). ``meta_out["cues_failed"]`` separates
+    "the AI found nothing" from "the AI never answered", which must not be shown as a clean result.
     """
+    if meta_out is not None:
+        meta_out["cues_failed"] = False
     if not text.strip():
         return []
 
@@ -397,12 +401,16 @@ def extract_cues(
             continue
         except SarvamAPIError as exc:
             print(f"[warn] Sarvam-105B cue extraction failed; falling back to regex-only: {exc}", file=sys.stderr)
+            if meta_out is not None:
+                meta_out["cues_failed"] = True
             return []
 
     print(
         f"[warn] Sarvam-105B returned invalid JSON after retry ({last_error}); falling back to regex-only.",
         file=sys.stderr,
     )
+    if meta_out is not None:
+        meta_out["cues_failed"] = True
     return []
 
 
@@ -457,15 +465,15 @@ def extract_message_record(
             try:
                 resolved_lang = normalize_language_code(str(detected))
             except ValueError:
-                resolved_lang = detect_script_language(extracted_text, default="hi-IN")
+                resolved_lang = detect_message_language(extracted_text)
         elif resolved_lang == "unknown":
-            resolved_lang = detect_script_language(extracted_text, default="hi-IN")
+            resolved_lang = detect_message_language(extracted_text)
     elif source_type == "text":
         if text is None:
             raise ValueError("text is required when source_type='text'")
         extracted_text = text
         if resolved_lang == "unknown":
-            resolved_lang = detect_script_language(extracted_text, default="hi-IN")
+            resolved_lang = detect_message_language(extracted_text)
         sarvam = client
     else:
         raise ValueError(f"Unsupported source_type: {source_type}")

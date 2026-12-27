@@ -61,8 +61,13 @@
     deviceId: null,
     auth: null,
     overview: null,
-    graph: null,
+    graph: null, // what the Advanced View currently shows (may be filtered)
+    fullGraph: null, // unfiltered copy, used for the ETag and for campaign sizes in Simple View
     graphEtag: null,
+    graphRequest: 0,
+    advancedReady: false,
+    activeInspectId: null,
+    fileRequest: 0,
     cy: null,
     activeEventSource: null,
     selectedModality: "screenshot",
@@ -74,6 +79,7 @@
     activeSimpleLocalThumb: null,
     activeSimpleLocalMeta: null,
     linkAnalyzeInFlight: new Set(),
+    modalOpener: null,
     lastWarningPacket: "",
     activeAudioUrl: null,
     simpleWarningLang: "hi-IN",
@@ -302,6 +308,7 @@
 
     if (!isSimple) {
       requestAnimationFrame(() => {
+        ensureAdvancedReady(focusRecordId);
         if (state.graph && !state.cy) renderCytoscape(state.graph);
         else if (state.cy) {
           state.cy.resize();
@@ -320,6 +327,14 @@
         }
       });
     }
+  }
+
+  /** Load the Advanced View's default panels once, the first time somebody actually opens it. */
+  function ensureAdvancedReady(focusRecordId = null) {
+    if (state.advancedReady || !state.fullGraph) return;
+    state.advancedReady = true;
+    if (!focusRecordId) inspectNode("S-001");
+    loadCampaignWarning();
   }
 
   function switchTab(tabName) {
@@ -403,7 +418,7 @@
         quotaPill.classList.add("hidden");
       }
     } else {
-      signInBtn.classList.remove("hidden");
+      signInBtn.classList.toggle("hidden", !auth.google_oauth_enabled);
       userChip.classList.add("hidden");
       if (auth.guest_quota_limit !== null && auth.guest_quota_limit !== undefined) {
         quotaPill.textContent = `${auth.guest_quota_remaining} / ${auth.guest_quota_limit} free left`;
@@ -467,7 +482,7 @@
     document.getElementById("stat-campaigns").textContent = `${data.counts.campaigns} campaigns`;
     if (data.eval_summary && data.eval_summary.cluehunter && data.eval_summary.cluehunter.metrics) {
       const prec = Math.round(data.eval_summary.cluehunter.metrics.precision * 100);
-      document.getElementById("stat-precision").textContent = `${prec}% precision`;
+      document.getElementById("stat-precision").textContent = `${prec}% precision on synthetic set`;
     }
 
     const filterLang = document.getElementById("filter-language");
@@ -521,6 +536,14 @@
 
   // ── Simple View: Reset to Fresh Check vs. Two-Column Verdict ──────────────
 
+  function markActiveModality(modality) {
+    document.querySelectorAll(".utab-btn").forEach((btn) => {
+      const isActive = btn.dataset.modality === modality;
+      btn.classList.toggle("active", isActive);
+      btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+    });
+  }
+
   function resetSimpleToComposer(targetModality = null) {
     state.activeSimpleRecordId = null;
     if (state.activeSimpleLocalThumb) {
@@ -548,9 +571,7 @@
     clearNode(sourceWrap);
 
     // Sync underline tab indicator to match the active message's modality
-    document.querySelectorAll(".utab-btn").forEach((b) => {
-      b.classList.toggle("active", b.dataset.modality === msg.source_type);
-    });
+    markActiveModality(msg.source_type);
 
     // Optional media header (screenshot thumb or audio player)
     const imgSrc = msg.media_url && msg.source_type === "screenshot" ? msg.media_url : state.activeSimpleLocalThumb;
@@ -637,12 +658,45 @@
     sourceWrap.appendChild(langRow);
   }
 
-  function renderSimpleVerdictBody(msg, uploadExtra, container) {
+  /** Two-click delete button for a message the viewer submitted (no blocking confirm dialog). */
+  function buildDeleteButton(msg, onDone) {
+    const btn = el("button", "btn-link btn-link-danger", "Delete this check");
+    btn.type = "button";
+    let armed = false;
+    btn.addEventListener("click", async () => {
+      if (!armed) {
+        armed = true;
+        btn.textContent = "Click again to delete permanently";
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = "Deleting...";
+      try {
+        const { data } = await apiJson(`/api/messages/${encodeURIComponent(msg.id)}`, { method: "DELETE" });
+        await loadGraph(true);
+        await loadAuthState();
+        onDone();
+        showAuthNotice(
+          data.deleted
+            ? `${msg.id} and its text were deleted.`
+            : `${msg.id} was removed from your checks. Someone else sent the same message, so their copy stays.`
+        );
+      } catch (err) {
+        armed = false;
+        btn.disabled = false;
+        btn.textContent = `Could not delete (${err.message}). Try again`;
+      }
+    });
+    return btn;
+  }
+
+  /** `linkCheckFailed` is set once a pending link analysis has failed, so the page never waits forever. */
+  function renderSimpleVerdictBody(msg, uploadExtra, container, { linkCheckFailed = false } = {}) {
     clearNode(container);
 
     const campObj =
-      msg.campaign_id && state.graph
-        ? state.graph.campaigns.find((c) => c.id === msg.campaign_id)
+      msg.campaign_id && state.fullGraph
+        ? state.fullGraph.campaigns.find((c) => c.id === msg.campaign_id)
         : null;
     const campSize = campObj ? campObj.size : msg.edges.length + 1;
     const links = msg.link_analyses || [];
@@ -692,6 +746,17 @@
       actionLead =
         (riskyLinks[0] && riskyLinks[0].recommended_action) ||
         "Don't open the link or share OTPs. Check your status inside the official app instead.";
+    } else if (msg.analysis_incomplete) {
+      // Finding nothing because the check broke is not the same as finding nothing
+      tier = "caution";
+      headline = "We couldn't finish checking this";
+      subline = "Not a safe result";
+      actionLead = "Treat this message as suspicious for now. Submit it again in a few minutes to retry.";
+    } else if (msg.has_unanalyzed_links) {
+      tier = "caution";
+      headline = linkCheckFailed ? "We couldn't check the link" : "Still checking the link";
+      subline = linkCheckFailed ? "Not a safe result" : "The wording looks fine so far";
+      actionLead = "Don't open the link until the check is complete.";
     }
 
     const hero = el("div", "verdict-hero");
@@ -763,15 +828,38 @@
       ul.appendChild(li);
     });
 
-    // Live sandbox spinner row when an existing/old message has links not analyzed yet
+    if (msg.analysis_incomplete) {
+      const li = el("li", "signal-row");
+      const ic = el("span", "signal-icon signal-icon-caution");
+      ic.appendChild(createIcon("alert", 21));
+      li.appendChild(ic);
+      const body = el("div", "signal-body");
+      body.appendChild(el("div", "signal-title", "Wording check did not run"));
+      const reason = (msg.text_masked || "").trim()
+        ? "The AI service did not answer, so pressure and impersonation tactics were not checked."
+        : "No readable text or speech was found. Try a clearer screenshot or recording.";
+      body.appendChild(el("p", "signal-desc", reason));
+      li.appendChild(body);
+      ul.appendChild(li);
+    }
+
+    // Live sandbox status row when a message has links not analyzed yet
     if (msg.has_unanalyzed_links) {
       const li = el("li", "signal-row");
-      const ic = el("span", "signal-icon signal-icon-accent");
+      const ic = el("span", `signal-icon signal-icon-${linkCheckFailed ? "caution" : "accent"}`);
       ic.appendChild(createIcon("link", 21));
       li.appendChild(ic);
       const body = el("div", "signal-body");
-      body.appendChild(el("div", "signal-title", "Analyzing link in sandbox..."));
-      body.appendChild(el("p", "signal-desc", "Checking URL patterns, domain records, and AI risk signals safely."));
+      body.appendChild(el("div", "signal-title", linkCheckFailed ? "Link check failed" : "Analyzing link in sandbox..."));
+      body.appendChild(
+        el(
+          "p",
+          "signal-desc",
+          linkCheckFailed
+            ? "The link could not be analyzed right now, so it may still be dangerous."
+            : "Checking URL patterns, domain records, and AI risk signals safely."
+        )
+      );
       li.appendChild(body);
       ul.appendChild(li);
     }
@@ -885,7 +973,7 @@
     const footerRow = el("div", "verdict-footer-row");
     const metaNote =
       uploadExtra && uploadExtra.dedup_hit
-        ? "Matched saved check (0 quota used)"
+        ? `Report ID · ${msg.id} · Matched saved check (0 quota used)`
         : msg.origin === "synthetic"
           ? `Example · ${msg.id}`
           : `Report ID · ${msg.id}`;
@@ -894,7 +982,10 @@
     const openAdv = el("button", "btn-link", "Open graph & full evidence →");
     openAdv.type = "button";
     openAdv.addEventListener("click", () => switchView("advanced", { focusRecordId: msg.id }));
-    footerRow.appendChild(openAdv);
+    const footerActions = el("div", "footer-actions");
+    if (msg.can_delete) footerActions.appendChild(buildDeleteButton(msg, () => resetSimpleToComposer("screenshot")));
+    footerActions.appendChild(openAdv);
+    footerRow.appendChild(footerActions);
     container.appendChild(footerRow);
 
     // Sync left column text highlighting with computed danger tier
@@ -904,21 +995,31 @@
   async function triggerLazyLinkAnalysis(recordId, { fromView = "simple", uploadExtra = null, forceRefresh = false } = {}) {
     if (state.linkAnalyzeInFlight.has(recordId)) return;
     state.linkAnalyzeInFlight.add(recordId);
+    const isCurrent = () => (fromView === "simple" ? state.activeSimpleRecordId : state.activeInspectId) === recordId;
+    const show = (msg, linkCheckFailed) => {
+      if (!isCurrent()) return;
+      if (fromView === "simple") {
+        renderSimpleVerdictBody(msg, uploadExtra, document.getElementById("simple-verdict-content"), { linkCheckFailed });
+      } else {
+        renderNodeDetail(msg, uploadExtra, { linkCheckFailed });
+      }
+    };
     try {
-      await apiJson(`/api/messages/${encodeURIComponent(recordId)}/analyze-links`, {
+      const { data: result } = await apiJson(`/api/messages/${encodeURIComponent(recordId)}/analyze-links`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ force_refresh: forceRefresh }),
       });
-      if (fromView === "simple" && state.activeSimpleRecordId === recordId) {
-        const { data: refreshed } = await apiJson(`/api/messages/${encodeURIComponent(recordId)}`);
-        renderSimpleVerdictBody(refreshed, uploadExtra, document.getElementById("simple-verdict-content"));
-      } else if (fromView === "advanced") {
-        const { data: refreshed } = await apiJson(`/api/messages/${encodeURIComponent(recordId)}`);
-        renderNodeDetail(refreshed, uploadExtra);
-      }
+      const { data: refreshed } = await apiJson(`/api/messages/${encodeURIComponent(recordId)}`);
+      // Rule-only verdicts are not stored, so take the links from this response instead of the stored message
+      show({ ...refreshed, link_analyses: result.links, has_unanalyzed_links: false }, false);
     } catch (_) {
-      // Non-fatal: verdict already displays message cues cleanly
+      try {
+        const { data: unchanged } = await apiJson(`/api/messages/${encodeURIComponent(recordId)}`);
+        show(unchanged, true);
+      } catch (_err) {
+        if (isCurrent()) showAuthNotice("Could not check the link. Check your connection and try again.");
+      }
     } finally {
       state.linkAnalyzeInFlight.delete(recordId);
     }
@@ -949,6 +1050,7 @@
 
     try {
       const { data: msg } = await apiJson(`/api/messages/${encodeURIComponent(recordId)}`);
+      if (state.activeSimpleRecordId !== recordId) return; // a newer choice replaced this one
       renderSimpleVerdictBody(msg, uploadExtra, container);
 
       // Automatically analyze unanalyzed links on existing/old messages in sandbox mode!
@@ -956,6 +1058,7 @@
         triggerLazyLinkAnalysis(msg.id, { fromView: "simple", uploadExtra });
       }
     } catch (err) {
+      if (state.activeSimpleRecordId !== recordId) return;
       clearNode(container);
       container.appendChild(el("div", "simple-error", `Could not load result: ${err.message}`));
     }
@@ -979,15 +1082,21 @@
     const headers = {};
     if (!forceRefresh && !qs && state.graphEtag) headers["If-None-Match"] = state.graphEtag;
 
-    const { status, data, headers: respHeaders } = await apiJson(url, { headers });
-    if (status === 304 && state.graph) return state.graph;
+    const request = (state.graphRequest += 1);
+    const { status, data: fresh, headers: respHeaders } = await apiJson(url, { headers });
+    if (request !== state.graphRequest) return state.graph; // filters changed again while this was loading
+    const data = status === 304 ? state.fullGraph : fresh;
 
     state.graph = data;
-    if (!qs) {
+    if (!qs && status !== 304) {
+      state.fullGraph = data;
       state.graphEtag = respHeaders.get("etag") || data.etag || null;
       populateDynamicSelectors(data);
       document.getElementById("stat-messages").textContent = `${data.total_nodes} messages`;
       document.getElementById("stat-campaigns").textContent = `${data.campaigns.length} campaigns`;
+      document.getElementById("demo-badge").textContent = data.nodes.some((n) => n.origin === "real")
+        ? "DEMO DATA + USER REPORTS"
+        : "SYNTHETIC DEMO DATA";
     }
 
     if (state.view === "advanced" || state.cy) renderCytoscape(data);
@@ -1161,12 +1270,14 @@
   // ── Advanced Node & Edge Inspector ────────────────────────────────────────
 
   async function inspectNode(recordId, uploadExtra = null) {
+    state.activeInspectId = recordId;
     switchTab("evidence");
     const container = document.getElementById("evidence-content");
     clearNode(container);
     container.appendChild(el("div", "empty-state", `Loading ${recordId}...`));
     try {
       const { data: msg } = await apiJson(`/api/messages/${encodeURIComponent(recordId)}`);
+      if (state.activeInspectId !== recordId) return;
       renderNodeDetail(msg, uploadExtra);
       if (msg.campaign_id) {
         const warnSelect = document.getElementById("warn-campaign");
@@ -1180,12 +1291,13 @@
         triggerLazyLinkAnalysis(msg.id, { fromView: "advanced", uploadExtra });
       }
     } catch (err) {
+      if (state.activeInspectId !== recordId) return;
       clearNode(container);
       container.appendChild(el("div", "simple-error", `Failed to load ${recordId}: ${err.message}`));
     }
   }
 
-  function renderNodeDetail(msg, uploadExtra) {
+  function renderNodeDetail(msg, uploadExtra, { linkCheckFailed = false } = {}) {
     const container = document.getElementById("evidence-content");
     clearNode(container);
 
@@ -1209,6 +1321,12 @@
     }
     header.appendChild(badges);
     container.appendChild(header);
+
+    if (msg.analysis_incomplete) {
+      container.appendChild(
+        el("div", "callout-warn", "Analysis incomplete: the AI or text reading failed, so missing cues prove nothing. Submit it again to retry.")
+      );
+    }
 
     if (uploadExtra && uploadExtra.dedup_hit) {
       container.appendChild(
@@ -1245,7 +1363,7 @@
 
     // Sandboxed AI Link Analysis section
     const hasLinkIndicators = (msg.indicators || []).some((i) => ["url", "apk_link", "domain"].includes(i.type));
-    if (hasLinkIndicators || (msg.link_analyses && msg.link_analyses.length)) {
+    if (!msg.redacted && (hasLinkIndicators || (msg.link_analyses && msg.link_analyses.length))) {
       const lRow = el("div", "section-label-row");
       lRow.appendChild(el("div", "section-label", `Sandboxed link analysis (${(msg.link_analyses || []).length})`));
       const reBtn = el("button", "btn-link", msg.has_unanalyzed_links ? "Analyze now" : "Re-check");
@@ -1260,7 +1378,15 @@
       const lkList = el("div", "evidence-list");
       (msg.link_analyses || []).forEach((lk) => lkList.appendChild(buildLinkSandboxCard(lk)));
       if (msg.has_unanalyzed_links) {
-        lkList.appendChild(el("p", "muted-note", "Running sandboxed AI analysis for unanalyzed link(s)..."));
+        lkList.appendChild(
+          el(
+            "p",
+            "muted-note",
+            linkCheckFailed
+              ? "Link check failed, so treat these links as unsafe. Use Analyze now to retry."
+              : "Running sandboxed AI analysis for unanalyzed link(s)..."
+          )
+        );
       }
       container.appendChild(lkList);
     }
@@ -1288,7 +1414,7 @@
         row.appendChild(el("span", "badge badge-accent", cue.type.replace(/_/g, " ")));
         if (cue.target) row.appendChild(el("span", "badge badge-muted", `target: ${cue.target}`));
         li.appendChild(row);
-        li.appendChild(el("span", "cue-quote", `"${cue.quote}"`));
+        if (cue.quote) li.appendChild(el("span", "cue-quote", `"${cue.quote}"`));
         cueList.appendChild(li);
       });
       container.appendChild(cueList);
@@ -1320,7 +1446,8 @@
     const huntBtn = el("button", "btn btn-accent-solid btn-sm", `Hunt from ${msg.id}`);
     huntBtn.type = "button";
     huntBtn.addEventListener("click", () => startHuntStream(msg.id));
-    actionRow.appendChild(huntBtn);
+    if (!msg.redacted) actionRow.appendChild(huntBtn);
+    if (msg.can_delete) actionRow.appendChild(buildDeleteButton(msg, () => inspectNode("S-001")));
     container.appendChild(actionRow);
 
     if (msg.meta) {
@@ -1333,6 +1460,7 @@
   }
 
   function inspectEdge(edge) {
+    state.activeInspectId = null;
     switchTab("evidence");
     const container = document.getElementById("evidence-content");
     clearNode(container);
@@ -1428,8 +1556,10 @@
     setStatusBanner(`Hunting from ${seedId}...`);
     const es = new EventSource(`/api/hunt/stream?seed=${encodeURIComponent(seedId)}&delay_ms=220`);
     state.activeEventSource = es;
+    let started = false;
 
     es.addEventListener("start", (evt) => {
+      started = true;
       const payload = JSON.parse(evt.data);
       setStatusBanner(`Hunt started from ${payload.seed_id} (${payload.total_steps} steps)`);
     });
@@ -1503,7 +1633,13 @@
 
     es.onerror = () => {
       stopHuntStream();
-      setStatusBanner("Hunt stream closed.");
+      if (started) {
+        setStatusBanner("Hunt stream closed.");
+        return;
+      }
+      if (state.cy) state.cy.elements().removeClass("dimmed highlighted seed-node");
+      document.getElementById("hunt-empty").classList.remove("hidden");
+      setStatusBanner(`Could not run a hunt from ${seedId}. Try again later or pick a guided case.`);
     };
   }
 
@@ -1784,6 +1920,7 @@
   }
 
   function clearSelectedFile() {
+    state.fileRequest += 1; // drop any compression still running for the old file
     document.getElementById("upload-file").value = "";
     state.preparedFile = null;
     state.preparedImageWidth = null;
@@ -1805,6 +1942,11 @@
       clearSelectedFile();
       return;
     }
+
+    // Until this file is ready, submit falls back to the original rather than to a previously prepared file
+    const request = (state.fileRequest += 1);
+    state.preparedFile = null;
+    state.preparedImageWidth = null;
 
     const bar = document.getElementById("selected-file-bar");
     const nameEl = document.getElementById("selected-file-name");
@@ -1837,6 +1979,7 @@
       const hex = await sha256Hex(buf);
       if (hex) {
         const { data: chk } = await apiJson(`/api/check-hash/${hex}`);
+        if (request !== state.fileRequest) return;
         if (chk && chk.found) {
           noteEl.textContent = "Already checked · instant result";
           state.preparedFile = file;
@@ -1853,6 +1996,7 @@
 
     if (state.selectedModality === "screenshot") {
       const res = await compressImageIfNeeded(file, false);
+      if (request !== state.fileRequest) return;
       state.preparedFile = res.file;
       state.preparedImageWidth = res.width;
       if (res.compressed) {
@@ -1869,9 +2013,7 @@
       resetSimpleToComposer(null);
     }
     clearSelectedFile();
-    document.querySelectorAll(".utab-btn").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.modality === modality);
-    });
+    markActiveModality(modality);
     const fileWrap = document.getElementById("field-file-wrap");
     const textWrap = document.getElementById("field-text-wrap");
     const fileInput = document.getElementById("upload-file");
@@ -1970,7 +2112,7 @@
       clearTimeout(t1);
       progEl.classList.add("hidden");
       errEl.textContent = err.message;
-      if (err.code === "GUEST_QUOTA_EXCEEDED") {
+      if (err.code === "GUEST_QUOTA_EXCEEDED" && state.auth && state.auth.google_oauth_enabled) {
         const upgradeLink = el("a", "btn btn-google btn-sm", "Sign in with Google for more checks");
         upgradeLink.href = "/api/auth/google/start";
         upgradeLink.style.marginTop = "8px";
@@ -1993,6 +2135,44 @@
     document.getElementById("adv-keep-orig-wrap").classList.toggle("hidden", modality !== "screenshot");
     document.getElementById("adv-upload-file").accept =
       modality === "screenshot" ? ".png,.jpg,.jpeg,.pdf" : ".wav,.mp3,.ogg,.opus,.m4a,.flac,.aac,.webm";
+  }
+
+  function openAdvModal() {
+    state.modalOpener = document.activeElement;
+    document.getElementById("adv-upload-error").classList.add("hidden");
+    document.getElementById("adv-upload-modal").classList.remove("hidden");
+    document.querySelector("#adv-upload-modal .adv-mod-btn").focus();
+  }
+
+  function closeAdvModal() {
+    const modal = document.getElementById("adv-upload-modal");
+    if (modal.classList.contains("hidden")) return;
+    modal.classList.add("hidden");
+    if (state.modalOpener) state.modalOpener.focus();
+    state.modalOpener = null;
+  }
+
+  /** Close on Escape and keep Tab inside the open dialog. */
+  function handleModalKeys(evt) {
+    const modal = document.getElementById("adv-upload-modal");
+    if (modal.classList.contains("hidden")) return;
+    if (evt.key === "Escape") {
+      closeAdvModal();
+      return;
+    }
+    if (evt.key !== "Tab") return;
+    const focusable = [...modal.querySelectorAll("button, input, select, textarea")].filter(
+      (node) => !node.disabled && node.offsetParent !== null
+    );
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (evt.shiftKey && document.activeElement === first) {
+      evt.preventDefault();
+      last.focus();
+    } else if (!evt.shiftKey && document.activeElement === last) {
+      evt.preventDefault();
+      first.focus();
+    }
   }
 
   async function submitAdvUpload(evt) {
@@ -2036,7 +2216,7 @@
 
       const { data } = await apiJson("/api/analyze", { method: "POST", headers, body: fd });
       document.getElementById("adv-byok-key").value = "";
-      document.getElementById("adv-upload-modal").classList.add("hidden");
+      closeAdvModal();
       statusEl.classList.add("hidden");
       await loadGraph(true);
       await loadAuthState();
@@ -2067,7 +2247,11 @@
     document.getElementById("auth-notice-dismiss").addEventListener("click", () => document.getElementById("auth-notice-bar").classList.add("hidden"));
     document.getElementById("logout-btn").addEventListener("click", async () => {
       await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+      // Do not leave a private result on screen after signing out
+      resetSimpleToComposer("screenshot");
       await loadAuthState();
+      await loadGraph(true);
+      if (state.advancedReady) inspectNode("S-001");
     });
 
     // Simple View controls
@@ -2166,15 +2350,11 @@
 
     // Advanced BYOK modal
     const advModal = document.getElementById("adv-upload-modal");
-    document.getElementById("open-adv-upload-btn").addEventListener("click", () => {
-      advModal.classList.remove("hidden");
-      document.getElementById("adv-upload-error").classList.add("hidden");
-    });
-    const closeAdvModal = () => advModal.classList.add("hidden");
+    document.getElementById("open-adv-upload-btn").addEventListener("click", openAdvModal);
     document.getElementById("close-adv-upload-btn").addEventListener("click", closeAdvModal);
     document.getElementById("cancel-adv-upload-btn").addEventListener("click", closeAdvModal);
     advModal.addEventListener("click", (evt) => { if (evt.target === evt.currentTarget) closeAdvModal(); });
-    document.addEventListener("keydown", (evt) => { if (evt.key === "Escape") closeAdvModal(); });
+    document.addEventListener("keydown", handleModalKeys);
     document.querySelectorAll(".adv-mod-btn").forEach((b) => b.addEventListener("click", () => syncAdvModality(b.dataset.modality)));
     document.getElementById("adv-consent").addEventListener("change", (evt) => {
       document.getElementById("submit-adv-upload-btn").disabled = !evt.target.checked;
@@ -2200,8 +2380,7 @@
     try {
       await Promise.all([loadOverview(), loadAuthState({ applySavedView: !savedView })]);
       await loadGraph(true);
-      await inspectNode("S-001");
-      loadCampaignWarning();
+      if (state.view === "advanced") ensureAdvancedReady();
     } catch (err) {
       showAuthNotice(`Could not initialize ClueHunter: ${err.message}`);
     }

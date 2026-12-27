@@ -148,7 +148,7 @@ pip install -e ".[dev]"
 # Run the web server locally
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 
-# Run all 177 automated tests offline (~3.5s, zero API keys required)
+# Run all 226 automated tests offline (~3.5s, zero API keys required)
 pytest -v
 ```
 
@@ -160,7 +160,7 @@ pytest -v
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | *(empty)* | Enables Google-only OAuth 2.0 + PKCE sign-in (`/api/auth/google/callback`) |
 | `GOOGLE_REDIRECT_URI` | *(auto-derived)* | Optional explicit Google OAuth callback URL behind a reverse proxy |
 | `CLUEHUNTER_GUEST_DEVICE_QUOTA` | *(unset = unlimited)* | Set (e.g. `3`) to cap guest checks per `IP + Device ID` before prompting Google Sign-In |
-| `CLUEHUNTER_GUEST_IP_CAP` | *(2x guest quota)* | Optional shared-IP ceiling when `CLUEHUNTER_GUEST_DEVICE_QUOTA` is set |
+| `CLUEHUNTER_GUEST_IP_CAP` | *(2x guest quota)* | Optional shared-IP ceiling per UTC day when `CLUEHUNTER_GUEST_DEVICE_QUOTA` is set |
 | `CLUEHUNTER_USER_WEEKLY_QUOTA` | *(unset = unlimited)* | Set (e.g. `15`) to cap Google-signed-in users per ISO week (resets Monday UTC) |
 | `CLUEHUNTER_RATE_LIMIT_MAX` / `_WINDOW_S` | *(unset = unlimited)* / `60` | Optional per-IP sliding-window burst limit on live API calls |
 | `CLUEHUNTER_DAILY_SERVER_CAP` | *(unset = unlimited)* | Optional global daily UTC cap on server-funded Sarvam calls (BYOK bypasses) |
@@ -172,8 +172,10 @@ pytest -v
 | `CLUEHUNTER_COOKIE_SECURE` | `0` *(auto on HTTPS)* | Force `Secure` attribute on session & device cookies |
 | `CLUEHUNTER_TEST_MODE` | `1` (web) / `0` (CLI) | Accepts synthetic `+91 00000 00XXX` phones |
 | `CLUEHUNTER_DB_PATH` | `cluehunter.db` | SQLite WAL database path |
-| `CLUEHUNTER_CACHE_DIR` | `.cache/sarvam` | SHA-256 disk cache for server Sarvam calls (BYOK never writes cache) |
-| `CLUEHUNTER_TRUST_PROXY_HEADERS` | `1` | Trust first hop of `X-Forwarded-For` behind a reverse proxy (`0` when exposed directly) |
+| `CLUEHUNTER_CACHE_DIR` | `.cache/sarvam` | SHA-256 disk cache for server Sarvam calls on demo data (user submissions and BYOK never write to it) |
+| `CLUEHUNTER_FEED_INCLUDE_USER_REPORTS` | `0` | Publish indicators from unreviewed user reports in the public STIX feed. Off by default because two submissions naming an innocent website would be enough to list it |
+| `CLUEHUNTER_TRUST_PROXY_HEADERS` | `1` | Read the client IP from `X-Forwarded-For`, but only when the connection comes from a private address (PaaS or local proxy) |
+| `CLUEHUNTER_TRUSTED_PROXY_HOPS` | *(unset)* | Number of proxies in front of the app. Needed only when the proxy connects from a public address, e.g. Cloudflare |
 | `CLUEHUNTER_CORS_ORIGINS` | *(empty)* | Comma-separated CORS allowlist (strict same-origin when unset) |
 
 ## Web API & CLI Reference
@@ -181,7 +183,7 @@ pytest -v
 ### HTTP Endpoints ([`app/main.py`](app/main.py))
 - **System:** `GET /`, `GET /health` (liveness), `GET /ready` (SQLite readiness), `GET /api/metrics` (non-PII telemetry), `GET /docs` (OpenAPI 3.1).
 - **Account (Google-Only):** `GET /api/auth/me`, `GET /api/auth/google/start`, `GET /api/auth/google/callback`, `POST /api/auth/logout`, `PATCH /api/auth/preferences` (`simple` | `advanced`), `GET /api/auth/history`.
-- **Investigation:** `GET /api/overview`, `GET /api/graph` (filtered, `GZip`, `ETag`/`304`), `GET /api/messages/{id}`, `POST /api/messages/{id}/analyze-links` (lazy sandbox backfill cached in SQLite), `GET /api/check-hash/{sha256}` (VirusTotal zero-byte pre-check `<5ms`).
+- **Investigation:** `GET /api/overview`, `GET /api/graph` (filtered, `GZip`, `ETag`/`304`), `GET /api/messages/{id}` (text only for its submitter), `DELETE /api/messages/{id}` (submitter only), `POST /api/messages/{id}/analyze-links` (lazy sandbox backfill cached in SQLite), `GET /api/check-hash/{sha256}` (VirusTotal zero-byte pre-check `<5ms`).
 - **Hunt Agent:** `POST /api/hunt`, `GET /api/hunt/stream?seed=S-001` (Server-Sent Events replay/live stream).
 - **Reports & Threat Intel:** `POST /api/report/warning` (10 Indian languages + masked `1930` packet), `POST /api/report/speak` (`Bulbul v3` `audio/wav`), `GET /api/feed/stix.json` (STIX 2.1 `TLP:CLEAR`, High-confidence infrastructure only, zero PII, `ETag`/`304`), `POST /api/links/analyze` (hybrid sandbox + Sarvam-105B URL/domain check), `POST /api/lookup/passive` (SSRF-validated live RDAP + `crt.sh`).
 - **Live Ingestion:** `POST /api/analyze` (consent-gated, Guest device check / Google session / Passcode / memory-only BYOK, magic-byte check, 2-tier `SHA-256` dedup, temp-dir deletion in `finally`).
@@ -198,7 +200,9 @@ python -m app.report --campaign-id CH-001 --count 13 --lang ta-IN --speak-out wa
 
 ## Security & Privacy Guarantees
 
-- **Zero raw PII in public outputs:** Phone numbers (`+91 ••••• •••14`) and UPI IDs (`kyc•••@fakebank`) are masked across `/api/graph`, `/api/messages`, `/api/hunt`, `/api/report/warning`, and excluded completely from `/api/feed/stix.json`. URLs are shown defanged (`hxxps://...[.]...`) as plain text.
+- **Submissions are private:** The text, cue quotes, and full URLs of a user submission are returned only to the browser or account that sent it, or to a Basic Auth operator. Everyone else sees masked indicators and campaign links. Submitters can delete their checks. Messages saved before 27 Dec 2026 by guests have no recorded owner, so only a Basic Auth operator can read or delete them.
+- **Failed checks are never shown as safe:** If the AI or text reading fails, the result is marked `analysis_incomplete`, is not charged to the quota, and is retried when the message is sent again.
+- **Masked identifiers in outputs:** Emails, PAN, Aadhaar, card and account numbers, and one-time codes are masked by pattern, so unusual formats (and names or addresses) can slip through. Phone numbers (`+91 ••••• •••14`) and UPI IDs (`kyc•••@fakebank`) are masked across `/api/graph`, `/api/messages`, `/api/hunt`, `/api/report/warning`, and excluded completely from `/api/feed/stix.json`. URLs are shown defanged (`hxxps://...[.]...`) as plain text.
 - **Strict XSS & CSP defense:** `Content-Security-Policy` enforces `script-src 'self'` (vendored Cytoscape.js, zero external CDNs, zero inline scripts), and [`web/app.js`](web/app.js) builds all DOM nodes via `.textContent` / `createTextNode` (unit-tested to contain zero `.innerHTML` or `eval` sinks).
 - **Hostile-upload & prompt-injection defense:** Magic-byte signature checks block disguised files before Sarvam intake; uploads live inside a `TemporaryDirectory` deleted in `finally`; prompt-fence escaping (`sanitize_for_prompt_fence`) and strict Hunt Agent allowlists prevent tool hijacking.
 - **Answer-key isolation:** Unit-tested so no Python file under `app/` reads or references `data/answer_key.json`, and `.dockerignore` keeps it out of container images.
@@ -248,7 +252,7 @@ ClueHunter/
 ├── eval/
 │   ├── score.py              # Pairwise precision/recall/F1 vs exact baseline
 │   └── benchmark.py          # 40-sample cache builder + compression/codec/reasoning benchmarks
-└── tests/                    # 177 automated unit, sandbox, auth/quota, API, security, and E2E tests
+└── tests/                    # 226 automated unit, sandbox, auth/quota, API, security, and E2E tests
 ```
 
 ## Known Limitations & Safety
