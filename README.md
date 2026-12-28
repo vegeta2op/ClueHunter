@@ -15,9 +15,9 @@
 ![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
 ![Cloudflare DNS](https://img.shields.io/badge/Cloudflare_DNS-F38020?logo=cloudflare&logoColor=white)
 ![Render](https://img.shields.io/badge/Render-000000?logo=render&logoColor=white)
-![417 tests passing](https://img.shields.io/badge/tests-417_passing-1f883d?logo=pytest&logoColor=white)
+![418 tests passing](https://img.shields.io/badge/tests-418_passing-1f883d?logo=pytest&logoColor=white)
 
-🌐 [**Try it live**](https://cluehunter.harshit.wiki/) · 📡 [Scam feed (STIX 2.1)](https://cluehunter.harshit.wiki/api/feed/stix.json) · 🧩 [API description](https://cluehunter.harshit.wiki/openapi.json) · 💚 [Server status](https://cluehunter.harshit.wiki/ready)
+🌐 [**Try it live**](https://cluehunter.harshit.wiki/) · 📡 [Scam feed (STIX 2.1)](https://cluehunter.harshit.wiki/api/feed/stix.json) · 🧩 [API docs](https://cluehunter.harshit.wiki/docs) · 💚 [Server status](https://cluehunter.harshit.wiki/ready)
 
 </div>
 
@@ -26,7 +26,7 @@ ClueHunter is a scam-campaign investigation tool built in public for the **Sarva
 | | |
 |---|---|
 | 🏆 **Track** | Open Initiative — Sarvam Year-End Hackathon (25–30 Dec 2026) |
-| ✅ **Current stage** | **Live since 27 Dec (Day 3)** at [cluehunter.harshit.wiki](https://cluehunter.harshit.wiki/). Simple View gives a verdict and what to do; Advanced View shows the campaigns and the evidence. Links are checked against domain records, certificates, Cloudflare's blocklist and, where a page opener is set up, the page itself. Accuracy on the 40 demo messages: `1.0000` precision, `0.8475` recall, `0.9174` F1. **417 automated tests** and a [security test of every endpoint](docs/day3.md#security-test-owasp-top-102025) |
+| ✅ **Current stage** | **Live since 27 Dec (Day 3)** at [cluehunter.harshit.wiki](https://cluehunter.harshit.wiki/). Simple View gives a verdict and what to do; Advanced View shows the campaigns and the evidence. Links are checked against domain records, certificates, Cloudflare's blocklist and, where a page opener is set up, the page itself. Accuracy on the 40 demo messages: `1.0000` precision, `0.8475` recall, `0.9174` F1. **418 automated tests** and a [security test of every endpoint](docs/day3.md#security-test-owasp-top-102025) |
 | 📅 **Next (Days 4–5)** | Check the live site on phones over mobile data, submit the Sarvam Product Feedback form (`+10 pts`), record the 90s demo video (`+10 pts`), feature freeze **29 Dec 8 pm IST**, submit on 30 Dec |
 | 📚 **Docs & Logs** | [`docs/PLAN.md`](docs/PLAN.md) · [`docs/day1.md`](docs/day1.md) · [`docs/day2.md`](docs/day2.md) · [`docs/day3_plan.md`](docs/day3_plan.md) · [`docs/day3.md`](docs/day3.md) · [`docs/FUTURE_ROADMAP.md`](docs/FUTURE_ROADMAP.md) |
 | 🌐 **Live demo / Video** | **https://cluehunter.harshit.wiki/** (3 free checks per device, more after signing in with Google); 90s demo video planned for 29 Dec |
@@ -177,7 +177,7 @@ pip install -e ".[dev]"
 # Run the web server locally
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 
-# Run all 417 automated tests offline (~25s, zero API keys required)
+# Run all 418 automated tests offline (~25s, zero API keys required)
 pytest -v
 ```
 
@@ -273,7 +273,7 @@ python -m app.report --campaign-id CH-001 --count 13 --lang ta-IN --speak-out wa
 - **Submissions are private:** The text, cue quotes, and full URLs of a user submission are returned only to the browser or account that sent it, or to a Basic Auth operator. Everyone else sees masked indicators and campaign links. Submitters can delete their checks. The Hunt Agent sees only stand-ins (`hidden1`) for other people's phones, UPI IDs, names and link paths, so it cannot repeat them. Messages saved before 27 Dec 2026 by guests have no recorded owner, so only a Basic Auth operator can read or delete them.
 - **Failed checks are never shown as safe:** If the AI or text reading fails, the result is marked `analysis_incomplete`, is not charged to the quota, and is retried when the message is sent again. A message with a link that was not checked is never shown as safe either.
 - **Masked identifiers in outputs:** Emails, PAN, Aadhaar, card and account numbers, and one-time codes are masked by pattern, so unusual formats (and names or addresses) can slip through. Phone numbers (`+91 ••••• •••14`) and UPI IDs (`kyc•••@fakebank`) are masked across `/api/graph`, `/api/messages`, `/api/hunt`, `/api/report/warning`, and excluded completely from `/api/feed/stix.json`. URLs are shown defanged (`hxxps://...[.]...`) as plain text.
-- **Strict XSS & CSP defense:** `Content-Security-Policy` enforces `script-src 'self'` (vendored Cytoscape.js, zero external CDNs, zero inline scripts), and [`web/app.js`](web/app.js) builds all DOM nodes via `.textContent` / `createTextNode` (unit-tested to contain zero `.innerHTML` or `eval` sinks).
+- **Strict XSS & CSP defense:** `Content-Security-Policy` enforces `script-src 'self'` (vendored Cytoscape.js and Swagger UI, zero external CDNs, zero inline scripts), and [`web/app.js`](web/app.js) builds all DOM nodes via `.textContent` / `createTextNode` (unit-tested to contain zero `.innerHTML` or `eval` sinks).
 - **Hostile-upload & prompt-injection defense:** Magic-byte signature checks block disguised files before Sarvam intake; uploads live inside a `TemporaryDirectory` deleted in `finally`; prompt-fence escaping (`sanitize_for_prompt_fence`) and strict Hunt Agent allowlists prevent tool hijacking.
 - **Abuse limits that are always on:** Requests sent from other websites are refused (`CROSS_SITE_BLOCKED`). Ten wrong passwords or passcodes from one address in five minutes lock it out and are logged. Oversized bodies are refused while they arrive. Slow AI requests queue for 24 slots, so pages and the graph stay responsive. Per-visitor quotas and `CLUEHUNTER_RATE_LIMIT_MAX` are off by default: set them before going public.
 - **Answer-key isolation:** Unit-tested so no Python file under `app/` reads or references `data/answer_key.json`, and `.dockerignore` keeps it out of container images.
@@ -320,7 +320,8 @@ ClueHunter/
 │   ├── fonts.css, fonts/     # Anek typeface (SIL Open Font License), one file per script
 │   ├── theme.js              # Applies a saved dark theme before the page is drawn
 │   ├── app.js                # Simple verdict view, Cytoscape graph, SSE Hunt player, SHA-256 & <canvas>
-│   └── vendor/cytoscape.min.js
+│   ├── api-docs.html, api-docs.js  # The /docs page
+│   └── vendor/               # Cytoscape.js and Swagger UI, so nothing loads from other sites
 ├── data/
 │   ├── samples/              # S-001..S-040 manifests + 12 PNG screenshots + 6 WAV audio clips
 │   ├── fixtures/             # rdap.json & certs.json ("fixture": true) for .example domains
@@ -331,7 +332,7 @@ ClueHunter/
 │   └── benchmark.py          # 40-sample cache builder + compression/codec/reasoning benchmarks
 ├── opener/                   # Page opener that runs on its own machine (standard library only)
 ├── render.yaml               # Render Blueprint for the page opener
-└── tests/                    # 417 automated unit, sandbox, auth/quota, API, security, and E2E tests
+└── tests/                    # 418 automated unit, sandbox, auth/quota, API, security, and E2E tests
 ```
 
 ## 🚧 Known Limitations & Safety

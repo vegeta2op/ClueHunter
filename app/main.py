@@ -328,6 +328,8 @@ def create_app(
         version=cfg.app_version,
         openapi_tags=_OPENAPI_TAGS,
         lifespan=_lifespan,
+        docs_url=None,  # the built-in pages load scripts from other sites, which our CSP blocks: see api_docs_page
+        redoc_url=None,
     )
     api.state.service = service
     api.state.settings = cfg
@@ -710,6 +712,13 @@ def create_app(
                 index_file, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"}
             )
         return HTMLResponse(_fallback_index_html(), status_code=200)
+
+    @api.get("/docs", tags=["System"], include_in_schema=False)
+    def api_docs_page():
+        page = cfg.web_dir / "api-docs.html"
+        if not page.is_file():
+            raise HTTPException(status_code=404, detail="API page not found.")
+        return FileResponse(page, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
 
     @api.get("/static/{asset_path:path}", tags=["System"], include_in_schema=False)
     def serve_static_asset(asset_path: str, if_none_match: str | None = Header(default=None)):

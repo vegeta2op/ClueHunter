@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from pathlib import Path
 from typing import Any
 
@@ -410,3 +411,19 @@ def test_web_ui_assets_served_and_strict_csp_zero_xss_sinks(tmp_path: Path) -> N
     for forbidden in (".innerHTML", ".outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function"):
         assert forbidden not in app_js, f"Forbidden DOM/XSS sink '{forbidden}' found in web/app.js"
 
+
+
+def test_api_page_loads_only_our_own_files(tmp_path: Path) -> None:
+    """The security rules block scripts from other sites and inline scripts, which left /docs blank."""
+    client = TestClient(create_app(store=ClueStore(":memory:"), sarvam_client=_mock_sarvam(tmp_path)))
+    page = client.get("/docs")
+    assert page.status_code == 200
+    assert "script-src 'self';" in page.headers["Content-Security-Policy"]
+    assert not re.findall(r"<script(?![^>]*\bsrc=)", page.text)
+    files = re.findall(r'(?:src|href)="([^"]+)"', page.text)
+    assert any(name.endswith("swagger-ui-bundle.js") for name in files)
+    for name in files:
+        assert name.startswith("/static/")
+        assert client.get(name).status_code == 200
+    assert client.get("/openapi.json").status_code == 200
+    assert client.get("/redoc").status_code == 404

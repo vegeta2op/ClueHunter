@@ -142,6 +142,8 @@ These came after the security test above and were not part of it. All but the ph
 
 **False alarms fixed on the way:** ClueHunter's own website was flagged for its login box, and `zerodha.com` because its own subdomains were counted as other websites.
 
+**Fixed on 28 December:** `/docs` and `/redoc` were blank, because they loaded scripts from another site and the security rules block that. `/docs` now uses a bundled copy of Swagger UI, and `/redoc` is off.
+
 **What these cannot do:** see [Known Limitations](../README.md#-known-limitations--safety). In short, the wording test is small, new Indian scam sites are often missing from Cloudflare's list, only about 30% of phishing pages have enough form fields to compare, and pages built by JavaScript stay unread.
 
 ---
