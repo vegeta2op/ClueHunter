@@ -711,14 +711,22 @@
     return tactics.size >= 3 || (asks && tricks);
   }
 
+  /** Every link was opened and ends on the real website of a bank, office or well-known company. */
+  function leadsToRealSite(msg) {
+    const links = msg.link_analyses || [];
+    return Boolean(links.length) && links.every((l) => l.ends_on_real_site);
+  }
+
   /**
    * Hurry or a reward is all that was found: no phone, UPI ID, email or app file, and every link is low risk.
-   * "Pay the driver Rs 640" counts too, as long as the message names nowhere to send the money.
+   * "Pay the driver Rs 640" counts too, as long as the message names nowhere to send the money. When every link ends on the
+   * real company's website, any wording counts: "Airtel: recharge now to get a reward" is what Airtel writes.
    */
   function onlyPushy(msg) {
     const nowhereToPay = !(msg.indicators || []).length && !(msg.link_analyses || []).length;
     return (
-      (msg.cues || []).every((c) => c.type === "urgency" || c.type === "reward" || (c.type === "payment_request" && nowhereToPay)) &&
+      (leadsToRealSite(msg) ||
+        (msg.cues || []).every((c) => c.type === "urgency" || c.type === "reward" || (c.type === "payment_request" && nowhereToPay))) &&
       (msg.indicators || []).every((i) => i.type === "url" || i.type === "domain") &&
       (msg.link_analyses || []).every((l) => l.risk_level === "low" && !l.page_unread) &&
       !(msg.sender && msg.sender.warnings.length) &&
@@ -767,7 +775,8 @@
       };
     }
     // The AI alone is not enough for red: it is sometimes wrong about genuine messages
-    if (soundsLikeScam(msg) || (signs && msg.ai_opinion === "scam")) {
+    const realOffer = msg.ai_opinion === "ordinary" && leadsToRealSite(msg) && onlyPushy(msg);
+    if ((soundsLikeScam(msg) && !realOffer) || (signs && msg.ai_opinion === "scam")) {
       return {
         tier: "danger",
         headline: "This looks like a scam",

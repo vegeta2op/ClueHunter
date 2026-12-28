@@ -71,24 +71,29 @@ OFFICIAL_ROOTS: frozenset[str] = frozenset(
         "canarabank.com", "pnbindia.in", "bankofbaroda.in", "unionbankofindia.co.in", "rbi.org.in",
         "npci.org.in", "paytm.com", "phonepe.com", "irctc.co.in",
         "delhivery.com", "bluedart.com", "dtdc.in", "dtdc.com",
-        "mahadiscom.in", "bescom.org", "tnebnet.org",
+        "mahadiscom.in", "bescom.org", "bescom.co.in", "tnebnet.org",
         "google.com", "sarvam.ai",
     }
 )
 
-# Platforms used by everybody: two messages mentioning one says nothing about a shared operator.
-SHARED_PLATFORM_ROOTS: frozenset[str] = frozenset(
+# Websites of well-known companies, where only the company decides what a page says.
+COMPANY_ROOTS: frozenset[str] = frozenset(
     {
-        "wa.me", "whatsapp.com", "t.me", "telegram.me", "telegram.org", "youtube.com", "youtu.be",
-        "facebook.com", "fb.com", "instagram.com", "x.com", "twitter.com", "linkedin.com",
-        "gmail.com", "outlook.com", "yahoo.com", "microsoft.com", "apple.com", "forms.gle", "g.co",
-        "amazon.in", "amazon.com", "flipkart.com", "truecaller.com", "zoom.us", "github.com",
+        "apple.com", "amazon.in", "amazon.com", "flipkart.com",
         "swiggy.com", "swiggy.in", "zomato.com", "blinkit.com", "bigbasket.com", "myntra.com", "ajio.com",
         "meesho.com", "nykaa.com", "uber.com", "olacabs.com", "makemytrip.com", "goibibo.com", "bookmyshow.com",
         "jio.com", "airtel.in", "airtel.com", "myvi.in", "netflix.com", "hotstar.com", "spotify.com",
-        "naukri.com", "indeed.com", "substack.com", "medium.com", "list-manage.com", "sendgrid.net",
     }
 )
+
+# Platforms used by everybody: two messages mentioning one says nothing about a shared operator.
+SHARED_PLATFORM_ROOTS: frozenset[str] = COMPANY_ROOTS | {
+    "wa.me", "whatsapp.com", "t.me", "telegram.me", "telegram.org", "youtube.com", "youtu.be",
+    "facebook.com", "fb.com", "instagram.com", "x.com", "twitter.com", "linkedin.com",
+    "gmail.com", "outlook.com", "yahoo.com", "microsoft.com", "forms.gle", "g.co",
+    "truecaller.com", "zoom.us", "github.com",
+    "naukri.com", "indeed.com", "substack.com", "medium.com", "list-manage.com", "sendgrid.net",
+}
 
 # Anybody can open an account here, so the address itself, not its domain, points to one person.
 FREE_MAIL_HOSTS: frozenset[str] = frozenset(
@@ -159,6 +164,11 @@ def is_well_known_site(domain: str) -> bool:
     """True on a site run by a known organisation, so using that organisation's name there is not a disguise."""
     host = normalize_lookup_domain(domain)
     return is_non_attributable_domain(host) and not _under(host, USER_CONTENT_HOSTS)
+
+
+def is_organisations_own_site(domain: str) -> bool:
+    """True on the real website of a bank, office or well-known company. Unlike WhatsApp, nobody else can post there."""
+    return is_official_domain(domain) or _under(normalize_lookup_domain(domain), COMPANY_ROOTS)
 
 
 def is_own_website(host: str) -> bool:

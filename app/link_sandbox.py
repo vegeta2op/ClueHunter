@@ -38,6 +38,7 @@ from app.lookups import (
     is_ignored_shortener,
     is_official_domain,
     is_switched_off,
+    is_organisations_own_site,
     is_own_website,
     is_well_known_site,
     normalize_lookup_domain,
@@ -52,7 +53,7 @@ RiskLevel = Literal["high", "medium", "low"]
 SandboxMode = Literal["passive_sandbox", "active_sandbox"]
 
 # Raise this when the link rules change, so results saved under the old rules are worked out again.
-RULES_VERSION = 5
+RULES_VERSION = 6
 SHORTENER_FLAG = "Uses a URL shortener that hides the real destination website."
 
 _RISK_ORDER: dict[RiskLevel, int] = {"low": 0, "medium": 1, "high": 2}
@@ -249,6 +250,7 @@ class LinkAnalysisResult(BaseModel):
     page_summary: str | None = None
     page_note: str | None = None
     known_site_name: str | None = None
+    ends_on_real_site: bool = False
     page_unread: bool = False  # low risk only because we saw nothing: must not be shown as a good result
     switched_off: bool = False
     web_reports: list[dict[str, str]] = Field(default_factory=list)
@@ -393,7 +395,8 @@ def inspect_url_statically(canonical_url: str, host: str) -> dict[str, Any]:
         red_flags.append("Uses unencrypted HTTP instead of HTTPS.")
         risk_points += 1
 
-    if host_lower.count(".") >= 3:
+    # Counted from the registered name: feedback.sbi.co.in is one level deep, sbi.co.in.pay.example.com is not
+    if host_lower.count(".") - registered_domain(host_lower).count(".") >= 2 and not is_official_domain(host_lower):
         red_flags.append("Uses deep subdomain nesting commonly seen in phishing kits.")
         risk_points += 2
 
@@ -673,6 +676,9 @@ _PAGE_ONLY_SIGNS = {"asks_for_payment", "promises_money", "asks_to_install_app",
 def _has_proven_sign(assessment: AILinkAssessment, *, host: str, page_text: str, asks_for_codes: bool) -> bool:
     """Check the AI's reasons against the evidence, because it also calls a college's own login page an impostor."""
     signs = set(assessment.warning_signs)
+    if is_organisations_own_site(host):
+        # It called the real SBI and HDFC login pages fakes of themselves. Betting pages do get planted on hacked government sites.
+        return bool(page_text and "trading_betting_or_loan_site" in signs and host.endswith((".gov.in", ".nic.in")))
     if signs & {"lookalike_address", "poses_as_organisation"} and assessment.impersonated_brand:
         own_name = re.sub(r"[^a-z0-9]", "", registered_domain(host).split(".")[0])
         if re.sub(r"[^a-z0-9]", "", assessment.impersonated_brand.lower()) != own_name:
@@ -953,7 +959,8 @@ def analyze_link_in_sandbox(
     # old website may well sell things and take cards. Asking for codes on a young or unknown one is different.
     is_established = domain_age_days is not None and domain_age_days > 365
     sensitive = [flag for flag in form_flags if flag != "Password login form"]
-    if sensitive and not trusted_official and (not is_established or message_context_cues):
+    own_site = is_organisations_own_site(final_host)
+    if sensitive and not own_site and (not is_established or message_context_cues):
         red_flags.append(f"Landing page asks for sensitive input: {', '.join(form_flags)}.")
         risk_points += 3
     if form_flags and not trusted_official:
@@ -1067,10 +1074,12 @@ def analyze_link_in_sandbox(
     # Pushy wording says nothing about an old website. It still counts against the message, which is judged on its own.
     # The name lets that check tell an invite to this website from a prize scam on somebody's hacked one.
     known_site_name: str | None = None
-    if is_established and not is_shortener and is_own_website(final_host):
+    if own_site:
+        cues_clean = []
+    elif is_established and is_own_website(final_host) and (not is_shortener or (active_executed and final_host != host)):
         cues_clean = []
         name = registered_domain(final_host).split(".")[0]
-        if page_text and page_note is None and len(name) >= 4 and _names(name).search(page_title or ""):
+        if not is_shortener and page_text and page_note is None and len(name) >= 4 and _names(name).search(page_title or ""):
             known_site_name = name
     if cues_clean and not trusted_official:
         red_flags.append(
@@ -1094,7 +1103,7 @@ def analyze_link_in_sandbox(
         form_flags=form_flags,
         is_established=is_established,
         is_shortener=is_shortener and not destination_is_known,
-        trusted_official=trusted_official,
+        trusted_official=trusted_official or own_site,
         message_has_cues=bool(cues_clean),
     )
 
@@ -1219,6 +1228,7 @@ def analyze_link_in_sandbox(
         ),
         page_note=page_note,
         known_site_name=known_site_name,
+        ends_on_real_site=active_executed and last_host == final_host and own_site,
         page_unread=page_unread,
         switched_off=switched_off,
         web_reports=web_reports,

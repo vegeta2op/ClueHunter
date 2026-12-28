@@ -275,6 +275,9 @@ class LinkAnalysisOut(BaseModel):
     page_summary: str | None = None
     page_note: str | None = None
     known_site_name: str | None = Field(default=None, description="Set when an old website was read and its page names itself.")
+    ends_on_real_site: bool = Field(
+        default=False, description="We opened it, and it ends on the real website of a bank, office or well-known company."
+    )
     page_unread: bool = False
     switched_off: bool = False
     web_reports: list[WebReportOut] = Field(default_factory=list)

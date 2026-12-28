@@ -175,7 +175,9 @@ def test_the_reported_scam_is_high_risk_even_when_its_page_is_blank() -> None:
 
 def test_a_short_link_to_an_established_site_or_in_an_everyday_message_is_not_high_risk() -> None:
     page = "<title>Acme</title><p>Our winter catalogue is out.</p>"
-    assert _check(page, start="https://bit.ly/3abc", end="https://acme.in/", age=3000, cues=["reward"]).risk_level == "medium"
+    # The wording counts against the message instead, and a short link never makes that one green on its name alone
+    old = _check(page, start="https://bit.ly/3abc", end="https://acme.in/", age=3000, cues=["reward"])
+    assert old.risk_level == "low" and old.known_site_name is None
     assert _check(page, start="https://bit.ly/3abc", end="https://acme.in/", age=60).risk_level == "medium"
 
 
@@ -365,7 +367,7 @@ def test_verdict_is_red_for_a_clear_scam_without_a_link_and_amber_for_one_or_two
     source = Path("web/app.js").read_text(encoding="utf-8")
     functions = "\n".join(
         re.search(rf"^  function {name}\(.*?^  }}$", source, re.S | re.M).group(0)  # type: ignore[union-attr]
-        for name in ("soundsLikeScam", "onlyPushy", "invitesToKnownSite", "verdictFor", "plural")
+        for name in ("soundsLikeScam", "leadsToRealSite", "onlyPushy", "invitesToKnownSite", "verdictFor", "plural")
     )
     cases = [
         ["impersonation", "threat", "secrecy", "payment_request"], ["payment_request", "reward"],
@@ -395,10 +397,9 @@ def test_pushy_wording_does_not_count_against_an_old_website_we_have_read() -> N
         (INVITE_PAGE, {"age": None}),
         (INVITE_PAGE, {"start": "https://muse.somehost.com/join"}),
         (INVITE_PAGE, {"start": "https://muse.vercel.app/join"}),
-        (INVITE_PAGE, {"start": "https://bit.ly/3abc", "end": "https://muse.ai/join"}),
     ],
 )
-def test_pushy_wording_still_counts_when_the_website_is_young_shared_or_hidden(page: str, options: dict[str, Any]) -> None:
+def test_pushy_wording_still_counts_when_the_website_is_young_or_shared(page: str, options: dict[str, Any]) -> None:
     result = _check(page, **{"start": "https://muse.ai/join", "age": 3299, "cues": ["reward", "urgency"], **options})
     assert result.risk_level != "low" and result.known_site_name is None
 
@@ -423,7 +424,7 @@ def test_a_genuine_invite_is_not_called_suspicious_but_a_prize_scam_still_is() -
     source = Path("web/app.js").read_text(encoding="utf-8")
     functions = "\n".join(
         re.search(rf"^  function {name}\(.*?^  }}$", source, re.S | re.M).group(0)  # type: ignore[union-attr]
-        for name in ("soundsLikeScam", "onlyPushy", "invitesToKnownSite", "verdictFor", "plural")
+        for name in ("soundsLikeScam", "leadsToRealSite", "onlyPushy", "invitesToKnownSite", "verdictFor", "plural")
     )
     link = {"risk_level": "low", "known_site_name": "muse", "domain_defanged": "muse[.]ai", "domain_age_days": 3299}
     invite = {
@@ -482,8 +483,8 @@ def test_decision_model_is_given_the_message_and_what_we_know_about_the_website(
         "message": "Try Muse",
         "websites_in_message": [
             {
-                "website": "muse[.]ai", "website_age_years": 9.0, "page_title": "Muse from Meta", "page_note": None,
-                "link_risk": "low",
+                "website": "muse[.]ai", "is_the_real_website_of_a_known_organisation": False, "website_age_years": 9.0,
+                "page_title": "Muse from Meta", "page_note": None, "link_risk": "low",
             }
         ],
     }
@@ -516,9 +517,16 @@ def test_part_of_a_long_message_is_never_judged_as_the_whole_message() -> None:
 
 
 def test_only_a_sure_answer_counts() -> None:
-    assert [ai_opinion(p) for p in (None, 0.0, 0.1, 0.11, 0.56, 0.89, 0.9, 1.0)] == [
+    assert [ai_opinion(p, []) for p in (None, 0.0, 0.1, 0.11, 0.56, 0.89, 0.9, 1.0)] == [
         None, "ordinary", "ordinary", None, None, None, "scam", "scam",
     ]
+    real = LinkAnalysisOut(
+        target_sha256="x", url_defanged="", domain_defanged="airtel[.]in", risk_level="low", deterministic_floor="low",
+        verdict_title="", plain_summary="", recommended_action="", analyzed_at="", ends_on_real_site=True,
+    )
+    other = real.model_copy(update={"ends_on_real_site": False})
+    assert [ai_opinion(p, [real]) for p in (None, 0.5, 0.51, 0.9)] == [None, "ordinary", None, "scam"]
+    assert ai_opinion(0.5, [real, other]) is None
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js")
@@ -526,11 +534,14 @@ def test_decision_model_can_warn_and_can_only_clear_pushy_wording() -> None:
     source = Path("web/app.js").read_text(encoding="utf-8")
     functions = "\n".join(
         re.search(rf"^  function {name}\(.*?^  }}$", source, re.S | re.M).group(0)  # type: ignore[union-attr]
-        for name in ("soundsLikeScam", "onlyPushy", "invitesToKnownSite", "verdictFor", "plural")
+        for name in ("soundsLikeScam", "leadsToRealSite", "onlyPushy", "invitesToKnownSite", "verdictFor", "plural")
     )
     base: dict[str, Any] = {"text_masked": "x", "cues": [], "edges": [], "link_analyses": [], "indicators": []}
     pushy = {**base, "cues": [{"type": "urgency"}], "ai_opinion": "ordinary"}
     low = {"risk_level": "low", "domain_defanged": "a[.]in", "domain_age_days": 4000}
+    real = {**low, "ends_on_real_site": True}
+    tactics = [{"type": "reward"}, {"type": "impersonation"}, {"type": "payment_request"}]
+    offer = {**pushy, "cues": tactics, "link_analyses": [real], "indicators": [{"type": "url"}, {"type": "domain"}]}
     expected = [
         ({**base, "ai_opinion": "scam"}, "caution"),
         ({**pushy, "ai_opinion": "scam"}, "danger"),
@@ -553,6 +564,15 @@ def test_decision_model_can_warn_and_can_only_clear_pushy_wording() -> None:
         ({**pushy, "analysis_incomplete": True}, "caution"),
         ({**pushy, "has_unanalyzed_links": True}, "caution"),
         ({**base, "ai_opinion": "ordinary", "analysis_incomplete": True}, "caution"),
+        (offer, "safe"),
+        ({**offer, "ai_opinion": None}, "danger"),
+        ({**offer, "ai_opinion": "scam"}, "danger"),
+        ({**offer, "link_analyses": [real, low]}, "danger"),
+        ({**offer, "link_analyses": [{**real, "risk_level": "medium"}]}, "danger"),
+        ({**offer, "indicators": [{"type": "url"}, {"type": "phone"}]}, "danger"),
+        ({**offer, "indicators": [{"type": "upi"}]}, "danger"),
+        ({**offer, "sender": {"warnings": ["fake"]}}, "danger"),
+        ({**offer, "campaign_id": "CH-9"}, "danger"),
     ]
     script = f"""{functions}
     const state = {{ fullGraph: null }}, knownCampaignName = () => null;
@@ -670,6 +690,68 @@ def test_decision_model_gets_the_page_without_phone_numbers_and_is_not_asked_abo
     assert "Trial pack" in evidence["page_text"] and "9876543210" not in json.dumps(evidence)
     known = TwoModels(0.99)
     assert _check(SHOP, start="https://www.hdfcbank.com/offers", ai=known).risk_level == "low" and not known.evidence
+
+
+@pytest.mark.parametrize(
+    "site", ["https://i.airtel.in/FreeData1GB", "https://crcf.sbi.co.in/ccf/home/GetFeedback", "https://myaadhaar.uidai.gov.in/"]
+)
+@pytest.mark.parametrize("page", ["", "<title>Claim</title><p>Claim your free data in the app.</p>"])
+def test_the_real_website_of_a_company_or_office_is_not_called_a_copy_of_itself(site: str, page: str) -> None:
+    calls_it_a_copy = {**CALLS_IT_FAKE, "warning_signs": ["lookalike_address"], "impersonated_brand": "Airtel / SBI / Aadhaar"}
+    result = _check(page, start=site, age=8000, cues=["reward", "urgency"], ai=TwoModels(None, calls_it_a_copy))
+    assert result.risk_level == "low" and "Fake" not in result.verdict_title
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "brand"),
+    [
+        ("https://www.onlinesbi.sbi", "https://onlinesbi.sbi.bank.in/", "State Bank of India"),
+        ("https://netbanking.hdfcbank.com/netbanking/", "https://now.hdfc.bank.in/", "HDFC Bank"),
+        ("https://bit.ly/ViRchg", "https://www.myvi.in/recharge", "Vodafone Idea"),
+    ],
+)
+def test_a_real_login_page_is_never_called_a_fake_of_itself(start: str, end: str, brand: str) -> None:
+    signs = ["lookalike_address", "poses_as_organisation", "asks_for_otp_pin_or_card", "asks_for_payment", "promises_money"]
+    chat = {**CALLS_IT_FAKE, "verdict_title": "Phishing page", "impersonated_brand": brand, "warning_signs": signs}
+    page = f"<title>{brand}</title><p>Log in with your OTP.</p><input type=password><input name=otp><input name=mpin>"
+    result = _check(page, start=start, end=end, age=8000, cues=["reward", "threat"], ai=TwoModels(None, chat))
+    assert result.risk_level == "low" and "Phishing" not in result.verdict_title
+
+
+def test_a_betting_page_planted_on_a_government_website_is_still_caught() -> None:
+    chat = {**CALLS_IT_FAKE, "warning_signs": ["trading_betting_or_loan_site"]}
+    page = "<title>Satta king</title><p>Bet now and win today.</p>"
+    assert _check(page, start="https://old-dept.gov.in/satta", age=5000, ai=TwoModels(None, chat)).risk_level == "high"
+
+
+def test_a_link_counts_as_real_only_once_it_was_opened_and_ended_there() -> None:
+    page = "<title>Airtel</title><p>Recharge.</p>"
+    assert _check(page, start="https://bit.ly/3abc", end="https://i.airtel.in/x", age=8000).ends_on_real_site
+    assert not _check(page, start="https://www.google.com/url?q=x", end="https://free-data.top/", age=8000).ends_on_real_site
+    assert not _check(page, start="https://i.airtel.in/x", end="https://wa.me/919999999999", age=8000).ends_on_real_site
+    unopened = analyze_link_in_sandbox(
+        "https://i.airtel.in/x", lookup_service=Lookups(8000), allow_live_passive=False, use_cache=False,  # type: ignore[arg-type]
+    )
+    assert not unopened.ends_on_real_site
+
+
+def test_only_the_real_website_gets_that_trust() -> None:
+    for copy in ("https://airtel.in.free-data.top/claim", "https://sbi.co.in.kyc.example-pay.com/"):
+        result = _check("<title>Claim</title><p>Claim now.</p>", start=copy, age=200, cues=["reward"])
+        assert result.risk_level != "low" and any("nesting" in flag for flag in result.red_flags)
+    # Anybody can write to you from these, so the wording of the message still counts
+    assert _check("<title>Chat</title><p>Chat</p>", start="https://wa.me/919999999999", cues=["reward"]).risk_level == "medium"
+
+
+def test_the_decision_model_is_told_when_a_link_goes_to_the_real_website(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    told: dict[str, bool] = {}
+    real = "is_the_real_website_of_a_known_organisation"
+    monkeypatch.setattr(
+        "app.decide._ask", lambda question, state, client: told.update({w["website"]: w[real] for w in state["websites_in_message"]})
+    )
+    client = TestClient(_app(tmp_path, LinkAI(tmp_path)))
+    _send(client, "Claim it now https://i.airtel.in/x or https://airtel-in.top/x or https://wa.me/919999999999")
+    assert told == {"i[.]airtel[.]in": True, "airtel-in[.]top": False, "wa[.]me": False}
 
 
 class LinkAI(StubSarvam):

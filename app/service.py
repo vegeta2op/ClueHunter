@@ -860,7 +860,7 @@ class ClueHunterService:
             has_unanalyzed_links=has_unanalyzed_links,
             unchecked_link_count=0 if redacted else count_unchecked_links(rec),
             analysis_incomplete=bool(meta.get("analysis_incomplete")),
-            ai_opinion=None if redacted else ai_opinion(meta.get("scam_probability")),
+            ai_opinion=None if redacted else ai_opinion(meta.get("scam_probability"), link_analyses),
             redacted=redacted,
             can_delete=can_delete,
             seen_before=None if redacted else self._seen_before(rec, snap=snap, viewer=viewer),
@@ -1278,7 +1278,7 @@ class ClueHunterService:
                 cached_reused=len(cached_list),
                 sandbox_mode=mode,  # type: ignore[arg-type]
                 links=cached_list,
-                ai_opinion=ai_opinion((self.store.get_record_meta(rec.id) or {}).get("scam_probability")),
+                ai_opinion=ai_opinion((self.store.get_record_meta(rec.id) or {}).get("scam_probability"), cached_list),
             )
 
         self._enforce_ip_rate_limit(client_ip)
@@ -1314,7 +1314,7 @@ class ClueHunterService:
                 cached_reused=cached_reused,
                 sandbox_mode=mode,  # type: ignore[arg-type]
                 links=links,
-                ai_opinion=ai_opinion(opinion),
+                ai_opinion=ai_opinion(opinion, links),
             )
         finally:
             if should_close:

@@ -6,6 +6,7 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any, Literal
 
+from app.lookups import is_organisations_own_site
 from app.sarvam import SarvamAPIError, SarvamClient
 
 if TYPE_CHECKING:
@@ -19,6 +20,9 @@ BUSY_WAIT_SECONDS = 1.0
 SCAM_AT = 0.9  # still wrong at times: a genuine courier asking for the delivery code at the door scored 0.97
 PROBABLY_SCAM_AT = 0.8  # for websites, where no genuine one in our tests scored above 0.66
 ORDINARY_AT = 0.1
+# When every link was opened and leads to the real company, there is hardly a way to be cheated. Of our test messages with
+# such links, the scams scored at least 0.95 and the genuine ones at most 0.89.
+ORDINARY_AT_REAL_SITE = 0.5
 # Prism refuses anything over 32,768 tokens, and part of a message must never be judged as if it were all of it
 MAX_CHARS = 12_000
 
@@ -67,8 +71,10 @@ def _ask(question: str, state: dict[str, Any], client: SarvamClient) -> float | 
 
 def _website(link: LinkAnalysisOut) -> dict[str, Any]:
     age = link.domain_age_days
+    website = link.final_domain_defanged or link.domain_defanged
     return {
-        "website": link.final_domain_defanged or link.domain_defanged,
+        "website": website,
+        "is_the_real_website_of_a_known_organisation": is_organisations_own_site(website.replace("[.]", ".")),
         "website_age_years": None if age is None else round(age / 365, 1),
         "page_title": link.page_title,
         "page_note": link.page_note,
@@ -91,8 +97,10 @@ def website_scam_probability(evidence: dict[str, Any], client: SarvamClient) -> 
     return _ask(_WEBSITE_QUESTION, evidence, client)
 
 
-def ai_opinion(probability: float | None) -> Literal["scam", "ordinary"] | None:
+def ai_opinion(probability: float | None, links: list[LinkAnalysisOut]) -> Literal["scam", "ordinary"] | None:
     """None when the model was unsure or did not answer, so that the other checks decide alone."""
     if probability is None:
         return None
-    return "scam" if probability >= SCAM_AT else "ordinary" if probability <= ORDINARY_AT else None
+    real_only = bool(links) and all(link.ends_on_real_site for link in links)
+    ordinary_at = ORDINARY_AT_REAL_SITE if real_only else ORDINARY_AT
+    return "scam" if probability >= SCAM_AT else "ordinary" if probability <= ordinary_at else None
