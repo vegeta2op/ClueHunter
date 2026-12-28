@@ -373,9 +373,8 @@ def test_stix_feed_exports_only_high_confidence_with_zero_pii(tmp_path: Path) ->
     assert bundle["spec_version"] == "2.1"
 
     camp_names = {obj["name"] for obj in bundle["objects"] if obj["type"] == "campaign"}
-    assert camp_names == {"ClueHunter CH-001", "ClueHunter CH-002", "ClueHunter CH-004"}
-    assert "ClueHunter CH-003" not in camp_names  # Low [possible] excluded
-    assert "ClueHunter CH-005" not in camp_names  # Low [possible] excluded
+    # CH-003 and CH-005 are Low [possible], so they are excluded
+    assert camp_names == {f"ClueHunter {cid} (synthetic demo data)" for cid in ("CH-001", "CH-002", "CH-004")}
 
     raw_text = r.text
     assert "bit.ly" not in raw_text

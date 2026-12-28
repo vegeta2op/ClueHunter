@@ -235,6 +235,7 @@ The current list of files is in the [README](../README.md#-screenshots--reposito
 - [x] Stage 11: Cloudflare's blocklist and pages built from the same scam kit (417 tests passing; results in [`docs/day3.md`](day3.md#added-later-on-27-december))
 
 ### 28 December (Day 4): polish, full 40-sample live cache & 1930 report
+- [x] Label the demo data in the public threat feed, and add a Review tab where a person approves reported websites before they are published
 - [x] Run full 40-sample live extraction pass and bundle pre-computed demo cache so public visitors spend ₹0 in Sarvam credits *(done on Day 3)*
 - [x] Add guided 1-click judge demo scenarios, copyable/downloadable masked 1930 evidence report, and mobile UX polish *(done on Day 3)*
 - [ ] Submit the Sarvam Product Feedback form (`+10 pts`) with our concrete API findings (reasoning tokens, `od-IN` split, `shubh` vs `priya` ASR digit drift)

@@ -149,6 +149,15 @@ CREATE TABLE IF NOT EXISTS link_pages (
 
 CREATE INDEX IF NOT EXISTS idx_link_pages_fingerprint
     ON link_pages(fingerprint);
+
+-- What a person decided about a reported website. Kept when the message is deleted: it holds nothing private.
+CREATE TABLE IF NOT EXISTS site_reviews (
+    site TEXT PRIMARY KEY,
+    decision TEXT NOT NULL,
+    first_reported_at TEXT NOT NULL,
+    decided_at TEXT NOT NULL,
+    decided_by TEXT NOT NULL
+);
 """
 
 
@@ -510,6 +519,36 @@ class ClueStore:
                 (record_id, *owner_keys),
             ).fetchone()
         return int(row["n"])
+
+    def list_submitters(self) -> dict[str, set[str]]:
+        """``{message ID: owner keys}`` for every message somebody sent in."""
+        with self._connect() as conn:
+            rows = conn.execute("SELECT message_id, owner_key FROM message_submitters").fetchall()
+        out: dict[str, set[str]] = {}
+        for row in rows:
+            out.setdefault(str(row["message_id"]), set()).add(str(row["owner_key"]))
+        return out
+
+    def save_site_review(self, *, site: str, decision: str, first_reported_at: str, decided_by: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO site_reviews (site, decision, first_reported_at, decided_at, decided_by)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(site) DO UPDATE SET
+                    decision = excluded.decision, decided_at = excluded.decided_at, decided_by = excluded.decided_by
+                """,
+                (site, decision, first_reported_at, datetime.now(timezone.utc).isoformat(), decided_by),
+            )
+
+    def delete_site_review(self, site: str) -> None:
+        with self._connect() as conn:
+            conn.execute("DELETE FROM site_reviews WHERE site = ?", (site,))
+
+    def list_site_reviews(self) -> dict[str, dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT * FROM site_reviews ORDER BY site").fetchall()
+        return {str(row["site"]): dict(row) for row in rows}
 
     def list_record_ids_for_owners(self, owner_keys: tuple[str, ...], *, limit: int | None = None) -> list[str]:
         """Return message IDs submitted under any of ``owner_keys``, most recent first."""

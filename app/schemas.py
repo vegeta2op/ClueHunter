@@ -78,6 +78,7 @@ class AuthStateResponse(BaseModel):
     guest_quota_remaining: int | None = None
     user_weekly_quota_limit: int | None = None
     user_weekly_quota_remaining: int | None = None
+    can_review: bool = False
 
 
 class UserHistoryItemOut(BaseModel):
@@ -276,6 +277,39 @@ class LinkAnalysisOut(BaseModel):
     fixture: bool = False
     cached: bool = False
     analyzed_at: str
+
+
+class ReviewSiteOut(BaseModel):
+    """A reported website and its link check. Never the message, the full link or who sent it."""
+
+    site: str
+    people: int
+    reported_by_you: bool
+    first_reported_at: str
+    risk_level: Literal["high", "medium", "low"] | None = None
+    blocked_by: str | None = None
+    domain_age_days: int | None = None
+    page_title: str | None = None
+    page_summary: str | None = None
+    page_note: str | None = None
+    form_flags: list[str] = Field(default_factory=list)
+    same_page_sites: int = 0
+    ai_analyzed: bool = False
+    outdated: bool = False
+    decision: Literal["publish", "reject"] | None = None
+    decided_at: str | None = None
+
+
+class ReviewListResponse(BaseModel):
+    items: list[ReviewSiteOut] = Field(default_factory=list)
+
+
+class ReviewSiteRequest(BaseModel):
+    site: str = Field(min_length=1, max_length=260)
+
+
+class ReviewDecisionRequest(ReviewSiteRequest):
+    decision: Literal["publish", "reject", "undo"]
 
 
 class MessageLinkAnalysisResponse(BaseModel):

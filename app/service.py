@@ -50,7 +50,14 @@ from app.link_sandbox import (
     extract_link_targets_from_record,
     normalize_link_target,
 )
-from app.lookups import LookupService, is_ignored_shortener, registered_domain, validate_domain_for_lookup
+from app.lookups import (
+    LookupService,
+    is_ignored_shortener,
+    is_publishable_site,
+    normalize_lookup_domain,
+    registered_domain,
+    validate_domain_for_lookup,
+)
 from app.models import Cue, Indicator, MessageRecord, SourceType
 from app.report import (
     build_campaign_warning,
@@ -96,6 +103,8 @@ from app.schemas import (
     PassiveLookupResponse,
     ReadinessResponse,
     RecordMetaOut,
+    ReviewListResponse,
+    ReviewSiteOut,
     SeenBeforeOut,
     SenderOut,
     SharedIndicatorOut,
@@ -1585,7 +1594,95 @@ class ClueHunterService:
             snap.by_id,
             self.graph_lookup,
             include_user_reports=self.settings.feed_include_user_reports,
+            site_reviews={s: row for s, row in self.store.list_site_reviews().items() if is_publishable_site(s)},
         )
+
+    # ── Reviewing Reported Websites for the Feed ──────────────────────────────
+
+    def is_reviewer(self, user: UserOut | None) -> bool:
+        return user is not None and user.email.strip().lower() in self.settings.reviewer_emails
+
+    def _reported_sites(self) -> dict[str, list[tuple[MessageRecord, dict[str, Any] | None]]]:
+        """Websites that links in real messages lead to, each with the messages and their saved link checks."""
+        links = [
+            (rec, *normalize_link_target(target)[1:])
+            for rec in self._get_snapshot().records
+            if rec.origin == "real"
+            for target in extract_link_targets_from_record(rec)
+        ]
+        saved = self.store.get_link_analyses_bulk([digest for _, _, digest in links])
+        reports: dict[str, list[tuple[MessageRecord, dict[str, Any] | None]]] = {}
+        for rec, host, digest in links:
+            row = saved.get(digest)
+            site = normalize_lookup_domain(_link_host(row) if row else host)
+            if is_publishable_site(site):
+                reports.setdefault(site, []).append((rec, row))
+        return reports
+
+    def list_review_sites(self, *, viewer: Viewer) -> ReviewListResponse:
+        """Reported websites, undecided and riskiest first. Leaves out the message, the full link and who sent it."""
+        reports, reviews = self._reported_sites(), self.store.list_site_reviews()
+        senders, metas = self.store.list_submitters(), self._get_snapshot().metas
+        risk = ("low", "medium", "high").index
+        items: list[ReviewSiteOut] = []
+
+        def shown(text: str | None) -> str | None:
+            return mask_text_identifiers(text, test_mode=True, defang_urls=True) if text else None
+
+        for site in reports.keys() | reviews.keys():
+            found, review = reports.get(site, []), reviews.get(site) or {}
+            checks = [row for _, row in found if row]
+            worst = max(checks, key=lambda row: risk(row["risk_level"]), default=None)
+            link = self._to_link_out(worst, cached=True) if worst else None
+            people = set().union(*(senders.get(rec.id, set()) for rec, _ in found))
+            dates = [str(metas.get(rec.id, {}).get("created_at") or "") for rec, _ in found]
+            items.append(
+                ReviewSiteOut(
+                    site=defang_url(site),
+                    people=len(people),
+                    reported_by_you=bool(people & set(viewer.owner_keys)),
+                    first_reported_at=str(review.get("first_reported_at") or min(dates, default="")),
+                    risk_level=link.risk_level if link else None,
+                    blocked_by=link.blocked_by if link else None,
+                    domain_age_days=link.domain_age_days if link else None,
+                    page_title=shown(link.page_title) if link else None,
+                    page_summary=shown(link.page_summary) if link else None,
+                    page_note=shown(link.page_note) if link else None,
+                    form_flags=link.form_flags if link else [],
+                    same_page_sites=link.same_page_sites if link else 0,
+                    ai_analyzed=bool(link and link.ai_analyzed),
+                    outdated=any(row is None or self._needs_recheck(row) for _, row in found),
+                    decision=review.get("decision"),
+                    decided_at=review.get("decided_at"),
+                )
+            )
+        items.sort(key=lambda i: (i.decision is not None, -risk(i.risk_level) if i.risk_level else 1, -i.people, i.site))
+        return ReviewListResponse(items=items)
+
+    def review_site(self, *, site: str, decision: str, reviewer: str) -> None:
+        name = normalize_lookup_domain(site.replace("[.]", "."))
+        if decision == "undo":
+            self.store.delete_site_review(name)
+            return
+        if not is_publishable_site(name):
+            raise ValidationErrorAPI("This is not a website that can be listed as a scam.")
+        found, earlier = self._reported_sites().get(name, []), self.store.list_site_reviews().get(name)
+        if not found and earlier is None:
+            raise NotFoundError("Nobody has reported this website.")
+        metas = self._get_snapshot().metas
+        now = datetime.now(timezone.utc).isoformat()
+        first = min((str(metas.get(rec.id, {}).get("created_at") or now) for rec, _ in found), default=now)
+        self.store.save_site_review(site=name, decision=decision, first_reported_at=first, decided_by=reviewer)
+
+    def recheck_site(self, *, site: str, client_ip: str) -> None:
+        """Check a reported website's links again if they were checked under older rules, or not at all."""
+        found = self._reported_sites().get(normalize_lookup_domain(site.replace("[.]", ".")))
+        if not found:
+            raise NotFoundError("Nobody has reported this website.")
+        self._enforce_ip_rate_limit(client_ip)
+        client, _, _ = self._resolve_live_client(byok_key=None, demo_passcode=None, require_auth=False)
+        for rec in {rec.id: rec for rec, _ in found}.values():
+            self._ensure_links_analyzed_for_record(rec, sarvam_client=client, use_cache=False, server_funded=True)
 
     def passive_domain_lookup(self, *, domain: str, client_ip: str) -> PassiveLookupResponse:
         self._enforce_ip_rate_limit(client_ip)

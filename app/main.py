@@ -45,6 +45,9 @@ from app.schemas import (
     PassiveLookupResponse,
     PreferencesRequest,
     ReadinessResponse,
+    ReviewDecisionRequest,
+    ReviewListResponse,
+    ReviewSiteRequest,
     SpeakRequest,
     UserHistoryResponse,
     UserOut,
@@ -58,7 +61,7 @@ from app.security import (
     extract_client_ip,
     verify_basic_auth_header,
 )
-from app.service import ALLOWED_MEDIA_FILENAME_RE, ClueHunterService, ServiceError, Viewer
+from app.service import ALLOWED_MEDIA_FILENAME_RE, ClueHunterService, ForbiddenError, ServiceError, Viewer
 from app.storage import ClueStore
 
 MAX_SLOW_REQUESTS = 24  # of the 40 worker threads, so pages and the graph always have some left
@@ -588,6 +591,17 @@ def create_app(
             sees_all=bool(getattr(request.state, "basic_auth_ok", False)),
         )
 
+    def _reviewer(request: Request) -> str:
+        """Who is deciding what goes into the public feed. Refuses everybody else."""
+        if getattr(request.state, "basic_auth_ok", False):
+            return "operator"
+        user = _current_user(request)
+        if user is None:
+            raise AuthServiceError("Sign in with Google to review reports.", status_code=401, code="UNAUTHORIZED")
+        if not service.is_reviewer(user):
+            raise ForbiddenError("Only this site's reviewer can do this.")
+        return user.id
+
     # ── Google-Only Account & Session Routes ──────────────────────────────────
 
     @api.get(
@@ -600,11 +614,13 @@ def create_app(
         request: Request,
         x_device_id: str | None = Header(default=None),
     ) -> AuthStateResponse:
-        return service.auth.get_auth_state(
+        auth = service.auth.get_auth_state(
             request.cookies.get(SESSION_COOKIE_NAME),
             client_ip=_client_ip(request),
             device_id=_effective_device_id(request, x_device_id),
         )
+        operator = bool(getattr(request.state, "basic_auth_ok", False))
+        return auth.model_copy(update={"can_review": operator or service.is_reviewer(auth.user)})
 
     @api.get(
         "/api/auth/google/start",
@@ -1054,6 +1070,45 @@ def create_app(
                 "Cache-Control": "public, max-age=3600",
             },
         )
+
+    @api.get(
+        "/api/review/sites",
+        response_model=ReviewListResponse,
+        tags=["Reports & Feeds"],
+        summary="Reported websites waiting for a decision (reviewer only)",
+        responses={401: _COMMON_ERROR_RESPONSES[401], 403: _COMMON_ERROR_RESPONSES[403]},
+    )
+    def api_review_sites(request: Request, x_device_id: str | None = Header(default=None)) -> ReviewListResponse:
+        _reviewer(request)
+        return service.list_review_sites(viewer=_viewer(request, x_device_id))
+
+    @api.post(
+        "/api/review/sites",
+        response_model=ReviewListResponse,
+        tags=["Reports & Feeds"],
+        summary="Publish a reported website in the feed, reject it, or undo that (reviewer only)",
+        responses=_COMMON_ERROR_RESPONSES,
+    )
+    def api_review_decide(
+        body: ReviewDecisionRequest, request: Request, x_device_id: str | None = Header(default=None)
+    ) -> ReviewListResponse:
+        service.review_site(site=body.site, decision=body.decision, reviewer=_reviewer(request))
+        return service.list_review_sites(viewer=_viewer(request, x_device_id))
+
+    @api.post(
+        "/api/review/sites/check",
+        response_model=ReviewListResponse,
+        tags=["Reports & Feeds"],
+        summary="Check a reported website again (reviewer only)",
+        dependencies=waits_on_others,
+        responses=_COMMON_ERROR_RESPONSES,
+    )
+    def api_review_check(
+        body: ReviewSiteRequest, request: Request, x_device_id: str | None = Header(default=None)
+    ) -> ReviewListResponse:
+        _reviewer(request)
+        service.recheck_site(site=body.site, client_ip=_client_ip(request))
+        return service.list_review_sites(viewer=_viewer(request, x_device_id))
 
     @api.get(
         "/api/feed/stix.json",

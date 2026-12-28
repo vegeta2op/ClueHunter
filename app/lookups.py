@@ -139,6 +139,15 @@ def is_well_known_site(domain: str) -> bool:
     return is_non_attributable_domain(host) and not _under(host, USER_CONTENT_HOSTS)
 
 
+def is_publishable_site(site: str) -> bool:
+    """False for sites that must never be called a scam: genuine and shared ones, demo addresses, and bad names."""
+    try:
+        host = validate_domain_for_lookup(site)
+    except ValueError:
+        return False
+    return not (host.endswith(".example") or is_non_attributable_domain(host) or host in FREE_SITE_HOSTS)
+
+
 def is_attributable_email(address: str) -> bool:
     """True when two messages using ``address`` probably come from one sender (big companies' addresses get faked)."""
     host = address.rpartition("@")[2].lower()

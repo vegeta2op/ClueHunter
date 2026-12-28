@@ -356,12 +356,13 @@
     document.querySelectorAll(".tab-pane").forEach((pane) => {
       pane.classList.toggle("active", pane.id === `pane-${tabName}`);
     });
+    if (tabName === "review") loadReviews();
   }
 
   function moveBetweenTabs(evt) {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[evt.key];
     if (!step) return;
-    const tabs = [...document.querySelectorAll(".tab-btn")];
+    const tabs = [...document.querySelectorAll(".tab-btn:not(.hidden)")];
     const next = tabs[(tabs.indexOf(document.activeElement) + step + tabs.length) % tabs.length];
     evt.preventDefault();
     switchTab(next.dataset.tab);
@@ -435,6 +436,7 @@
       const limit = auth.guest_quota_limit;
       if (limit !== null && limit !== undefined) quotaText = `${auth.guest_quota_remaining} of ${limit} free checks left`;
     }
+    document.getElementById("tab-review").classList.toggle("hidden", !auth.can_review);
     quotaNote.textContent = quotaText;
     quotaNote.classList.toggle("hidden", !quotaText);
   }
@@ -476,6 +478,95 @@
     params.delete("auth_error");
     const clean = params.toString() ? `${window.location.pathname}?${params}` : window.location.pathname;
     window.history.replaceState({}, "", clean);
+  }
+
+  // ── Reviewing Reported Websites (only the site's reviewer sees this) ───────
+
+  const REVIEW_DONE = {
+    publish: "is now in the public feed.",
+    reject: "will stay out of the public feed.",
+    undo: "is waiting for a decision again.",
+    check: "was checked again.",
+  };
+
+  function reportedByText(item) {
+    const others = item.people - (item.reported_by_you ? 1 : 0);
+    const date = dayText(item.first_reported_at.slice(0, 10));
+    if (!item.people) return `First sent in on ${date}. It is not known how many people sent it in.`;
+    const who = others ? `${item.reported_by_you ? "you and " : ""}${others} ${others === 1 ? "other person" : "other people"}` : "you only";
+    return `Sent in by ${who}, first on ${date}.`;
+  }
+
+  function buildReviewCard(item) {
+    const card = el("div", "link-card");
+    card.appendChild(el("h3", "reason-link", item.site));
+    const p = el("p");
+    if (item.risk_level) p.appendChild(el("span", `tone ${RISK[item.risk_level].tone}`, `${RISK[item.risk_level].text}. `));
+    p.appendChild(document.createTextNode(reportedByText(item)));
+    card.appendChild(p);
+    if (item.risk_level) card.appendChild(el("p", "note", buildLinkFacts(item)));
+    if (item.outdated) card.appendChild(el("p", "note", item.risk_level ? "This was checked under older rules. Check it again before you decide." : "The link check has not finished. Check it again before you decide."));
+
+    const row = el("div", "button-row");
+    const add = (style, label, action) => {
+      const btn = makeButton(`btn ${style}`, label, () => decideReview(item.site, action, card));
+      btn.setAttribute("aria-label", `${label}: ${item.site}`);
+      row.appendChild(btn);
+    };
+    if (item.decision) {
+      row.appendChild(el("p", "", `${item.decision === "publish" ? "Published" : "Rejected"} on ${dayText(item.decided_at.slice(0, 10))}`));
+      add("btn-quiet", "Undo", "undo");
+    } else {
+      add(item.risk_level === "high" && !item.outdated ? "btn-main" : "btn-quiet", "Publish", "publish");
+      add("btn-quiet", "Reject", "reject");
+      if (item.outdated) add("btn-quiet", "Check again", "check");
+    }
+    card.appendChild(row);
+    return card;
+  }
+
+  function renderReviews(items) {
+    const box = document.getElementById("review-content");
+    clearNode(box);
+    const groups = [
+      ["Waiting for you", items.filter((i) => !i.decision), "Nothing is waiting. New websites appear here when people send in messages with links."],
+      ["Decided", items.filter((i) => i.decision), ""],
+    ];
+    groups.forEach(([title, list, empty]) => {
+      if (!list.length && !empty) return;
+      const section = el("section", "stack");
+      section.appendChild(el("h2", "heading", list.length ? `${title} (${list.length})` : title));
+      if (!list.length) section.appendChild(el("p", "note", empty));
+      list.forEach((item) => section.appendChild(buildReviewCard(item)));
+      box.appendChild(section);
+    });
+  }
+
+  async function loadReviews() {
+    try {
+      const { data } = await apiJson("/api/review/sites");
+      renderReviews(data.items);
+    } catch (err) {
+      document.getElementById("review-status").textContent = `The reports could not be loaded: ${err.message}`;
+    }
+  }
+
+  async function decideReview(site, action, card) {
+    const status = document.getElementById("review-status");
+    card.querySelectorAll("button").forEach((btn) => { btn.disabled = true; });
+    status.textContent = action === "check" ? `Checking ${site}...` : "";
+    try {
+      const { data } = await apiJson(action === "check" ? "/api/review/sites/check" : "/api/review/sites", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(action === "check" ? { site } : { site, decision: action }),
+      });
+      renderReviews(data.items);
+      status.textContent = `${site} ${REVIEW_DONE[action]}`;
+    } catch (err) {
+      card.querySelectorAll("button").forEach((btn) => { btn.disabled = false; });
+      status.textContent = `That did not work: ${err.message}`;
+    }
   }
 
   // ── Overview & Dynamic Selectors ──────────────────────────────────────────

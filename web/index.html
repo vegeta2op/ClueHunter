@@ -220,6 +220,7 @@
           <button type="button" class="tab-btn" role="tab" id="tab-hunt" aria-controls="pane-hunt" aria-selected="false" tabindex="-1" data-tab="hunt">Hunt</button>
           <button type="button" class="tab-btn" role="tab" id="tab-alerts" aria-controls="pane-alerts" aria-selected="false" tabindex="-1" data-tab="alerts">Tools</button>
           <button type="button" class="tab-btn" role="tab" id="tab-eval" aria-controls="pane-eval" aria-selected="false" tabindex="-1" data-tab="eval">Accuracy</button>
+          <button type="button" class="tab-btn hidden" role="tab" id="tab-review" aria-controls="pane-review" aria-selected="false" tabindex="-1" data-tab="review">Review</button>
         </div>
 
         <div class="tab-pane active" id="pane-evidence" role="tabpanel" aria-labelledby="tab-evidence">
@@ -285,6 +286,17 @@
 
         <div class="tab-pane" id="pane-eval" role="tabpanel" aria-labelledby="tab-eval">
           <div class="stack" id="eval-content"><p class="note">Loading results...</p></div>
+        </div>
+
+        <div class="tab-pane" id="pane-review" role="tabpanel" aria-labelledby="tab-review">
+          <div class="stack">
+            <section class="stack">
+              <h2 class="heading">Reported websites</h2>
+              <p>Publish a website only if you are sure it is a scam, for example because it copies a bank and Cloudflare blocks it too. The public feed gets the website's name, never the message or who sent it.</p>
+            </section>
+            <div id="review-status" class="status-line" role="status"></div>
+            <div class="stack" id="review-content"><p class="note">Loading reports...</p></div>
+          </div>
         </div>
       </aside>
 

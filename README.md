@@ -15,9 +15,9 @@
 ![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
 ![Cloudflare DNS](https://img.shields.io/badge/Cloudflare_DNS-F38020?logo=cloudflare&logoColor=white)
 ![Render](https://img.shields.io/badge/Render-000000?logo=render&logoColor=white)
-![418 tests passing](https://img.shields.io/badge/tests-418_passing-1f883d?logo=pytest&logoColor=white)
+![431 tests passing](https://img.shields.io/badge/tests-431_passing-1f883d?logo=pytest&logoColor=white)
 
-🌐 [**Try it live**](https://cluehunter.harshit.wiki/) · 📡 [Scam feed (STIX 2.1)](https://cluehunter.harshit.wiki/api/feed/stix.json) · 🧩 [API docs](https://cluehunter.harshit.wiki/docs) · 💚 [Server status](https://cluehunter.harshit.wiki/ready)
+🌐 [**Try it live**](https://cluehunter.harshit.wiki/) · 📡 [Threat feed (STIX 2.1, mostly demo data)](https://cluehunter.harshit.wiki/api/feed/stix.json) · 🧩 [API docs](https://cluehunter.harshit.wiki/docs) · 💚 [Server status](https://cluehunter.harshit.wiki/ready)
 
 </div>
 
@@ -26,9 +26,9 @@ ClueHunter is a scam-campaign investigation tool built in public for the **Sarva
 | | |
 |---|---|
 | 🏆 **Track** | Open Initiative — Sarvam Year-End Hackathon (25–30 Dec 2026) |
-| ✅ **Current stage** | **Live since 27 Dec (Day 3)** at [cluehunter.harshit.wiki](https://cluehunter.harshit.wiki/). Simple View gives a verdict and what to do; Advanced View shows the campaigns and the evidence. Links are checked against domain records, certificates, Cloudflare's blocklist and, where a page opener is set up, the page itself. Accuracy on the 40 demo messages: `1.0000` precision, `0.8475` recall, `0.9174` F1. **418 automated tests** and a [security test of every endpoint](docs/day3.md#security-test-owasp-top-102025) |
+| ✅ **Current stage** | **Live since 27 Dec (Day 3)** at [cluehunter.harshit.wiki](https://cluehunter.harshit.wiki/). Simple View gives a verdict and what to do; Advanced View shows the campaigns and the evidence. Links are checked against domain records, certificates, Cloudflare's blocklist and, where a page opener is set up, the page itself. Accuracy on the 40 demo messages: `1.0000` precision, `0.8475` recall, `0.9174` F1. **431 automated tests** and a [security test of every endpoint](docs/day3.md#security-test-owasp-top-102025) |
 | 📅 **Next (Days 4–5)** | Check the live site on phones over mobile data, submit the Sarvam Product Feedback form (`+10 pts`), record the 90s demo video (`+10 pts`), feature freeze **29 Dec 8 pm IST**, submit on 30 Dec |
-| 📚 **Docs & Logs** | [`docs/PLAN.md`](docs/PLAN.md) · [`docs/day1.md`](docs/day1.md) · [`docs/day2.md`](docs/day2.md) · [`docs/day3_plan.md`](docs/day3_plan.md) · [`docs/day3.md`](docs/day3.md) · [`docs/FUTURE_ROADMAP.md`](docs/FUTURE_ROADMAP.md) |
+| 📚 **Docs & Logs** | [`docs/PLAN.md`](docs/PLAN.md) · [`docs/day1.md`](docs/day1.md) · [`docs/day2.md`](docs/day2.md) · [`docs/day3_plan.md`](docs/day3_plan.md) · [`docs/day3.md`](docs/day3.md) · [`docs/day4.md`](docs/day4.md) · [`docs/FUTURE_ROADMAP.md`](docs/FUTURE_ROADMAP.md) |
 | 🌐 **Live demo / Video** | **https://cluehunter.harshit.wiki/** (3 free checks per device, more after signing in with Google); 90s demo video planned for 29 Dec |
 
 ## 📱 Dual-Mode Interface (Simple View & Advanced View)
@@ -55,6 +55,16 @@ Whenever a message contains a `url`, `domain`, or `apk_link` indicator, ClueHunt
 - **Pages built from the same scam kit:** Each opened page gets a fingerprint of its form fields with its layout or file names, never its texts. When another website has the same one, the result says so, and a copy of a page rated high risk is riskier on websites up to a year old. In the graph this is a medium signal: kits are sold to many scammers, so messages are joined only if their wording matches too. A page whose code reports to a Telegram bot is flagged as well.
 - **The AI must give a reason that holds up:** It can raise the risk only for a named warning sign that is checked against the page and the address. It can never lower the result below the rules.
 - **Sarvam-105B AI Synthesis + Prompt-Injection Risk Floor:** Sends defanged, `<UNTRUSTED_LINK_EVIDENCE>`-fenced metadata to `sarvam-105b` (`reasoning_effort="none"`, deterministic fallback when offline) for a plain-English verdict. Code enforces a **deterministic risk floor** so prompt injections embedded in a URL or webpage title can never downgrade a detected phishing or APK link.
+
+## 📡 Public Threat Feed
+
+`/api/feed/stix.json` lists scam websites in the STIX 2.1 format that security tools read.
+
+- **Demo entries are labelled.** Everything from the 40 built-in messages carries `synthetic-demo-data`, zero confidence and a "Demo" name.
+- **Real websites need a person's approval.** Accounts named in `CLUEHUNTER_REVIEWER_EMAILS` get a **Review** tab in Advanced View. It lists the websites people reported, with the link check and how many people sent each one in. **Publish** adds a website to the feed as `reviewed-report`, **Reject** keeps it out, and both can be undone.
+- **The reviewer never sees the message,** the full link, phone numbers or who sent it. The page title and summary are shown, so a scam page that greets its victim by name would show that name.
+- **Genuine sites cannot be published:** known banks, government offices, big platforms, short-link services and demo addresses are never offered.
+- Published websites do not expire yet, so undo the ones that are gone.
 
 ## 🔑 Google Sign-In & Optional Abuse-Prevention Limits
 
@@ -177,7 +187,7 @@ pip install -e ".[dev]"
 # Run the web server locally
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 
-# Run all 418 automated tests offline (~25s, zero API keys required)
+# Run all 431 automated tests offline (~25s, zero API keys required)
 pytest -v
 ```
 
@@ -189,6 +199,7 @@ pytest -v
 | `SARVAM_BASE_URL` | `https://api.sarvam.ai` | Address of the Sarvam API |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | *(empty)* | Enables Google-only OAuth 2.0 + PKCE sign-in (`/api/auth/google/callback`) |
 | `GOOGLE_REDIRECT_URI` | *(auto-derived)* | Optional explicit Google OAuth callback URL behind a reverse proxy |
+| `CLUEHUNTER_REVIEWER_EMAILS` | *(empty = nobody)* | Google accounts, separated by commas, that may decide which reported websites enter the public feed |
 | `CLUEHUNTER_GUEST_DEVICE_QUOTA` | *(unset = unlimited)* | Set (e.g. `3`) to cap guest checks per `IP + Device ID` before prompting Google Sign-In |
 | `CLUEHUNTER_GUEST_IP_CAP` | *(2x guest quota)* | Optional shared-IP ceiling per UTC day when `CLUEHUNTER_GUEST_DEVICE_QUOTA` is set |
 | `CLUEHUNTER_USER_WEEKLY_QUOTA` | *(unset = unlimited)* | Set (e.g. `15`) to cap Google-signed-in users per ISO week (resets Monday UTC) |
@@ -207,7 +218,7 @@ pytest -v
 | `CLUEHUNTER_DB_PATH` | `cluehunter.db` | SQLite WAL database path |
 | `CLUEHUNTER_CACHE_DIR` | `.cache/sarvam` | SHA-256 disk cache for server Sarvam calls on demo data (user submissions and BYOK never write to it) |
 | `CLUEHUNTER_LOOKUP_CACHE_DIR` | `.cache/lookups` | Saved domain and certificate lookups |
-| `CLUEHUNTER_FEED_INCLUDE_USER_REPORTS` | `0` | Publish indicators from unreviewed user reports in the public STIX feed. Off by default because two submissions naming an innocent website would be enough to list it |
+| `CLUEHUNTER_FEED_INCLUDE_USER_REPORTS` | `0` | Publish indicators from user reports in the public STIX feed without a review. Off by default because two submissions naming an innocent website would be enough to list it. Rejected websites stay out either way |
 | `CLUEHUNTER_TRUST_PROXY_HEADERS` | `1` | Read the client IP from `X-Forwarded-For`, but only when the connection comes from a private address (PaaS or local proxy) |
 | `CLUEHUNTER_TRUSTED_PROXY_HOPS` | *(unset)* | Number of proxies in front of the app. Needed only when the proxy connects from a public address, e.g. Cloudflare |
 | `CLUEHUNTER_CORS_ORIGINS` | *(empty)* | Comma-separated CORS allowlist (strict same-origin when unset) |
@@ -229,6 +240,7 @@ SARVAM_API_KEY=your-key
 GOOGLE_CLIENT_ID=your-id
 GOOGLE_CLIENT_SECRET=your-secret
 GOOGLE_REDIRECT_URI=https://your-domain.com/api/auth/google/callback
+CLUEHUNTER_REVIEWER_EMAILS=you@gmail.com
 CLUEHUNTER_COOKIE_SECURE=1
 CLUEHUNTER_GUEST_DEVICE_QUOTA=3
 CLUEHUNTER_GUEST_IP_CAP=50
@@ -255,7 +267,7 @@ Render's free plan sleeps after 15 quiet minutes and needs about a minute to sta
 - **Account (Google-Only):** `GET /api/auth/me`, `GET /api/auth/google/start`, `GET /api/auth/google/callback`, `POST /api/auth/logout`, `PATCH /api/auth/preferences` (`simple` | `advanced`), `GET /api/auth/history`.
 - **Investigation:** `GET /api/overview`, `GET /api/graph` (filtered, `GZip`, `ETag`/`304`), `GET /api/messages/{id}` (text only for its submitter), `DELETE /api/messages/{id}` (submitter only), `POST /api/messages/{id}/analyze-links` (lazy sandbox backfill cached in SQLite), `GET /api/check-hash/{sha256}` (VirusTotal zero-byte pre-check `<5ms`).
 - **Hunt Agent:** `POST /api/hunt`, `GET /api/hunt/stream?seed=S-001` (Server-Sent Events replay/live stream).
-- **Reports & Threat Intel:** `POST /api/report/warning` (10 Indian languages + masked `1930` packet), `POST /api/report/speak` (`Bulbul v3` `audio/wav`), `GET /api/feed/stix.json` (STIX 2.1 `TLP:CLEAR`, High-confidence infrastructure only, zero PII, `ETag`/`304`), `POST /api/links/analyze` (hybrid sandbox + Sarvam-105B URL/domain check), `POST /api/lookup/passive` (SSRF-validated live RDAP + `crt.sh`).
+- **Reports & Threat Intel:** `POST /api/report/warning` (10 Indian languages + masked `1930` packet), `POST /api/report/speak` (`Bulbul v3` `audio/wav`), `GET /api/feed/stix.json` (STIX 2.1 `TLP:CLEAR`, labelled demo campaigns and reviewed websites, zero PII, `ETag`/`304`), `GET` and `POST /api/review/sites` and `POST /api/review/sites/check` (reviewer only), `POST /api/links/analyze` (hybrid sandbox + Sarvam-105B URL/domain check), `POST /api/lookup/passive` (SSRF-validated live RDAP + `crt.sh`).
 - **Live Ingestion:** `POST /api/analyze` (consent-gated, Guest device check / Google session / Passcode / memory-only BYOK, magic-byte check, 2-tier `SHA-256` dedup, temp-dir deletion in `finally`).
 
 ### CLI Commands
@@ -289,7 +301,7 @@ ClueHunter/
 ├── pyproject.toml / .env.example
 ├── docs/
 │   ├── PLAN.md               # Hackathon build plan
-│   ├── day1.md / day2.md / day3.md / day3_plan.md
+│   ├── day1.md / day2.md / day3.md / day3_plan.md / day4.md
 │   ├── superpowers/          # Design notes and plan for the UI redesign
 │   └── FUTURE_ROADMAP.md     # Post-hackathon mobile app, Rust Rune desktop, ecosystem intel sharing
 ├── app/
@@ -299,7 +311,7 @@ ClueHunter/
 │   ├── config.py             # Frozen validated Pydantic Settings
 │   ├── schemas.py            # Typed Pydantic v2 request/response/error contracts
 │   ├── security.py           # Magic-byte validation, rate, login and body-size limits, secret-safe logs, metrics
-│   ├── stix.py               # STIX 2.1 TLP:CLEAR exporter (High-confidence infrastructure only)
+│   ├── stix.py               # STIX 2.1 TLP:CLEAR exporter (labelled demo campaigns and reviewed websites)
 │   ├── sarvam.py             # Pooled, cached REST client for all 5 Sarvam AI products + mutagen probe
 │   ├── extract.py            # Multimodal intake, Indic-aware regex, grounded Sarvam-105B cues
 │   ├── lookups.py            # Passive RDAP (rdap.org), CT (crt.sh), and local fixtures
@@ -332,7 +344,7 @@ ClueHunter/
 │   └── benchmark.py          # 40-sample cache builder + compression/codec/reasoning benchmarks
 ├── opener/                   # Page opener that runs on its own machine (standard library only)
 ├── render.yaml               # Render Blueprint for the page opener
-└── tests/                    # 418 automated unit, sandbox, auth/quota, API, security, and E2E tests
+└── tests/                    # 431 automated unit, sandbox, auth/quota, API, security, and E2E tests
 ```
 
 ## 🚧 Known Limitations & Safety

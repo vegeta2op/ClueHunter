@@ -64,6 +64,7 @@ class Settings(BaseModel):
     google_client_id: str = ""
     google_client_secret: str = ""
     google_redirect_uri: str = ""
+    reviewer_emails: list[str] = Field(default_factory=list)
     active_sandbox_enabled: bool = False
     feed_include_user_reports: bool = False
     sandbox_proxy_url: str = ""
@@ -126,6 +127,7 @@ class Settings(BaseModel):
             google_client_id=os.getenv("GOOGLE_CLIENT_ID", "").strip(),
             google_client_secret=os.getenv("GOOGLE_CLIENT_SECRET", "").strip(),
             google_redirect_uri=os.getenv("GOOGLE_REDIRECT_URI", "").strip(),
+            reviewer_emails=[email.lower() for email in _env_list("CLUEHUNTER_REVIEWER_EMAILS")],
             active_sandbox_enabled=_env_bool("CLUEHUNTER_ACTIVE_SANDBOX", False),
             feed_include_user_reports=_env_bool("CLUEHUNTER_FEED_INCLUDE_USER_REPORTS", False),
             sandbox_proxy_url=os.getenv("CLUEHUNTER_SANDBOX_PROXY", "").strip(),
