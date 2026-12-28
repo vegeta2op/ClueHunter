@@ -36,6 +36,7 @@ from app.lookups import (
     LookupService,
     is_ignored_shortener,
     is_official_domain,
+    is_switched_off,
     is_well_known_site,
     normalize_lookup_domain,
     registered_domain,
@@ -49,7 +50,7 @@ RiskLevel = Literal["high", "medium", "low"]
 SandboxMode = Literal["passive_sandbox", "active_sandbox"]
 
 # Raise this when the link rules change, so results saved under the old rules are worked out again.
-RULES_VERSION = 3
+RULES_VERSION = 4
 SHORTENER_FLAG = "Uses a URL shortener that hides the real destination website."
 
 _RISK_ORDER: dict[RiskLevel, int] = {"low": 0, "medium": 1, "high": 2}
@@ -245,6 +246,9 @@ class LinkAnalysisResult(BaseModel):
     page_title: str | None = None
     page_summary: str | None = None
     page_note: str | None = None
+    page_unread: bool = False  # low risk only because we saw nothing: must not be shown as a good result
+    switched_off: bool = False
+    web_reports: list[dict[str, str]] = Field(default_factory=list)
     page_fingerprints: list[str] = Field(default_factory=list)
     blocked_by: str | None = None
     blocklist_checked_at: str | None = None
@@ -578,7 +582,11 @@ def _fallback_assessment(
     is_shortener: bool,
     is_apk: bool,
     red_flags: list[str],
+    switched_off: bool = False,
+    reported_on: str = "",
+    page_unread: bool = False,
 ) -> AILinkAssessment:
+    site = final_domain_defanged or domain_defanged
     if risk_level == "high":
         if is_apk:
             title = "High-risk app download link"
@@ -591,7 +599,13 @@ def _fallback_assessment(
             summary = f"Multiple scam indicators were found on {final_domain_defanged or domain_defanged}. Do not open it or enter any details."
         action = "Do not tap this link, install apps, or enter OTP/UPI details. Report fraud to 1930 or cybercrime.gov.in."
     elif risk_level == "medium":
-        if is_shortener:
+        if switched_off:
+            title = "This website has been switched off"
+            summary = f"The company that manages {site}'s address has switched it off. That often follows complaints, but can also be an unpaid bill."
+        elif reported_on:
+            title = "People have posted about this website"
+            summary = f"People have posted about {site} as a possible scam on {reported_on}."
+        elif is_shortener:
             title = "Hidden destination (shortened link)"
             summary = f"The message hides where the link goes behind {domain_defanged}. Scammers use shorteners in SMS and WhatsApp to disguise phishing pages."
         else:
@@ -600,7 +614,10 @@ def _fallback_assessment(
         action = "Avoid tapping the link directly. Open your official bank, courier, or service app manually instead."
     else:
         title = "No major link red flags found"
-        summary = f"We found no scam signs on {final_domain_defanged or domain_defanged}."
+        summary = f"We found no scam signs on {site}."
+        if page_unread:
+            title = "We could not open this website"
+            summary = f"We found nothing against {site}, but we could not see the page."
         action = "Still double-check the sender before entering passwords, OTPs, or payment details."
 
     return AILinkAssessment(
@@ -800,7 +817,9 @@ def analyze_link_in_sandbox(
     signals: dict[str, Any] = {}
     page_text = ""
     page_note: str | None = None
-    if active_result.get("executed") and not active_result.get("reachable"):
+    if active_sandbox and not host.endswith(".example") and not active_result.get("executed"):
+        page_note = "We could not open the page this time, so we could not read it."
+    elif active_result.get("executed") and not active_result.get("reachable"):
         page_note = "The page did not load, so we could not read it."
     elif status_code >= 400:
         page_note = f"The website refused to show us the page (error {status_code}), so we could not read it."
@@ -842,6 +861,7 @@ def analyze_link_in_sandbox(
     blocked_host = ""
     blocklist_checked_at: str | None = None
     urlscan: dict[str, Any] = {"available": False, "matches": 0}
+    web_reports: list[dict[str, str]] = []
 
     is_ip_host = False
     try:
@@ -851,9 +871,10 @@ def analyze_link_in_sandbox(
         pass
 
     if not is_ip_host:
-        with ThreadPoolExecutor(max_workers=5) as pool:
+        with ThreadPoolExecutor(max_workers=6) as pool:
             rdap_fut = pool.submit(lookup_service.rdap_lookup, lookup_host, use_cache=use_cache)
             cert_fut = pool.submit(lookup_service.cert_lookup, lookup_host, use_cache=use_cache)
+            reports_fut = pool.submit(lookup_service.web_reports, lookup_host, use_cache=use_cache)
             blocklist_futs = {h: pool.submit(lookup_service.feed_check, h) for h in dict.fromkeys((lookup_host, host))}
             us_fut = (
                 pool.submit(
@@ -873,6 +894,7 @@ def analyze_link_in_sandbox(
                     blocked_by = str((answer.get("feeds_checked") or ["A phishing blocklist"])[0])
                     blocked_host = checked_host
             blocklist_checked_at = datetime.now(timezone.utc).isoformat()
+            web_reports = reports_fut.result()
             if us_fut is not None:
                 urlscan = us_fut.result()
 
@@ -947,6 +969,23 @@ def analyze_link_in_sandbox(
                 f"TLS certificate is shared with {len(all_sans)} other websites (common in multi-domain scam clusters)."
             )
             risk_points += 2
+
+    # The registry or the seller took the name off the internet. Mostly for abuse, sometimes over an unpaid bill.
+    switched_off = is_switched_off(rdap) and not trusted_official
+    if switched_off:
+        red_flags.append("The company that manages this website's address has switched it off.")
+        risk_points += 2
+
+    # Old companies get complaints and warn about impostors, so posts only count against a young or unknown website
+    if is_established or trusted_official:
+        web_reports = []
+    web_reports = [
+        {**r, "title": mask_text_identifiers(r["title"], test_mode=True, defang_urls=True)[:140]} for r in web_reports
+    ]
+    reported_on = " and ".join(r["source"] for r in web_reports)
+    if web_reports:
+        red_flags.append(f"People have posted about this website as a possible scam on {reported_on}.")
+        risk_points += 2
 
     feed_listed = blocked_by is not None
     if feed_listed:
@@ -1023,6 +1062,22 @@ def analyze_link_in_sandbox(
             "page_asks_for_phone_number": bool(signals.get("has_phone_field")),
             "page_note": page_note,
         }
+    if switched_off:
+        ai_evidence_payload["address_switched_off_by_registry_or_seller"] = True
+
+    def fallback(risk_level: RiskLevel, *, page_unread: bool = False) -> AILinkAssessment:
+        return _fallback_assessment(
+            risk_level=risk_level,
+            domain_defanged=domain_defanged,
+            final_domain_defanged=final_domain_defanged,
+            impersonated_brand=impersonated_brand,
+            is_shortener=is_shortener,
+            is_apk=is_apk,
+            red_flags=red_flags,
+            switched_off=switched_off,
+            reported_on=reported_on,
+            page_unread=page_unread,
+        )
 
     ai_assessment = _run_sarvam_link_ai(
         evidence_payload=ai_evidence_payload,
@@ -1036,28 +1091,23 @@ def analyze_link_in_sandbox(
         and _RISK_ORDER[ai_assessment.risk_level] > _RISK_ORDER[deterministic_floor]
         and not _has_proven_sign(ai_assessment, host=final_host, page_text=page_text, asks_for_codes=bool(sensitive))
     ):
-        page_summary, ai_assessment = ai_assessment.page_summary, _fallback_assessment(
-            risk_level=deterministic_floor,
-            domain_defanged=domain_defanged,
-            final_domain_defanged=final_domain_defanged,
-            impersonated_brand=impersonated_brand,
-            is_shortener=is_shortener,
-            is_apk=is_apk,
-            red_flags=red_flags,
-        )
+        page_summary, ai_assessment = ai_assessment.page_summary, fallback(deterministic_floor)
         ai_assessment.page_summary = page_summary
     # Guardrail: Sarvam-105B may raise risk but never lower it below the deterministic floor. When it tries, its
     # wording ("safe to open") is dropped too, because a page can talk the model into reassuring people.
     if ai_assessment is None or _RISK_ORDER[ai_assessment.risk_level] < _RISK_ORDER[deterministic_floor]:
-        ai_assessment = _fallback_assessment(
-            risk_level=deterministic_floor,
-            domain_defanged=domain_defanged,
-            final_domain_defanged=final_domain_defanged,
-            impersonated_brand=impersonated_brand,
-            is_shortener=is_shortener,
-            is_apk=is_apk,
-            red_flags=red_flags,
-        )
+        ai_assessment = fallback(deterministic_floor)
+
+    # Nothing found on an unknown website we never saw is not good news, whatever the AI made of the address
+    page_unread = (
+        page_note is not None
+        and ai_assessment.risk_level == "low"
+        and not is_established
+        and not trusted_official
+        and not is_well_known_site(final_host)
+    )
+    if page_unread:
+        ai_assessment = fallback("low", page_unread=True)
 
     return LinkAnalysisResult(
         target_sha256=target_sha,
@@ -1088,6 +1138,9 @@ def analyze_link_in_sandbox(
             else None
         ),
         page_note=page_note,
+        page_unread=page_unread,
+        switched_off=switched_off,
+        web_reports=web_reports,
         page_fingerprints=page_fingerprints,
         blocked_by=blocked_by,
         blocklist_checked_at=blocklist_checked_at,

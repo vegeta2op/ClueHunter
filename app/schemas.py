@@ -244,6 +244,12 @@ class GraphResponse(BaseModel):
     filters_applied: dict[str, str | None]
 
 
+class WebReportOut(BaseModel):
+    source: str
+    title: str
+    url: str
+
+
 class LinkAnalysisOut(BaseModel):
     target_sha256: str
     url_defanged: str
@@ -268,6 +274,9 @@ class LinkAnalysisOut(BaseModel):
     page_title: str | None = None
     page_summary: str | None = None
     page_note: str | None = None
+    page_unread: bool = False
+    switched_off: bool = False
+    web_reports: list[WebReportOut] = Field(default_factory=list)
     blocked_by: str | None = None
     same_page_sites: int = 0
     form_flags: list[str] = Field(default_factory=list)
@@ -292,6 +301,9 @@ class ReviewSiteOut(BaseModel):
     page_title: str | None = None
     page_summary: str | None = None
     page_note: str | None = None
+    page_unread: bool = False
+    switched_off: bool = False
+    web_reports: list[WebReportOut] = Field(default_factory=list)
     form_flags: list[str] = Field(default_factory=list)
     same_page_sites: int = 0
     ai_analyzed: bool = False

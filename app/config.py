@@ -71,6 +71,8 @@ class Settings(BaseModel):
     opener_url: str = ""
     opener_token: str = ""
     urlscan_api_key: str = ""
+    firecrawl_url: str = ""
+    firecrawl_api_key: str = ""
     session_ttl_days: int = Field(default=14, ge=1, le=90)
     cookie_secure: bool = False
     guest_device_quota: int | None = Field(default=None, ge=1, le=100)
@@ -100,6 +102,8 @@ class Settings(BaseModel):
         "opener_url",
         "opener_token",
         "urlscan_api_key",
+        "firecrawl_url",
+        "firecrawl_api_key",
         mode="before",
     )
     @classmethod
@@ -134,6 +138,8 @@ class Settings(BaseModel):
             opener_url=os.getenv("CLUEHUNTER_OPENER_URL", "").strip(),
             opener_token=os.getenv("CLUEHUNTER_OPENER_TOKEN", "").strip(),
             urlscan_api_key=os.getenv("URLSCAN_API_KEY", "").strip(),
+            firecrawl_url=os.getenv("CLUEHUNTER_FIRECRAWL_URL", "").strip(),
+            firecrawl_api_key=os.getenv("CLUEHUNTER_FIRECRAWL_API_KEY", "").strip(),
             session_ttl_days=_env_int("CLUEHUNTER_SESSION_TTL_DAYS", 14),
             cookie_secure=_env_bool("CLUEHUNTER_COOKIE_SECURE", False),
             guest_device_quota=_env_optional_int("CLUEHUNTER_GUEST_DEVICE_QUOTA"),

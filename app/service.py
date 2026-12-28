@@ -477,7 +477,12 @@ class ClueHunterService:
         self._owns_sarvam = sarvam_client is None
         self.server_sarvam = sarvam_client or SarvamClient()
         self.graph_lookup = lookup_service or LookupService(fixtures_dir=settings.fixtures_dir, allow_live=False)
-        self.live_lookup = live_lookup_service or LookupService(fixtures_dir=settings.fixtures_dir, allow_live=True)
+        self.live_lookup = live_lookup_service or LookupService(
+            fixtures_dir=settings.fixtures_dir,
+            allow_live=True,
+            search_url=settings.firecrawl_url,
+            search_key=settings.firecrawl_api_key,
+        )
         self._byok_factory = byok_client_factory
         self._opener = RemoteOpener.from_settings(
             settings.opener_url, settings.opener_token, http_client=opener_http_client
@@ -872,14 +877,15 @@ class ClueHunterService:
         return LinkAnalysisOut.model_validate(data)
 
     def _needs_recheck(self, cached_row: dict[str, Any]) -> bool:
-        """Saved under older rules, or a short link saved without opening it that a page opener can now follow."""
+        """Saved under older rules, or saved without opening a page that a page opener can now open."""
         if cached_row.get("fixture"):
             return False
         if int(cached_row.get("rules_version") or 1) < LINK_RULES_VERSION:
             return True
         if not self._opens_pages or (self._opener is not None and not self._opener.awake):
             return False
-        return cached_row.get("sandbox_mode") == "passive_sandbox" and bool(cached_row.get("is_shortener"))
+        unopened = cached_row.get("is_shortener") or cached_row.get("page_unread")
+        return cached_row.get("sandbox_mode") == "passive_sandbox" and bool(unopened)
 
     def _blocklist_is_due(self, cached_row: dict[str, Any]) -> bool:
         """New scam sites reach blocklists hours or days late, so ask again about saved results once a day."""
@@ -1648,6 +1654,9 @@ class ClueHunterService:
                     page_title=shown(link.page_title) if link else None,
                     page_summary=shown(link.page_summary) if link else None,
                     page_note=shown(link.page_note) if link else None,
+                    page_unread=bool(link and link.page_unread),
+                    switched_off=bool(link and link.switched_off),
+                    web_reports=link.web_reports if link else [],
                     form_flags=link.form_flags if link else [],
                     same_page_sites=link.same_page_sites if link else 0,
                     ai_analyzed=bool(link and link.ai_analyzed),

@@ -139,6 +139,9 @@ class Lookups:
     def feed_check(self, domain: str) -> dict[str, Any]:
         return {}
 
+    def web_reports(self, domain: str, **_: Any) -> list[dict[str, str]]:
+        return []
+
 
 def _check(
     page: str, *, start: str = "https://acme-portal.in/", end: str | None = None, age: int | None = 2000,

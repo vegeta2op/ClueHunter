@@ -55,7 +55,7 @@ Scam reports contain sensitive victim and mule data, so enterprise controls focu
 |---|---|---|
 | **Storage** | Single SQLite file + local `.cache/sarvam/` | PostgreSQL (RLS + `pgvector`) + Redis cache + encrypted object store |
 | **Execution** | Synchronous FastAPI + CLI | Async worker queue for high-volume Document AI / Saaras batch jobs |
-| **Passive Lookups** | Cached RDAP + CT logs + Cloudflare's blocklist | Continuous passive watchers for RDAP, CT logs, CERT-In, Chakshu, OpenPhish/PhishTank |
+| **Passive Lookups** | Cached RDAP + CT logs + Cloudflare's blocklist + optional search for scam posts (Firecrawl) | Continuous passive watchers for RDAP, CT logs, CERT-In, Chakshu, OpenPhish/PhishTank |
 | **Ingestion** | Preloaded samples + passcode-gated upload | Customer-support webhooks (Zendesk/Freshdesk), fraud-desk Slack/Teams intake, consented WhatsApp Business reporting |
 | **Observability** | Saved JSON hunt traces | OpenTelemetry tracing, per-tenant Sarvam token/cost metering, precision/recall drift dashboards on verified analyst feedback |
 

@@ -15,7 +15,7 @@
 ![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
 ![Cloudflare DNS](https://img.shields.io/badge/Cloudflare_DNS-F38020?logo=cloudflare&logoColor=white)
 ![Render](https://img.shields.io/badge/Render-000000?logo=render&logoColor=white)
-![431 tests passing](https://img.shields.io/badge/tests-431_passing-1f883d?logo=pytest&logoColor=white)
+![480 tests passing](https://img.shields.io/badge/tests-480_passing-1f883d?logo=pytest&logoColor=white)
 
 🌐 [**Try it live**](https://cluehunter.harshit.wiki/) · 📡 [Threat feed (STIX 2.1, mostly demo data)](https://cluehunter.harshit.wiki/api/feed/stix.json) · 🧩 [API docs](https://cluehunter.harshit.wiki/docs) · 💚 [Server status](https://cluehunter.harshit.wiki/ready)
 
@@ -26,7 +26,7 @@ ClueHunter is a scam-campaign investigation tool built in public for the **Sarva
 | | |
 |---|---|
 | 🏆 **Track** | Open Initiative — Sarvam Year-End Hackathon (25–30 Dec 2026) |
-| ✅ **Current stage** | **Live since 27 Dec (Day 3)** at [cluehunter.harshit.wiki](https://cluehunter.harshit.wiki/). Simple View gives a verdict and what to do; Advanced View shows the campaigns and the evidence. Links are checked against domain records, certificates, Cloudflare's blocklist and, where a page opener is set up, the page itself. Accuracy on the 40 demo messages: `1.0000` precision, `0.8475` recall, `0.9174` F1. **431 automated tests** and a [security test of every endpoint](docs/day3.md#security-test-owasp-top-102025) |
+| ✅ **Current stage** | **Live since 27 Dec (Day 3)** at [cluehunter.harshit.wiki](https://cluehunter.harshit.wiki/). Simple View gives a verdict and what to do; Advanced View shows the campaigns and the evidence. Links are checked against domain records, certificates, Cloudflare's blocklist and, where a page opener is set up, the page itself. Accuracy on the 40 demo messages: `1.0000` precision, `0.8475` recall, `0.9174` F1. **475 automated tests** and a [security test of every endpoint](docs/day3.md#security-test-owasp-top-102025) |
 | 📅 **Next (Days 4–5)** | Check the live site on phones over mobile data, submit the Sarvam Product Feedback form (`+10 pts`), record the 90s demo video (`+10 pts`), feature freeze **29 Dec 8 pm IST**, submit on 30 Dec |
 | 📚 **Docs & Logs** | [`docs/PLAN.md`](docs/PLAN.md) · [`docs/day1.md`](docs/day1.md) · [`docs/day2.md`](docs/day2.md) · [`docs/day3_plan.md`](docs/day3_plan.md) · [`docs/day3.md`](docs/day3.md) · [`docs/day4.md`](docs/day4.md) · [`docs/FUTURE_ROADMAP.md`](docs/FUTURE_ROADMAP.md) |
 | 🌐 **Live demo / Video** | **https://cluehunter.harshit.wiki/** (3 free checks per device, more after signing in with Google); 90s demo video planned for 29 Dec |
@@ -52,6 +52,9 @@ Whenever a message contains a `url`, `domain`, or `apk_link` indicator, ClueHunt
 - **Judged by where it leads:** A link's result is about the last stop that is neither a shortener nor a known genuine site. A scam page that sends checkers on to the real bank, or hides behind `google.com/url?q=...`, is still flagged.
 - **The page counts, not only the address:** When a page is opened, its text goes to the AI and the result says what the page shows. The rules look for a known name on somebody else's website, requests for OTPs, PINs or cards, forms that send data to another website, pages that stay blank until their code runs, and shortened links that hide a website under 90 days old. A login box alone is not a warning sign.
 - **Cloudflare's blocklist:** The website's name (never the message or the full link) is looked up in Cloudflare's free security DNS, which refuses known phishing and malware sites. A match turns the link red and says who blocks it. Known genuine sites are not looked up, saved links are asked about again once a day, and "not blocked" is never shown as good news. In a test on 27 Dec 2026 it blocked 62 of 75 phishing sites that were online, but only 10 of 21 with Indian-looking names.
+- **Switched-off websites:** If the registry or the seller of a website's name has taken it off the internet, the result says so and is never green. That often follows abuse complaints, but can also be an unpaid bill.
+- **Could not open is not safe:** When page opening is on and an unknown or young website does not load, the answer is "We couldn't open the website", never "No scam signs found".
+- **What others say (`CLUEHUNTER_FIRECRAWL_URL`, optional):** [Firecrawl](https://www.firecrawl.dev/) looks for posts about the website on Truecaller, Reddit, Quora, Trustpilot, Consumer Complaints and Voxya. The result links to them under "What others say about this website". Only the website's name is sent, to Firecrawl and the search engine it uses. Posts can raise a website up to a year old, or of unknown age, to "Some risk", never clear one, and all other search results are ignored because anybody can publish a page. That includes automatic scam checkers: one of them calls a website with "totally fake app" reviews "probably not a scam". On Trustpilot only the website's own review page counts. See [Look for scam posts with Firecrawl](#look-for-scam-posts-with-firecrawl).
 - **Pages built from the same scam kit:** Each opened page gets a fingerprint of its form fields with its layout or file names, never its texts. When another website has the same one, the result says so, and a copy of a page rated high risk is riskier on websites up to a year old. In the graph this is a medium signal: kits are sold to many scammers, so messages are joined only if their wording matches too. A page whose code reports to a Telegram bot is flagged as well.
 - **The AI must give a reason that holds up:** It can raise the risk only for a named warning sign that is checked against the page and the address. It can never lower the result below the rules.
 - **Sarvam-105B AI Synthesis + Prompt-Injection Risk Floor:** Sends defanged, `<UNTRUSTED_LINK_EVIDENCE>`-fenced metadata to `sarvam-105b` (`reasoning_effort="none"`, deterministic fallback when offline) for a plain-English verdict. Code enforces a **deterministic risk floor** so prompt injections embedded in a URL or webpage title can never downgrade a detected phishing or APK link.
@@ -187,7 +190,7 @@ pip install -e ".[dev]"
 # Run the web server locally
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 
-# Run all 431 automated tests offline (~25s, zero API keys required)
+# Run all 480 automated tests offline (~25s, zero API keys required)
 pytest -v
 ```
 
@@ -210,6 +213,8 @@ pytest -v
 | `CLUEHUNTER_SANDBOX_PROXY` | *(empty)* | Optional HTTP/HTTPS egress proxy for `CLUEHUNTER_ACTIVE_SANDBOX=1` so your server IP stays hidden |
 | `CLUEHUNTER_OPENER_URL` | *(empty)* | `https://` address of a separate page opener. Turns page opening on, so `CLUEHUNTER_ACTIVE_SANDBOX` is not needed |
 | `CLUEHUNTER_OPENER_TOKEN` | *(empty)* | Password shared with the page opener, at least 32 characters. Without it the opener stays off |
+| `CLUEHUNTER_FIRECRAWL_URL` | *(empty = off)* | `https://api.firecrawl.dev`, or your own server. Looks for posts that call a website a scam |
+| `CLUEHUNTER_FIRECRAWL_API_KEY` | *(empty)* | Its API key |
 | `URLSCAN_API_KEY` | *(empty)* | Optional `urlscan.io` key for higher-rate passive public index searches |
 | `CLUEHUNTER_UPLOAD_PASSCODE` | *(empty)* | Optional passcode unlocking server-funded uploads alongside Google Sign-In & BYOK |
 | `CLUEHUNTER_SESSION_TTL_DAYS` | `14` | Days a Google sign-in lasts (1 to 90) |
@@ -259,6 +264,45 @@ CLUEHUNTER_DAILY_SERVER_CAP=100
 4. Open `https://....onrender.com/health`. It should show `{"service": "cluehunter-opener"}`.
 
 Render's free plan sleeps after 15 quiet minutes and needs about a minute to start. Opening ClueHunter wakes it. Opening a page tells its owner that somebody looked at it, and a link made for one person can show that their message was checked.
+
+### Look for scam posts with Firecrawl
+
+1. Make a key at [firecrawl.dev](https://www.firecrawl.dev/pricing). The free plan has 1,000 credits a month (December 2026) and a search costs 2, so that is about 500 websites.
+2. Set these in ClueHunter's settings and redeploy:
+   ```env
+   CLUEHUNTER_FIRECRAWL_URL=https://api.firecrawl.dev
+   CLUEHUNTER_FIRECRAWL_API_KEY=fc-your-key
+   ```
+
+If the search fails or is switched off, the link check carries on without this part, and a failed search is tried again next time.
+
+**With your own Firecrawl:** it needs a search engine beside it, or it finds nothing. For Dokploy's Firecrawl template, add [SearXNG](https://docs.searxng.org/) to the same compose file:
+
+1. Under `services:`
+   ```yaml
+     searxng:
+       image: searxng/searxng:latest
+       restart: unless-stopped
+       configs:
+         - source: searxng-settings
+           target: /etc/searxng/settings.yml
+       logging: *default-logging
+   ```
+2. Under `configs:`, which is above the last `volumes:`
+   ```yaml
+     searxng-settings:
+       content: |
+         use_default_settings: true
+         server:
+           secret_key: "${SEARXNG_SECRET:?required}"
+           limiter: false
+         search:
+           formats: [html, json]
+   ```
+3. In Firecrawl's environment, set `SEARXNG_ENDPOINT=http://searxng:8080` and a random `SEARXNG_SECRET` (`openssl rand -hex 32`), then redeploy. SearXNG needs no domain of its own.
+4. Give Firecrawl an `https://` address, so its key is not sent in the open, and use that address and its key in ClueHunter's settings.
+
+In a test on 28 December 2026 this setup found Reddit and Quora posts, but missed a Truecaller post that Firecrawl's cloud found. Search engines can also block a server that asks a lot.
 
 ## 🔌 Web API & CLI Reference
 
@@ -344,7 +388,7 @@ ClueHunter/
 │   └── benchmark.py          # 40-sample cache builder + compression/codec/reasoning benchmarks
 ├── opener/                   # Page opener that runs on its own machine (standard library only)
 ├── render.yaml               # Render Blueprint for the page opener
-└── tests/                    # 431 automated unit, sandbox, auth/quota, API, security, and E2E tests
+└── tests/                    # 480 automated unit, sandbox, auth/quota, API, security, and E2E tests
 ```
 
 ## 🚧 Known Limitations & Safety

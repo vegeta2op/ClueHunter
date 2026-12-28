@@ -21,6 +21,11 @@
     low: { text: "No known risk", tone: "tone-safe" },
   };
 
+  /** An unknown website we could not open gets no green label, even when nothing else speaks against it. */
+  function riskOf(lk) {
+    return lk.page_unread ? { text: "Not fully checked", tone: "tone-caution" } : RISK[lk.risk_level];
+  }
+
   const TYPE_NAMES = { screenshot: "screenshot", audio: "call", text: "text" };
   const CLUE_NAMES = { phone: "Phone", upi: "UPI ID", email: "Email", url: "Link", domain: "Domain", apk_link: "App file" };
 
@@ -501,10 +506,11 @@
     const card = el("div", "link-card");
     card.appendChild(el("h3", "reason-link", item.site));
     const p = el("p");
-    if (item.risk_level) p.appendChild(el("span", `tone ${RISK[item.risk_level].tone}`, `${RISK[item.risk_level].text}. `));
+    if (item.risk_level) p.appendChild(el("span", `tone ${riskOf(item).tone}`, `${riskOf(item).text}. `));
     p.appendChild(document.createTextNode(reportedByText(item)));
     card.appendChild(p);
     if (item.risk_level) card.appendChild(el("p", "note", buildLinkFacts(item)));
+    appendWebReports(card, item);
     if (item.outdated) card.appendChild(el("p", "note", item.risk_level ? "This was checked under older rules. Check it again before you decide." : "The link check has not finished. Check it again before you decide."));
 
     const row = el("div", "button-row");
@@ -789,6 +795,14 @@
         reason: `This is not a safe result: ${plural(msg.unchecked_link_count, "link")} could not be checked.`,
       };
     }
+    if (links.some((l) => l.page_unread)) {
+      return {
+        tier: "caution",
+        headline: "We couldn't open the website",
+        action: "Don't open the link unless you know who sent it.",
+        reason: "This is not a safe result. We found nothing against it, but we could not see what the page asks for.",
+      };
+    }
     return {
       tier: "safe",
       headline: "No scam signs found",
@@ -913,6 +927,7 @@
   function buildLinkFacts(lk) {
     const facts = [];
     if (lk.blocked_by) facts.push(`${lk.blocked_by} blocks this website as harmful.`);
+    if (lk.switched_off && !/switched (it )?off/.test(lk.plain_summary || "")) facts.push("The company that manages this website's address has switched it off.");
     if (lk.final_domain_defanged) facts.push(`Leads to ${lk.final_domain_defanged}.`);
     if (lk.domain_age_days !== null && lk.domain_age_days !== undefined) facts.push(`The domain is ${plural(lk.domain_age_days, "day")} old.`);
     if (lk.page_summary) facts.push(`What the page shows: ${lk.page_summary}`);
@@ -922,6 +937,23 @@
     if (lk.same_page_sites) facts.push(`This page is built like ${lk.same_page_sites === 1 ? "one on another website" : `pages on ${lk.same_page_sites} other websites`} we checked.`);
     facts.push(lk.ai_analyzed ? "Checked by fixed rules and AI." : "Checked by fixed rules only.");
     return facts.join(" ");
+  }
+
+  /** Public posts about the website, so people can read them and decide for themselves. */
+  function appendWebReports(card, lk) {
+    if (!lk.web_reports || !lk.web_reports.length) return;
+    card.appendChild(el("p", "", "What others say about this website:"));
+    const list = el("ul");
+    lk.web_reports.forEach((report) => {
+      const li = el("li", "", `${report.source}: `);
+      const link = el("a", "", report.title || "Read the post");
+      link.href = report.url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      li.appendChild(link);
+      list.appendChild(li);
+    });
+    card.appendChild(list);
   }
 
   function uncheckedLinksText(msg) {
@@ -951,11 +983,12 @@
       const card = el("div", "link-card");
       card.appendChild(el("p", "reason-link", lk.url_defanged));
       const p = el("p");
-      p.appendChild(el("span", `tone ${RISK[lk.risk_level].tone}`, `${RISK[lk.risk_level].text}. `));
+      p.appendChild(el("span", `tone ${riskOf(lk).tone}`, `${riskOf(lk).text}. `));
       p.appendChild(document.createTextNode(lk.plain_summary));
       card.appendChild(p);
       if (lk.risk_level !== "low" && lk.recommended_action) card.appendChild(el("p", "", officialText(lk.recommended_action)));
       card.appendChild(el("p", "note", buildLinkFacts(lk)));
+      appendWebReports(card, lk);
       section.appendChild(card);
     });
     if (msg.has_unanalyzed_links) {
@@ -1542,7 +1575,7 @@
     const card = el("div", "link-card");
     card.appendChild(el("p", "reason-link", lk.url_defanged));
     const title = el("p");
-    title.appendChild(el("span", `tone ${RISK[lk.risk_level].tone}`, `${RISK[lk.risk_level].text}. `));
+    title.appendChild(el("span", `tone ${riskOf(lk).tone}`, `${riskOf(lk).text}. `));
     title.appendChild(document.createTextNode(lk.plain_summary));
     card.appendChild(title);
 
@@ -1567,6 +1600,7 @@
     if (lk.fixture) extra.push("Uses demo domain records.");
     if (lk.cached) extra.push("Saved result.");
     card.appendChild(el("p", "note", extra.join(" ")));
+    appendWebReports(card, lk);
     return card;
   }
 
