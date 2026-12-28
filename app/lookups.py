@@ -82,9 +82,13 @@ COMPANY_ROOTS: frozenset[str] = frozenset(
         "apple.com", "amazon.in", "amazon.com", "flipkart.com",
         "swiggy.com", "swiggy.in", "zomato.com", "blinkit.com", "bigbasket.com", "myntra.com", "ajio.com",
         "meesho.com", "nykaa.com", "uber.com", "olacabs.com", "makemytrip.com", "goibibo.com", "bookmyshow.com",
-        "jio.com", "airtel.in", "airtel.com", "myvi.in", "netflix.com", "hotstar.com", "spotify.com",
+        "jio.com", "airtel.in", "airtel.com", "airtelxstream.in", "myvi.in", "netflix.com", "hotstar.com", "spotify.com",
     }
 )
+
+# These open an app or its page in the app store. Anybody can make such a link, so they count only as the next stop of a
+# company's own link.
+APP_LINK_HOSTS: frozenset[str] = frozenset({"app.link", "onelink.me", "play.google.com", "apps.apple.com"})
 
 # Platforms used by everybody: two messages mentioning one says nothing about a shared operator.
 SHARED_PLATFORM_ROOTS: frozenset[str] = COMPANY_ROOTS | {
@@ -169,6 +173,10 @@ def is_well_known_site(domain: str) -> bool:
 def is_organisations_own_site(domain: str) -> bool:
     """True on the real website of a bank, office or well-known company. Unlike WhatsApp, nobody else can post there."""
     return is_official_domain(domain) or _under(normalize_lookup_domain(domain), COMPANY_ROOTS)
+
+
+def is_app_link(host: str) -> bool:
+    return _under(normalize_lookup_domain(host), APP_LINK_HOSTS)
 
 
 def is_own_website(host: str) -> bool:

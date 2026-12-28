@@ -234,7 +234,7 @@ The current list of files is in the [README](../README.md#-screenshots--reposito
 - [x] Stage 9: Demo data switch, phone header fix, "Seen before" counts, email sender checks, and "Unable to determine" for things that are not messages
 - [x] Stage 10: Separate page opener on Render, links judged by where they lead, and page content and wording that count towards the result
 - [x] Stage 11: Cloudflare's blocklist and pages built from the same scam kit (417 tests passing; results in [`docs/day3.md`](day3.md#added-later-on-27-december))
-- [x] Stage 12: Labelled demo data and a Review tab for the threat feed, switched-off and unopened websites no longer green, an optional search for scam posts through Firecrawl, and a second opinion from the Sarvam Prism decision model (547 tests passing; details in [`docs/day4.md`](day4.md))
+- [x] Stage 12: Labelled demo data and a Review tab for the threat feed, switched-off and unopened websites no longer green, an optional search for scam posts through Firecrawl, and a second opinion from the Sarvam Prism decision model (558 tests passing; details in [`docs/day4.md`](day4.md))
 
 ### 28 December (Day 4): polish, full 40-sample live cache & 1930 report
 - [x] Label the demo data in the public threat feed, and add a Review tab where a person approves reported websites before they are published

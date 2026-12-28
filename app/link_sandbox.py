@@ -27,7 +27,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any, Callable, Literal
-from urllib.parse import parse_qsl, urlparse
+from urllib.parse import parse_qsl, unquote, urlparse
 
 import httpx
 from pydantic import BaseModel, Field, ValidationError
@@ -36,6 +36,7 @@ from app.decide import PROBABLY_SCAM_AT, SCAM_AT, website_scam_probability
 from app.lookups import (
     LookupService,
     is_ignored_shortener,
+    is_app_link,
     is_official_domain,
     is_switched_off,
     is_organisations_own_site,
@@ -53,7 +54,7 @@ RiskLevel = Literal["high", "medium", "low"]
 SandboxMode = Literal["passive_sandbox", "active_sandbox"]
 
 # Raise this when the link rules change, so results saved under the old rules are worked out again.
-RULES_VERSION = 6
+RULES_VERSION = 7
 SHORTENER_FLAG = "Uses a URL shortener that hides the real destination website."
 
 _RISK_ORDER: dict[RiskLevel, int] = {"low": 0, "medium": 1, "high": 2}
@@ -771,6 +772,20 @@ def _stop_to_judge(stops: list[str]) -> str:
     return stops[-1]
 
 
+def _opens_own_app(start: str, stops: list[str]) -> bool:
+    """True when a company's own link, such as i.airtel.in/recharge, only leads into an app or the app store.
+
+    The company made that link, so it vouches for the app. A link that names its own destination does not count, because
+    anybody can write one of those, and neither does one that goes on to any other website.
+    """
+    parsed = urlparse(start)
+    after_host = unquote(unquote(f"{parsed.path}?{parsed.query}#{parsed.fragment}"))
+    if not is_organisations_own_site(parsed.hostname or "") or re.search(r"//|\.[a-z]{2,}", after_host, re.IGNORECASE):
+        return False
+    hosts = [urlparse(stop).hostname or "" for stop in stops if stop.lower().startswith(("http://", "https://"))]
+    return any(map(is_app_link, hosts)) and all(is_app_link(host) or is_organisations_own_site(host) for host in hosts)
+
+
 def analyze_link_in_sandbox(
     raw_target: str,
     *,
@@ -833,8 +848,9 @@ def analyze_link_in_sandbox(
             red_flags.append("Sandbox detected a direct binary/APK file download response (blocked, never downloaded).")
             risk_points += 4
 
+    opens_own_app = _opens_own_app(canonical_url, stops)
     try:
-        final_url, final_host, _ = normalize_link_target(_stop_to_judge(stops))
+        final_url, final_host, _ = normalize_link_target(canonical_url if opens_own_app else _stop_to_judge(stops))
     except ValueError:
         final_url, final_host = canonical_url, host
     if final_host != host:
@@ -859,6 +875,8 @@ def analyze_link_in_sandbox(
     page_note: str | None = None
     if active_sandbox and not host.endswith(".example") and not active_result.get("executed"):
         page_note = "We could not open the page this time, so we could not read it."
+    elif opens_own_app:
+        page_note = "This link opens the company's own app, so there is no page to read."
     elif active_result.get("executed") and not active_result.get("reachable"):
         page_note = "The page did not load, so we could not read it."
     elif status_code >= 400:
@@ -1228,7 +1246,7 @@ def analyze_link_in_sandbox(
         ),
         page_note=page_note,
         known_site_name=known_site_name,
-        ends_on_real_site=active_executed and last_host == final_host and own_site,
+        ends_on_real_site=opens_own_app or (active_executed and last_host == final_host and own_site),
         page_unread=page_unread,
         switched_off=switched_off,
         web_reports=web_reports,

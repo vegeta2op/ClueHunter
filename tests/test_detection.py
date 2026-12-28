@@ -735,6 +735,52 @@ def test_a_link_counts_as_real_only_once_it_was_opened_and_ended_there() -> None
     assert not unopened.ends_on_real_site
 
 
+def _follow(*stops: str, reachable: bool = False) -> Any:
+    result = {
+        "executed": True, "reachable": reachable, "status_code": 200 if reachable else 307, "final_url": stops[-1],
+        "redirect_chain": [{"hop": n, "url": url} for n, url in enumerate(stops)], "signals": {"page_title": "Win a prize"},
+    }
+    return analyze_link_in_sandbox(
+        stops[0], lookup_service=Lookups(8000), active_sandbox=True, active_runner=lambda *_, **__: result,  # type: ignore[arg-type]
+        allow_live_passive=False, message_context_cues=["reward", "urgency"], use_cache=False,
+    )
+
+
+APP = "https://gh0hi.app.link/6CWW?_p=c41d"
+
+
+@pytest.mark.parametrize(
+    "stops",
+    [
+        ("https://i.airtel.in/rech_now", APP, "intent://recharge_home?x=1"),
+        ("https://i.airtel.in/5G", APP, "https://play.google.com/store/apps/details?id=com.myairtelapp"),
+    ],
+)
+def test_a_companys_own_link_into_its_app_is_not_suspicious(stops: tuple[str, ...]) -> None:
+    result = _follow(*stops, reachable=stops[-1].startswith("https"))
+    assert result.risk_level == "low" and result.ends_on_real_site and "own app" in result.page_note
+    assert result.page_title is None and not result.page_unread
+
+
+@pytest.mark.parametrize(
+    "stops",
+    [
+        (APP, "intent://pay?x=1"),  # anybody can make an app link
+        ("https://airtel-rewards.top/x", APP, "intent://pay?x=1"),
+        ("https://bit.ly/3abc", APP, "https://play.google.com/store/apps/details?id=com.fake"),
+        ("https://i.airtel.in/go", APP, "https://free-data.top/claim"),  # goes on to some other website
+        ("https://www.airtel.in/out?url=https://evil.app.link/x", "https://evil.app.link/x", "intent://pay?x=1"),
+        ("https://www.airtel.in/out?to=evil.app.link/x", "https://evil.app.link/x", "intent://pay?x=1"),
+        ("https://www.airtel.in/out?u=https%253A%252F%252Fevil.app.link", "https://evil.app.link/x", "intent://pay?x=1"),
+        ("https://www.airtel.in/go/evil.app.link/x", "https://evil.app.link/x", "intent://pay?x=1"),
+        ("https://wa.me/919999999999", APP, "intent://pay?x=1"),
+    ],
+)
+def test_other_links_into_an_app_get_no_trust_from_it(stops: tuple[str, ...]) -> None:
+    result = _follow(*stops, reachable=stops[-1].startswith("https"))
+    assert not result.ends_on_real_site and (result.risk_level != "low" or result.page_unread)
+
+
 def test_only_the_real_website_gets_that_trust() -> None:
     for copy in ("https://airtel.in.free-data.top/claim", "https://sbi.co.in.kyc.example-pay.com/"):
         result = _check("<title>Claim</title><p>Claim now.</p>", start=copy, age=200, cues=["reward"])
