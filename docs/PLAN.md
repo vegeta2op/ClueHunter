@@ -203,7 +203,7 @@ Scam text is hostile input. Treat it that way.
 
 ## 9. Repo layout
 
-The current list of files is in the [README](../README.md#screenshots--repository-layout).
+The current list of files is in the [README](../README.md#-screenshots--repository-layout).
 
 ## 10. Schedule *(Accelerated 26 Dec)*
 

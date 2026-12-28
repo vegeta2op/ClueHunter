@@ -1,18 +1,37 @@
+<div align="center">
+
+<img src="web/favicon.svg" width="96" alt="ClueHunter logo">
+
 # ClueHunter
 
 **One scam message in. The whole campaign out.**
+
+[![Live site](https://img.shields.io/badge/Live_site-cluehunter.harshit.wiki-1f883d?style=for-the-badge&logo=googlechrome&logoColor=white)](https://cluehunter.harshit.wiki/)
+
+![Python](https://img.shields.io/badge/Python-3.11+-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white)
+![Cytoscape.js](https://img.shields.io/badge/Cytoscape.js-F7DF1E?logo=cytoscapedotjs&logoColor=black)
+![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
+![Cloudflare DNS](https://img.shields.io/badge/Cloudflare_DNS-F38020?logo=cloudflare&logoColor=white)
+![Render](https://img.shields.io/badge/Render-000000?logo=render&logoColor=white)
+![417 tests passing](https://img.shields.io/badge/tests-417_passing-1f883d?logo=pytest&logoColor=white)
+
+🌐 [**Try it live**](https://cluehunter.harshit.wiki/) · 📡 [Scam feed (STIX 2.1)](https://cluehunter.harshit.wiki/api/feed/stix.json) · 🧩 [API description](https://cluehunter.harshit.wiki/openapi.json) · 💚 [Server status](https://cluehunter.harshit.wiki/ready)
+
+</div>
 
 ClueHunter is a scam-campaign investigation tool built in public for the **Sarvam Year-End Hackathon (25–30 December 2026, Open Initiative)**. Instead of scoring one message in isolation, it ingests Indian-language texts, screenshots, and short call recordings through one pipeline, extracts hard indicators and verbatim-quoted social-engineering tactics, runs an 8-step read-only hunt agent over passive public signals, and deterministically links related messages into campaigns with click-to-inspect evidence for every edge.
 
 | | |
 |---|---|
-| **Track** | Open Initiative — Sarvam Year-End Hackathon (25–30 Dec 2026) |
-| **Current stage** | **Live since 27 Dec (Day 3)** at [cluehunter.harshit.wiki](https://cluehunter.harshit.wiki/). Simple View gives a verdict and what to do; Advanced View shows the campaigns and the evidence. Links are checked against domain records, certificates, Cloudflare's blocklist and, where a page opener is set up, the page itself. Accuracy on the 40 demo messages: `1.0000` precision, `0.8475` recall, `0.9174` F1. **417 automated tests** and a [security test of every endpoint](docs/day3.md#security-test-owasp-top-102025) |
-| **Next (Days 4–5)** | Check the live site on phones over mobile data, submit the Sarvam Product Feedback form (`+10 pts`), record the 90s demo video (`+10 pts`), feature freeze **29 Dec 8 pm IST**, submit on 30 Dec |
-| **Docs & Logs** | [`docs/PLAN.md`](docs/PLAN.md) · [`docs/day1.md`](docs/day1.md) · [`docs/day2.md`](docs/day2.md) · [`docs/day3_plan.md`](docs/day3_plan.md) · [`docs/day3.md`](docs/day3.md) · [`docs/FUTURE_ROADMAP.md`](docs/FUTURE_ROADMAP.md) |
-| **Live demo / Video** | **https://cluehunter.harshit.wiki/** (3 free checks per device, more after signing in with Google); 90s demo video planned for 29 Dec |
+| 🏆 **Track** | Open Initiative — Sarvam Year-End Hackathon (25–30 Dec 2026) |
+| ✅ **Current stage** | **Live since 27 Dec (Day 3)** at [cluehunter.harshit.wiki](https://cluehunter.harshit.wiki/). Simple View gives a verdict and what to do; Advanced View shows the campaigns and the evidence. Links are checked against domain records, certificates, Cloudflare's blocklist and, where a page opener is set up, the page itself. Accuracy on the 40 demo messages: `1.0000` precision, `0.8475` recall, `0.9174` F1. **417 automated tests** and a [security test of every endpoint](docs/day3.md#security-test-owasp-top-102025) |
+| 📅 **Next (Days 4–5)** | Check the live site on phones over mobile data, submit the Sarvam Product Feedback form (`+10 pts`), record the 90s demo video (`+10 pts`), feature freeze **29 Dec 8 pm IST**, submit on 30 Dec |
+| 📚 **Docs & Logs** | [`docs/PLAN.md`](docs/PLAN.md) · [`docs/day1.md`](docs/day1.md) · [`docs/day2.md`](docs/day2.md) · [`docs/day3_plan.md`](docs/day3_plan.md) · [`docs/day3.md`](docs/day3.md) · [`docs/FUTURE_ROADMAP.md`](docs/FUTURE_ROADMAP.md) |
+| 🌐 **Live demo / Video** | **https://cluehunter.harshit.wiki/** (3 free checks per device, more after signing in with Google); 90s demo video planned for 29 Dec |
 
-## Dual-Mode Interface (Simple View & Advanced View)
+## 📱 Dual-Mode Interface (Simple View & Advanced View)
 
 The web UI ([`web/index.html`](web/index.html), [`web/styles.css`](web/styles.css), [`web/app.js`](web/app.js)) follows [`tasteskill.dev`](https://tasteskill.dev) design rules: one question first, plain words, four text sizes with nothing under 14px, controls at least 44px high, and red, amber and green used only for verdicts. Light is the default and dark is a toggle. The bundled [Anek](https://github.com/EkType/Anek) typeface (open licence) covers English and nine Indian scripts, and the browser downloads only the scripts on screen. There is no build step, no request to another site for fonts or scripts, and no `innerHTML`.
 
@@ -21,7 +40,7 @@ The web UI ([`web/index.html`](web/index.html), [`web/styles.css`](web/styles.cs
 - **Things that are not messages:** A greeting, a photo without text, a silent recording, code or a recipe gets a short explanation instead of a verdict, and is not stored or shown on the graph. The AI is only asked whether something is a message when no warning sign, link, number or address was found, so this cannot hide a warning.
 - **Advanced View (for analysts and judges):** Lists campaigns by name beside a Cytoscape.js graph that opens one campaign at a time. Choosing a message highlights its links and shows its evidence. It also has guided cases, a live 8-step hunt that ends by opening the campaign it found, language, type and confidence filters, campaign warnings, a link checker, the STIX 2.1 feed, accuracy results, and checks with your own Sarvam API key. **Show demo data** hides the 40 built-in messages, so only messages people sent in are left. It is on by default and each browser remembers the choice.
 
-## Hybrid Sandboxed Link Analysis (Auto on New + Lazy Backfill on Old)
+## 🔗 Hybrid Sandboxed Link Analysis (Auto on New + Lazy Backfill on Old)
 
 Whenever a message contains a `url`, `domain`, or `apk_link` indicator, ClueHunter runs sandboxed link analysis ([`app/link_sandbox.py`](app/link_sandbox.py), [`app/sandbox_worker.py`](app/sandbox_worker.py)) and caches results by canonical SHA-256 in SQLite (`link_analyses`):
 
@@ -37,7 +56,7 @@ Whenever a message contains a `url`, `domain`, or `apk_link` indicator, ClueHunt
 - **The AI must give a reason that holds up:** It can raise the risk only for a named warning sign that is checked against the page and the address. It can never lower the result below the rules.
 - **Sarvam-105B AI Synthesis + Prompt-Injection Risk Floor:** Sends defanged, `<UNTRUSTED_LINK_EVIDENCE>`-fenced metadata to `sarvam-105b` (`reasoning_effort="none"`, deterministic fallback when offline) for a plain-English verdict. Code enforces a **deterministic risk floor** so prompt injections embedded in a URL or webpage title can never downgrade a detected phishing or APK link.
 
-## Google Sign-In & Optional Abuse-Prevention Limits
+## 🔑 Google Sign-In & Optional Abuse-Prevention Limits
 
 - **Google-only accounts (`app/auth.py`):** Normal users sign in or sign up with **Google OAuth 2.0 + PKCE (`S256`)** — no local email/password forms and no passwords stored anywhere in SQLite. Server sessions are stored as SHA-256 digests in SQLite and issued in `HttpOnly; SameSite=Lax` cookies (`Secure` automatically over HTTPS). Signed-in users keep their saved `Simple` / `Advanced` view preference and private masked check history (`/api/auth/history`).
 - **Optional HTTP Basic Auth for local/self-hosted installs:** Set both `CLUEHUNTER_BASIC_AUTH_USERNAME` and `CLUEHUNTER_BASIC_AUTH_PASSWORD` to put the whole local app behind standard browser HTTP Basic Auth (constant-time `hmac.compare_digest` check; `/health` and `/ready` stay exempt so Docker healthchecks keep working). Use a long random password: the server warns at startup if it is under 12 characters, and ten wrong tries lock that address out for up to five minutes. Leave unset for normal public access.
@@ -47,7 +66,7 @@ Whenever a message contains a `url`, `domain`, or `apk_link` indicator, ClueHunt
   - `CLUEHUNTER_RATE_LIMIT_MAX=15` / `CLUEHUNTER_DAILY_SERVER_CAP=100` — optional per-IP burst rate limit and global daily UTC server budget.
   - **Always free / unlimited:** VirusTotal-style SHA-256 deduplication hits consume `0` checks, all 40 pre-computed demo samples cost `0` checks, and power users supplying their own `X-Sarvam-Api-Key` (BYOK, memory-only) bypass all server quotas.
 
-## Pipeline Status
+## 🧭 Pipeline Status
 
 ```text
   text / screenshot / audio (<= 30s)
@@ -72,7 +91,7 @@ Whenever a message contains a `url`, `domain`, or `apk_link` indicator, ClueHunt
 
 **Core design rule:** `sarvam-105b` extracts verbatim tactics and proposes the next passive lookup, while deterministic Python code (`app/link.py`) extracts hard indicators and decides what is linked. Even if a prompt injection tries to hijack tool arguments or end a hunt early, strict allowlists and deterministic linking preserve the exact links.
 
-## Sarvam AI Products (5 Active in Code, All Verified Live)
+## 🤖 Sarvam AI Products (5 Active in Code, All Verified Live)
 
 Every Sarvam API call in [`app/sarvam.py`](app/sarvam.py) reuses a keep-alive `httpx.Client` pool and disk-caches responses by SHA-256 hash under `.cache/sarvam/` (gitignored), except BYOK (`X-Sarvam-Api-Key`) requests which stay strictly in memory (`use_cache=False`).
 
@@ -84,7 +103,7 @@ Every Sarvam API call in [`app/sarvam.py`](app/sarvam.py) reuses a keep-alive `h
 | **Sarvam Translate** | `POST /translate` (`model="sarvam-translate:v1"`, `mode="formal"`, all 10 Indian languages) | [`SarvamClient.translate_text`](app/sarvam.py), [`translate_campaign_warning`](app/report.py) | Pre-translated `CH-001` live across all 10 Indian languages (`1.24s–2.50s` each) into [`data/demo_warnings.json`](data/demo_warnings.json) |
 | **Bulbul v3 (TTS)** | `POST /text-to-speech` (`model="bulbul:v3"`, `output_audio_codec="wav"`, `speech_sample_rate=16000`) | [`SarvamClient.synthesize_speech`](app/sarvam.py), [`generate_spoken_warning`](app/report.py) | Synthesized synthetic call clips and on-demand spoken warnings via `POST /api/report/speak` |
 
-## Supported Indian Languages (10 Indian Languages + Indian English)
+## 🗣 Supported Indian Languages (10 Indian Languages + Indian English)
 
 Defined in [`app/languages.py`](app/languages.py) (with 25+ alias normalizations including `or-IN -> od-IN` and offline Unicode script detection) and active across extraction, the web UI filters, 10-language warnings, and Bulbul v3 speech:
 
@@ -102,7 +121,7 @@ Defined in [`app/languages.py`](app/languages.py) (with 25+ alias normalizations
 | `od-IN` | Odia (`or-IN` alias accepted) | Odia | `S-035.wav` |
 | `en-IN` | English (India) | Latin | `S-006`, `S-008`, `S-009`, `S-024`, `S-040.wav` |
 
-## Full 40-Sample Live Evaluation & Benchmarks
+## 📊 Full 40-Sample Live Evaluation & Benchmarks
 
 ### Pairwise Evaluation vs. Exact-Indicator Baseline ([`data/eval_summary.json`](data/eval_summary.json))
 
@@ -122,7 +141,7 @@ All 40 samples (`22` text, `12` screenshots, `6` audio clips) were extracted liv
 - **Audio codec (`Saaras v4`, 20.2s Hindi `S-032`):** `632 KB WAV` -> `79.5 KB MP3 32 kbps` (`0.31s`) -> `56.2 KB OGG/Opus 24 kbps` (`0.26s`, `-91.1%` size), all extracting `+910000000051` cleanly with pure-Python `mutagen` duration probing.
 - **`sarvam-105b` `reasoning_effort="none"` vs `"low"` (5 samples, uncached live):** `"none"` averaged `0.28s` and `145` output tokens vs `"low"` at `5.08s` and `2,746` output tokens (`95%` reasoning tokens), with 100% valid JSON and grounded quotes in both modes.
 
-## Quickstart
+## 🚀 Quickstart
 
 ### Option A: 1-Command Standard Docker (Recommended)
 
@@ -229,7 +248,7 @@ CLUEHUNTER_DAILY_SERVER_CAP=100
 
 Render's free plan sleeps after 15 quiet minutes and needs about a minute to start. Opening ClueHunter wakes it. Opening a page tells its owner that somebody looked at it, and a link made for one person can show that their message was checked.
 
-## Web API & CLI Reference
+## 🔌 Web API & CLI Reference
 
 ### HTTP Endpoints ([`app/main.py`](app/main.py))
 - **System:** `GET /`, `GET /health` (liveness), `GET /ready` (SQLite readiness), `GET /api/metrics` (non-PII telemetry), `GET /docs` (OpenAPI 3.1).
@@ -249,7 +268,7 @@ python -m app.agent --seed S-001 --records data/demo_records.json
 python -m app.report --campaign-id CH-001 --count 13 --lang ta-IN --speak-out warning_ta.wav
 ```
 
-## Security & Privacy Guarantees
+## 🔒 Security & Privacy Guarantees
 
 - **Submissions are private:** The text, cue quotes, and full URLs of a user submission are returned only to the browser or account that sent it, or to a Basic Auth operator. Everyone else sees masked indicators and campaign links. Submitters can delete their checks. The Hunt Agent sees only stand-ins (`hidden1`) for other people's phones, UPI IDs, names and link paths, so it cannot repeat them. Messages saved before 27 Dec 2026 by guests have no recorded owner, so only a Basic Auth operator can read or delete them.
 - **Failed checks are never shown as safe:** If the AI or text reading fails, the result is marked `analysis_incomplete`, is not charged to the quota, and is retried when the message is sent again. A message with a link that was not checked is never shown as safe either.
@@ -259,7 +278,7 @@ python -m app.report --campaign-id CH-001 --count 13 --lang ta-IN --speak-out wa
 - **Abuse limits that are always on:** Requests sent from other websites are refused (`CROSS_SITE_BLOCKED`). Ten wrong passwords or passcodes from one address in five minutes lock it out and are logged. Oversized bodies are refused while they arrive. Slow AI requests queue for 24 slots, so pages and the graph stay responsive. Per-visitor quotas and `CLUEHUNTER_RATE_LIMIT_MAX` are off by default: set them before going public.
 - **Answer-key isolation:** Unit-tested so no Python file under `app/` reads or references `data/answer_key.json`, and `.dockerignore` keeps it out of container images.
 
-## Screenshots & Repository Layout
+## 📁 Screenshots & Repository Layout
 
 <img src="data/samples/S-001.png" width="220" alt="Synthetic Hindi KYC screenshot S-001" /> <img src="data/samples/S-015.png" width="220" alt="Synthetic Tamil KYC screenshot S-015" />
 
@@ -315,7 +334,7 @@ ClueHunter/
 └── tests/                    # 417 automated unit, sandbox, auth/quota, API, security, and E2E tests
 ```
 
-## Known Limitations & Safety
+## 🚧 Known Limitations & Safety
 
 - **Small wording test:** On 24 messages written for this test and set aside while the rules were tuned (12 scams, 12 genuine, each checked twice), scams came back red 22 of 24 times and genuine messages came back without a warning 24 of 24 times. The previous version scored 4 and 14. This is too small to be an accuracy claim.
 - **Page copies need a form:** On a public research set ([PhreshPhish](https://huggingface.co/datasets/phreshphish/phreshphish), 8,870 pages) about 30% of phishing pages had enough form fields for a fingerprint. In one half of it, 102 of 1,735 phishing pages matched a copy on another website, and no genuine page matched a phishing one. That count leaves out PDF viewer pages, which are skipped. Links checked while the page opener is asleep get no fingerprint.

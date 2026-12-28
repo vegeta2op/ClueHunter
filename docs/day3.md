@@ -142,7 +142,7 @@ These came after the security test above and were not part of it. All but the ph
 
 **False alarms fixed on the way:** ClueHunter's own website was flagged for its login box, and `zerodha.com` because its own subdomains were counted as other websites.
 
-**What these cannot do:** see [Known Limitations](../README.md#known-limitations--safety). In short, the wording test is small, new Indian scam sites are often missing from Cloudflare's list, only about 30% of phishing pages have enough form fields to compare, and pages built by JavaScript stay unread.
+**What these cannot do:** see [Known Limitations](../README.md#-known-limitations--safety). In short, the wording test is small, new Indian scam sites are often missing from Cloudflare's list, only about 30% of phishing pages have enough form fields to compare, and pages built by JavaScript stay unread.
 
 ---
 
