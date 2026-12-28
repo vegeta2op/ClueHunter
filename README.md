@@ -15,7 +15,7 @@
 ![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
 ![Cloudflare DNS](https://img.shields.io/badge/Cloudflare_DNS-F38020?logo=cloudflare&logoColor=white)
 ![Render](https://img.shields.io/badge/Render-000000?logo=render&logoColor=white)
-![480 tests passing](https://img.shields.io/badge/tests-480_passing-1f883d?logo=pytest&logoColor=white)
+![535 tests passing](https://img.shields.io/badge/tests-535_passing-1f883d?logo=pytest&logoColor=white)
 
 🌐 [**Try it live**](https://cluehunter.harshit.wiki/) · 📡 [Threat feed (STIX 2.1, mostly demo data)](https://cluehunter.harshit.wiki/api/feed/stix.json) · 🧩 [API docs](https://cluehunter.harshit.wiki/docs) · 💚 [Server status](https://cluehunter.harshit.wiki/ready)
 
@@ -47,14 +47,16 @@ Whenever a message contains a `url`, `domain`, or `apk_link` indicator, ClueHunt
 - **Automatic + Lazy Coverage:** Newly submitted messages (`POST /api/analyze`) analyze extracted links immediately; previously stored messages whose links have not been analyzed yet report `has_unanalyzed_links: true` and are automatically backfilled on first view via `POST /api/messages/{id}/analyze-links` (then reused from SQLite at `₹0`).
 - **Nothing skipped silently:** At most four links per message are checked, riskiest first, so a scam link cannot hide behind harmless ones. `unchecked_link_count` reports the rest, including addresses with lookalike letters that cannot be read, and the verdict is then never green.
 - **Passive Sandbox Mode (Default — zero direct contact with scammer servers):** Runs static URL deception checks (URL shorteners like `bit.ly`, direct `.apk`/executable downloads, punycode/IDN homographs, Indian bank/UPI/govt impersonation against an official root allowlist, suspicious TLDs, victim-tracking query params), passive RDAP domain age + registrar, passive Certificate Transparency (`crt.sh`) shared-SAN inspection, Cloudflare's blocklist (below), and passive `urlscan.io` public index search.
-- **Opt-In Isolated Active Subprocess (`CLUEHUNTER_ACTIVE_SANDBOX=1` for self-hosted servers):** Spawns `python -I -m app.sandbox_worker` with stripped environment variables (zero API keys, zero DB paths), Linux `RLIMIT_AS` (256 MiB) / `RLIMIT_CPU` (5s) / `RLIMIT_FSIZE` (0 bytes, no disk writes), DNS-pinned anti-SSRF validation on every hop (blocks private, loopback, Docker, CGNAT, and `169.254.169.254` cloud-metadata IPs), no JS, no cookies, no binary/APK downloads (128 KB HTML cap), and optional `CLUEHUNTER_SANDBOX_PROXY` egress routing. Unwraps shorteners like `bit.ly`, extracts sanitized `<title>` and OTP/UPI/password/card form signals, and runs passive RDAP/CT on the real destination domain.
+- **Opt-In Isolated Active Subprocess (`CLUEHUNTER_ACTIVE_SANDBOX=1` for self-hosted servers):** Spawns `python -I -m app.sandbox_worker` with stripped environment variables (zero API keys, zero DB paths), Linux `RLIMIT_AS` (512 MiB) / `RLIMIT_CPU` (5s) / `RLIMIT_FSIZE` (0 bytes, no disk writes), DNS-pinned anti-SSRF validation on every hop (blocks private, loopback, Docker, CGNAT, and `169.254.169.254` cloud-metadata IPs), no JS, no cookies, no binary/APK downloads (128 KB HTML cap), and optional `CLUEHUNTER_SANDBOX_PROXY` egress routing. Unwraps shorteners like `bit.ly`, extracts sanitized `<title>` and OTP/UPI/password/card form signals, and runs passive RDAP/CT on the real destination domain.
 - **Separate Page Opener (`CLUEHUNTER_OPENER_URL`, recommended for public sites):** The same page rules, run on another machine ([`opener/server.py`](opener/server.py)) that has no database and no API keys. The scammer's server sees that machine's address, not yours. ClueHunter never waits for a sleeping opener and never falls back to opening the page itself. The check continues without it, and a short link is checked again the next time its result is viewed. See [Run the page opener on Render](#run-the-page-opener-on-render).
 - **Judged by where it leads:** A link's result is about the last stop that is neither a shortener nor a known genuine site. A scam page that sends checkers on to the real bank, or hides behind `google.com/url?q=...`, is still flagged.
 - **The page counts, not only the address:** When a page is opened, its text goes to the AI and the result says what the page shows. The rules look for a known name on somebody else's website, requests for OTPs, PINs or cards, forms that send data to another website, pages that stay blank until their code runs, and shortened links that hide a website under 90 days old. A login box alone is not a warning sign.
 - **Cloudflare's blocklist:** The website's name (never the message or the full link) is looked up in Cloudflare's free security DNS, which refuses known phishing and malware sites. A match turns the link red and says who blocks it. Known genuine sites are not looked up, saved links are asked about again once a day, and "not blocked" is never shown as good news. In a test on 27 Dec 2026 it blocked 62 of 75 phishing sites that were online, but only 10 of 21 with Indian-looking names.
 - **Switched-off websites:** If the registry or the seller of a website's name has taken it off the internet, the result says so and is never green. That often follows abuse complaints, but can also be an unpaid bill.
 - **Could not open is not safe:** When page opening is on and an unknown or young website does not load, the answer is "We couldn't open the website", never "No scam signs found".
-- **What others say (`CLUEHUNTER_FIRECRAWL_URL`, optional):** [Firecrawl](https://www.firecrawl.dev/) looks for posts about the website on Truecaller, Reddit, Quora, Trustpilot, Consumer Complaints and Voxya. The result links to them under "What others say about this website". Only the website's name is sent, to Firecrawl and the search engine it uses. Posts can raise a website up to a year old, or of unknown age, to "Some risk", never clear one, and all other search results are ignored because anybody can publish a page. That includes automatic scam checkers: one of them calls a website with "totally fake app" reviews "probably not a scam". On Trustpilot only the website's own review page counts. See [Look for scam posts with Firecrawl](#look-for-scam-posts-with-firecrawl).
+- **What others say (`CLUEHUNTER_FIRECRAWL_URL`, optional):** [Firecrawl](https://www.firecrawl.dev/) looks for posts about the website on Truecaller, Reddit, Quora, Trustpilot, Consumer Complaints and Voxya. The result links to them under "What others say about this website". Only websites up to a year old, or of unknown age, are looked up. Two names are sent, to Firecrawl and the search engine it uses: the website's address and the name its page gives itself, so that a copy of a real company shows up. Posts can raise such a website to "Some risk", never clear one. Other search results are only shown to the decision model below, because anybody can publish a page. On Trustpilot only the website's own review page counts. See [Look for scam posts with Firecrawl](#look-for-scam-posts-with-firecrawl).
+- **A decision model weighs the message:** [Sarvam Prism](https://docs.sarvam.ai/api/token-factory/models/sarvam-prism) reads the message and what we found out about its websites, and answers one question: is this a scam? When it is at least 90% sure, the result is never green, and it is red if there is any other warning sign. When it says 10% or less, pushy wording ("only today", "get a reward") no longer makes a message amber on its own, and neither does "pay the driver" when the message names nowhere to send money. It can never clear a risky link or a match with a known scam.
+- **And the website:** Prism also gets the opened page, the website's age and the search results together. From 80% the website is at least "Some risk". Below 50%, it overrules the chat model, which often calls genuine new shops fake. In between, a website over a year old can be "Some risk" but not red on the chat model's word. It never overrules the fixed rules. [How well this works](docs/day4.md#does-the-decision-model-help).
 - **Pages built from the same scam kit:** Each opened page gets a fingerprint of its form fields with its layout or file names, never its texts. When another website has the same one, the result says so, and a copy of a page rated high risk is riskier on websites up to a year old. In the graph this is a medium signal: kits are sold to many scammers, so messages are joined only if their wording matches too. A page whose code reports to a Telegram bot is flagged as well.
 - **The AI must give a reason that holds up:** It can raise the risk only for a named warning sign that is checked against the page and the address. It can never lower the result below the rules.
 - **Sarvam-105B AI Synthesis + Prompt-Injection Risk Floor:** Sends defanged, `<UNTRUSTED_LINK_EVIDENCE>`-fenced metadata to `sarvam-105b` (`reasoning_effort="none"`, deterministic fallback when offline) for a plain-English verdict. Code enforces a **deterministic risk floor** so prompt injections embedded in a URL or webpage title can never downgrade a detected phishing or APK link.
@@ -113,6 +115,7 @@ Every Sarvam API call in [`app/sarvam.py`](app/sarvam.py) reuses a keep-alive `h
 | **Document AI (Parse)** | `POST /doc-ai/v1/job/parse`, adaptive polling (`0.5s -> 1.5s`), reads `/results`, falls back to `/download-url` ZIP | [`SarvamClient.parse_document`](app/sarvam.py) | Parsed all 12 synthetic screenshots across 8 Indian scripts + compression curve (`1.49s–1.99s` live) |
 | **Saaras v4 (STT)** | `POST /speech-to-text` (`model="saaras:v4"`, `mode="transcribe"`, pure-Python `mutagen` `<= 30s` guard) | [`SarvamClient.transcribe_audio`](app/sarvam.py) | Transcribed all 6 call clips (`hi-IN`, `ta-IN`, `od-IN`, `en-IN`) + WAV/MP3/Opus codec curve (`0.26s` Opus) |
 | **Sarvam-105B** | `POST /v2/chat/completions` (`model="sarvam-105b"`, `reasoning_effort="none"` for the agent and links, `"low"` for reading messages, about 4 s) | [`SarvamClient.chat_completion`](app/sarvam.py), [`extract_cues`](app/extract.py), [`run_hunt`](app/agent.py) | Verified live on all 40 cue extractions + 4 hero hunts (`S-001`, `S-010`, `S-024`, `S-028` in `1.95s–3.29s`) |
+| **Sarvam Prism** | `POST /v2/systemone` (`model="sarvam-prism"`, one yes/no question each for the message and its websites, about 0.1 s) | [`SarvamClient.decide`](app/sarvam.py), [`app/decide.py`](app/decide.py) | Checked live on 84 messages and 94 websites: no scam came out green ([details](docs/day4.md#does-the-decision-model-help)) |
 | **Sarvam Translate** | `POST /translate` (`model="sarvam-translate:v1"`, `mode="formal"`, all 10 Indian languages) | [`SarvamClient.translate_text`](app/sarvam.py), [`translate_campaign_warning`](app/report.py) | Pre-translated `CH-001` live across all 10 Indian languages (`1.24s–2.50s` each) into [`data/demo_warnings.json`](data/demo_warnings.json) |
 | **Bulbul v3 (TTS)** | `POST /text-to-speech` (`model="bulbul:v3"`, `output_audio_codec="wav"`, `speech_sample_rate=16000`) | [`SarvamClient.synthesize_speech`](app/sarvam.py), [`generate_spoken_warning`](app/report.py) | Synthesized synthetic call clips and on-demand spoken warnings via `POST /api/report/speak` |
 
@@ -190,7 +193,7 @@ pip install -e ".[dev]"
 # Run the web server locally
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 
-# Run all 480 automated tests offline (~25s, zero API keys required)
+# Run all 535 automated tests offline (~25s, zero API keys required)
 pytest -v
 ```
 
@@ -267,7 +270,7 @@ Render's free plan sleeps after 15 quiet minutes and needs about a minute to sta
 
 ### Look for scam posts with Firecrawl
 
-1. Make a key at [firecrawl.dev](https://www.firecrawl.dev/pricing). The free plan has 1,000 credits a month (December 2026) and a search costs 2, so that is about 500 websites.
+1. Make a key at [firecrawl.dev](https://www.firecrawl.dev/pricing). The free plan has 1,000 credits a month (December 2026) and a search costs 2. A website needs one or two searches, so that is at least 250 websites.
 2. Set these in ClueHunter's settings and redeploy:
    ```env
    CLUEHUNTER_FIRECRAWL_URL=https://api.firecrawl.dev
@@ -356,7 +359,8 @@ ClueHunter/
 │   ├── schemas.py            # Typed Pydantic v2 request/response/error contracts
 │   ├── security.py           # Magic-byte validation, rate, login and body-size limits, secret-safe logs, metrics
 │   ├── stix.py               # STIX 2.1 TLP:CLEAR exporter (labelled demo campaigns and reviewed websites)
-│   ├── sarvam.py             # Pooled, cached REST client for all 5 Sarvam AI products + mutagen probe
+│   ├── sarvam.py             # Pooled, cached REST client for all 6 Sarvam AI products + mutagen probe
+│   ├── decide.py             # Asks Sarvam Prism how likely a message or website is to be a scam
 │   ├── extract.py            # Multimodal intake, Indic-aware regex, grounded Sarvam-105B cues
 │   ├── lookups.py            # Passive RDAP (rdap.org), CT (crt.sh), and local fixtures
 │   ├── link_sandbox.py       # Hybrid sandboxed link analyzer (static + passive RDAP/CT/urlscan + Sarvam-105B)
@@ -388,7 +392,7 @@ ClueHunter/
 │   └── benchmark.py          # 40-sample cache builder + compression/codec/reasoning benchmarks
 ├── opener/                   # Page opener that runs on its own machine (standard library only)
 ├── render.yaml               # Render Blueprint for the page opener
-└── tests/                    # 480 automated unit, sandbox, auth/quota, API, security, and E2E tests
+└── tests/                    # 535 automated unit, sandbox, auth/quota, API, security, and E2E tests
 ```
 
 ## 🚧 Known Limitations & Safety

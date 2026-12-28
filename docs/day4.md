@@ -10,8 +10,32 @@
 | Domain records are asked for a second time | `rdap.org` sometimes hangs, and the website's age and status then went missing without a word | Automated tests, and nine live lookups in a row |
 | Optional search for scam posts through Firecrawl ([setup](../README.md#look-for-scam-posts-with-firecrawl)) | People on Truecaller had already asked about that link | Automated tests, and live searches with a self-hosted Firecrawl. It found nothing until SearXNG was added. Then it found Reddit and Quora posts, but not the Truecaller one, which only Firecrawl's cloud found |
 | Trustpilot counts as a place where people warn each other, but only a website's own review page | Its reviews call one reported app "totally fake". Its lists of companies quote complaints about others: a "SCAM" review of another company turned up in a search for `namecheap.com` | Automated tests, and real search results for one reported and two genuine websites |
+| Pushy wording no longer counts against a link to an old website | A genuine invite to Meta's Muse was shown as "This looks suspicious". Its wording had been counted twice, once against the message and once against the link | Automated tests, and the same message in a real browser with the real AI |
+| Sarvam Prism, a decision model, judges every new message | Some clear scams, such as "I sent you money by mistake, enter your PIN", were only amber | Automated tests, and the comparison below |
+| Young websites are researched: open the page, search the web for the address and for the name on the page, then let Prism judge all of it | Without this, 27 of the 48 genuine websites in our test came out amber or red | Automated tests, the comparison below, and this project's own website. Firecrawl itself was down that evening, so the searches were not tried on the live site |
+| The locked-down page opener for self-hosted servers may use 512 MiB instead of 256 | Loading any page needed about 270 MiB on one computer, so every page failed without a word. The live site uses the opener on Render and was not affected | Automated test, and a real page |
 
-**480 automated tests** pass, and the 40-sample scores did not change.
+**535 automated tests** pass, and the 40-sample scores did not change.
+
+### Does the decision model help?
+
+We wrote 84 messages and 94 websites for this test, scams and genuine ones, in English, Hindi, Hinglish, Marathi and Tamil. No website was opened for it: each is a made-up page with a made-up age and search results. Every line uses the real Sarvam models.
+
+| Messages, judged by their wording | Scams: red | amber | green | Genuine: green | amber | red |
+|---|---|---|---|---|---|---|
+| Without Prism | 35 | 7 | 0 | 34 | 7 | 1 |
+| With Prism | 42 | 0 | 0 | 38 | 3 | 1 |
+
+| Websites | Scams: red | amber | green | Genuine: green | amber | red |
+|---|---|---|---|---|---|---|
+| Without Prism and research | 43 | 2 | 1 | 21 | 23 | 4 |
+| With both | 46 | 0 | 0 | 35 | 12 | 1 |
+
+- **What it still gets wrong:** a genuine repair worker or courier who asks for a code at the door looks like a scam to it (red and amber). Five of the twelve amber websites are at most 45 days old, which always gets a warning. Three are older (a hospital, a school and a charity) where Prism was unsure. We keep that warning, because an old website may have been hacked. The red one is a new shop that takes cards on its first page.
+- **Tricks:** four of the websites and three of the messages told the AI that they were genuine. All were still caught.
+- **Limits of the test:** we wrote the examples ourselves and adjusted the questions and limits while testing, so real messages will do worse than this. The chat model also answers differently from run to run.
+- **For the Sarvam feedback form:** Prism ignores `criteria` on a yes/no question that also has `instructions`, although the documentation says it is used. Swapping the two definitions changed nothing. Writing them into `instructions` did.
+- **Clef:** Sarvam also offers this decision model. It costs five times as much and raised more false alarms on our first 16 genuine messages (5 against 3).
 
 Scam posts are only looked for on websites up to a year old, or of unknown age. Some posts are questions or even adverts, so the result links to them and lets people judge.
 

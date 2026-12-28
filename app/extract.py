@@ -88,8 +88,8 @@ _APP_NOTICE_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Raise this when the prompt below changes, so a message checked under the old rules is checked again when resubmitted.
-CUE_RULES_VERSION = 2
+# Raise this when the prompt below or the question in app/decide.py changes, so a message checked under the old rules is checked again when resubmitted.
+CUE_RULES_VERSION = 3
 
 CUE_SYSTEM_PROMPT = """You extract social-engineering tactics ("cues") from scam or suspicious messages in Indian languages (Hindi, Tamil, Telugu, Bengali, Marathi, Kannada, Malayalam, Gujarati, Punjabi, Odia, Hinglish, English, etc.).
 

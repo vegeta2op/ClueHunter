@@ -76,8 +76,9 @@ def apply_process_rlimits() -> None:
     try:
         import resource
 
-        # 256 MiB virtual address space cap, 5s CPU cap, 0 bytes file creation cap
-        resource.setrlimit(resource.RLIMIT_AS, (256 * 1024 * 1024, 256 * 1024 * 1024))
+        # 512 MiB virtual address space cap, 5s CPU cap, 0 bytes file creation cap. Python and TLS alone reserve about
+        # 270 MiB on some systems, and with less every page fails without a word.
+        resource.setrlimit(resource.RLIMIT_AS, (512 * 1024 * 1024, 512 * 1024 * 1024))
         resource.setrlimit(resource.RLIMIT_CPU, (5, 5))
         resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
     except Exception:

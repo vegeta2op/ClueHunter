@@ -711,6 +711,31 @@
     return tactics.size >= 3 || (asks && tricks);
   }
 
+  /**
+   * Hurry or a reward is all that was found: no phone, UPI ID, email or app file, and every link is low risk.
+   * "Pay the driver Rs 640" counts too, as long as the message names nowhere to send the money.
+   */
+  function onlyPushy(msg) {
+    const nowhereToPay = !(msg.indicators || []).length && !(msg.link_analyses || []).length;
+    return (
+      (msg.cues || []).every((c) => c.type === "urgency" || c.type === "reward" || (c.type === "payment_request" && nowhereToPay)) &&
+      (msg.indicators || []).every((i) => i.type === "url" || i.type === "domain") &&
+      (msg.link_analyses || []).every((l) => l.risk_level === "low" && !l.page_unread) &&
+      !(msg.sender && msg.sender.warnings.length) &&
+      !msg.has_unanalyzed_links &&
+      !msg.unchecked_link_count &&
+      !msg.analysis_incomplete
+    );
+  }
+
+  /** Pushy wording alone, about the same old website it links to, as in "join with my code". A prize on a hacked site names no site. */
+  function invitesToKnownSite(msg) {
+    const links = msg.link_analyses || [];
+    const words = ` ${(msg.text_masked || "").toLowerCase().replace(/\S*(\[\.\]|:\/\/)\S*/g, " ")} `;
+    const named = (site) => new RegExp(`[^a-z0-9]${site.replace(/[^a-z0-9]/g, "").split("").join("[\\s-]?")}[^a-z0-9]`).test(words);
+    return Boolean(links.length) && links.every((l) => l.known_site_name && named(l.known_site_name)) && onlyPushy(msg);
+  }
+
   /** What to tell the person. Red only with evidence, green only when every check finished. */
   function verdictFor(msg, { linkCheckFailed = false } = {}) {
     const links = msg.link_analyses || [];
@@ -741,7 +766,8 @@
           : `We found ${plural(signs, "warning sign")}.`,
       };
     }
-    if (soundsLikeScam(msg)) {
+    // The AI alone is not enough for red: it is sometimes wrong about genuine messages
+    if (soundsLikeScam(msg) || (signs && msg.ai_opinion === "scam")) {
       return {
         tier: "danger",
         headline: "This looks like a scam",
@@ -757,6 +783,31 @@
         headline: "This may be a scam",
         action: "Don't pay or open links. Check in the official app first.",
         reason: `It is similar to ${plural(others, "other message")} ${inCampaign}, but the match is not certain.`,
+      };
+    }
+    if (msg.ai_opinion === "scam") {
+      return {
+        tier: "caution",
+        headline: "Be careful. This looks suspicious.",
+        action: "Don't open links or share an OTP. Check in the official app instead.",
+        reason: "Our AI thinks this is a scam, although we found no other warning signs.",
+      };
+    }
+    if (signs && msg.ai_opinion === "ordinary" && onlyPushy(msg)) {
+      return {
+        tier: "safe",
+        headline: "No strong scam signs found",
+        action: "Still check any payment or account request in your official app.",
+        reason: "Some wording deserves a second look, but our AI thinks this is an ordinary message and we found nothing else against it. That does not prove it is genuine.",
+      };
+    }
+    if (signs && invitesToKnownSite(msg)) {
+      const site = links[0];
+      return {
+        tier: "safe",
+        headline: "No strong scam signs found",
+        action: "Never share an OTP, PIN or card details to claim an offer.",
+        reason: `The wording is pushy, but it is about the website it links to. ${site.domain_defanged} is ${plural(Math.floor(site.domain_age_days / 365), "year")} old and we found nothing against it. That does not prove it is genuine.`,
       };
     }
     if (signs) {
@@ -895,7 +946,8 @@
     return panel;
   }
 
-  function buildReasons(msg, isDanger) {
+  function buildReasons(msg, verdict) {
+    const isDanger = verdict.tier === "danger";
     const cues = [];
     (msg.cues || []).forEach((cue) => {
       if (!cues.some((c) => c.type === cue.type)) cues.push(cue);
@@ -903,7 +955,7 @@
     if (!cues.length) return null;
 
     const section = el("section");
-    section.appendChild(el("h2", "heading", "What gave it away"));
+    section.appendChild(el("h2", "heading", verdict.tier === "safe" ? "Worth a second look" : "What gave it away"));
     const list = el("ul", "reasons");
     cues.forEach((cue) => {
       const info = TACTICS[cue.type] || { label: capitalise(cue.type.replace(/_/g, " ")), hint: "Scam messages often do this." };
@@ -1139,7 +1191,7 @@
     }
     const sender = buildSender(msg);
     const badSender = sender && msg.sender.warnings.length > 0;
-    [badSender ? sender : null, buildReasons(msg, isDanger), buildLinksSection(msg, linkCheckFailed), msg.campaign_id ? buildWarnSection(msg) : null]
+    [badSender ? sender : null, buildReasons(msg, verdict), buildLinksSection(msg, linkCheckFailed), msg.campaign_id ? buildWarnSection(msg) : null]
       .filter(Boolean)
       .forEach((section) => main.appendChild(section));
     const seen = buildSeenBefore(msg, verdict);
@@ -1197,7 +1249,7 @@
       });
       const { data: refreshed } = await apiJson(`/api/messages/${encodeURIComponent(recordId)}`);
       // Rule-only verdicts are not stored, so take the links from this response instead of the stored message
-      show({ ...refreshed, link_analyses: result.links, has_unanalyzed_links: false }, false);
+      show({ ...refreshed, link_analyses: result.links, has_unanalyzed_links: false, ai_opinion: result.ai_opinion }, false);
     } catch (_) {
       try {
         const { data: unchanged } = await apiJson(`/api/messages/${encodeURIComponent(recordId)}`);

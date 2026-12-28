@@ -274,6 +274,7 @@ class LinkAnalysisOut(BaseModel):
     page_title: str | None = None
     page_summary: str | None = None
     page_note: str | None = None
+    known_site_name: str | None = Field(default=None, description="Set when an old website was read and its page names itself.")
     page_unread: bool = False
     switched_off: bool = False
     web_reports: list[WebReportOut] = Field(default_factory=list)
@@ -330,6 +331,9 @@ class MessageLinkAnalysisResponse(BaseModel):
     cached_reused: int
     sandbox_mode: Literal["passive_sandbox", "active_sandbox"]
     links: list[LinkAnalysisOut] = Field(default_factory=list)
+    ai_opinion: Literal["scam", "ordinary"] | None = Field(
+        default=None, description="What the decision model thinks of the message now that its links were checked."
+    )
 
 
 class SeenBeforeOut(BaseModel):
@@ -374,6 +378,9 @@ class MessageDetailResponse(BaseModel):
     )
     analysis_incomplete: bool = Field(
         default=False, description="The AI or text reading failed, so an absence of warnings proves nothing."
+    )
+    ai_opinion: Literal["scam", "ordinary"] | None = Field(
+        default=None, description="What the decision model thought. Left out when it was unsure or did not answer."
     )
     redacted: bool = Field(default=False, description="Text is hidden because the viewer did not submit it.")
     can_delete: bool = False

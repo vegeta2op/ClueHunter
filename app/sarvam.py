@@ -718,6 +718,19 @@ class SarvamClient:
             )
         return {**result, "cached": False}
 
+    def decide(self, state: dict[str, Any], questions: dict[str, Any], *, model: str = "sarvam-prism") -> dict[str, Any]:
+        """Ask a decision model typed questions about ``state`` (POST /v2/systemone). Returns the answers by question."""
+        raw = self._request_json(
+            self._client_context(),
+            "POST",
+            "/v2/systemone",
+            headers={**self._headers(), "Content-Type": "application/json"},
+            json={"model": model, "state": state, "questions": questions},
+            timeout=10.0,
+        )
+        answers = raw.get("answers")
+        return answers if isinstance(answers, dict) else {}
+
     def _translate_cache_key(
         self,
         cleaned_text: str,

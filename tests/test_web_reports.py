@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from app import service as service_module
 from app.config import Settings
-from app.link_sandbox import LinkAnalysisResult, analyze_link_in_sandbox
+from app.link_sandbox import LinkAnalysisResult, _page_name, analyze_link_in_sandbox
 from app.lookups import LookupService
 from app.main import create_app
 from app.storage import ClueStore
@@ -189,12 +189,42 @@ def test_other_search_results_are_ignored(tmp_path: Path, item: Any) -> None:
     assert result.web_reports == [] and result.risk_level == "low"
 
 
+def test_the_name_on_the_page_is_looked_up_too_and_failed_searches_are_tried_again(tmp_path: Path) -> None:
+    net = Net(tmp_path, {"url": "https://zorvanibank.com/", "title": "Zorvani Bank", "description": "Official website"})
+    opened = _opened()
+    opened["signals"] |= {"page_title": "Zorvani Bank | Log in"}
+    net.check(opened=opened)
+    assert sorted(json.loads(s.content)["query"] for s in net.searches) == [f'"{SITE}" scam', "Zorvani Bank official website"]
+    found = net.lookups.web_research(SITE, page_name="Zorvani Bank")
+    assert found["same_name"] == [{"found_on": "zorvanibank.com", "title": "Zorvani Bank", "text": "Official website"}]
+    assert len(net.searches) == 2  # answered from the saved result
+    broken = Net(tmp_path / "b", reply=httpx.Response(500))
+    broken.lookups.web_research(SITE)
+    broken.lookups.web_research(SITE)
+    assert len(broken.searches) == 2
+
+
+@pytest.mark.parametrize(
+    ("signals", "name"),
+    [
+        ({"page_title": "Kaveri Microfinance - Instant loans"}, "Kaveri Microfinance"),
+        ({"page_title": "Welcome to Acme Tools"}, "Acme Tools"),
+        ({"page_title": "Login", "site_name": "Acme Tools"}, "Acme Tools"),
+        ({"page_title": "Zorvani | Trade"}, ""),
+        ({"page_title": "Home"}, ""), ({"page_title": "Sign in"}, ""), ({}, ""),
+        ({"page_title": "Hello Ravi"}, ""), ({"page_title": "Welcome Sunita"}, ""), ({"page_title": "Call 9876543210"}, ""),
+    ],
+)
+def test_only_a_company_name_is_taken_from_a_page(signals: dict[str, Any], name: str) -> None:
+    assert _page_name(signals, SITE) == name
+
+
 def test_posts_do_not_count_against_old_or_genuine_websites(tmp_path: Path) -> None:
     old = Net(tmp_path / "a", TRUECALLER, days_old=900).check(opened=_opened())
     assert old.web_reports == [] and old.risk_level == "low"
     net = Net(tmp_path / "b", TRUECALLER)
     for name in ("hdfcbank.com", "netbanking.hdfcbank.com", "bit.ly", "t.me", "vercel.app", "shop.example", "10.0.0.5", "localhost"):
-        assert net.lookups.web_reports(name) == []
+        assert net.lookups.web_research(name)["mentions"] == []
     assert net.searches == []
 
 
@@ -221,7 +251,7 @@ def test_a_broken_search_never_breaks_or_flags_a_check(tmp_path: Path, reply: An
 def test_the_search_is_off_unless_it_is_set_up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     net = Net(tmp_path, TRUECALLER)
     net.lookups.search_url = ""
-    assert net.lookups.web_reports(SITE) == [] and net.searches == []
+    assert not any(net.lookups.web_research(SITE).values()) and net.searches == []
     monkeypatch.setenv("CLUEHUNTER_FIRECRAWL_URL", " http://firecrawl-api:3002 ")
     monkeypatch.setenv("CLUEHUNTER_FIRECRAWL_API_KEY", "secret-key")
     app = create_app(

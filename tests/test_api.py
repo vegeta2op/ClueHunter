@@ -175,7 +175,7 @@ def test_index_health_overview_and_security_headers(tmp_path: Path) -> None:
     r_ov = client.get("/api/overview")
     assert r_ov.status_code == 200
     ov = r_ov.json()
-    assert len(ov["sarvam_products"]) == 5
+    assert len(ov["sarvam_products"]) == 6
     assert ov["indian_language_count"] == 10
     assert ov["counts"]["total_messages"] == 40
     assert ov["counts"]["campaigns"] == 5

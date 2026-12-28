@@ -32,11 +32,13 @@ from urllib.parse import parse_qsl, urlparse
 import httpx
 from pydantic import BaseModel, Field, ValidationError
 
+from app.decide import PROBABLY_SCAM_AT, SCAM_AT, website_scam_probability
 from app.lookups import (
     LookupService,
     is_ignored_shortener,
     is_official_domain,
     is_switched_off,
+    is_own_website,
     is_well_known_site,
     normalize_lookup_domain,
     registered_domain,
@@ -50,7 +52,7 @@ RiskLevel = Literal["high", "medium", "low"]
 SandboxMode = Literal["passive_sandbox", "active_sandbox"]
 
 # Raise this when the link rules change, so results saved under the old rules are worked out again.
-RULES_VERSION = 4
+RULES_VERSION = 5
 SHORTENER_FLAG = "Uses a URL shortener that hides the real destination website."
 
 _RISK_ORDER: dict[RiskLevel, int] = {"low": 0, "medium": 1, "high": 2}
@@ -246,6 +248,7 @@ class LinkAnalysisResult(BaseModel):
     page_title: str | None = None
     page_summary: str | None = None
     page_note: str | None = None
+    known_site_name: str | None = None
     page_unread: bool = False  # low risk only because we saw nothing: must not be shown as a good result
     switched_off: bool = False
     web_reports: list[dict[str, str]] = Field(default_factory=list)
@@ -534,6 +537,29 @@ def run_isolated_active_subprocess(
         }
 
 
+def _names(name: str) -> re.Pattern[str]:
+    """Finds a website's name as people write it: "thesouledstore" in "The Souled Store", but not "muse" in "museum"."""
+    letters = r"[\s-]?".join(re.escape(c) for c in name if c.isalnum())
+    return re.compile(rf"(?<![a-z0-9]){letters}(?![a-z0-9])", re.IGNORECASE)
+
+
+_PLAIN_TITLE_RE = re.compile(r"(?:home(?: ?page)?|index|welcome|log ?in|sign ?(?:in|up)|untitled|loading|dashboard|website)\W*", re.IGNORECASE)
+_GREETING_RE = re.compile(r"(?:hi|hello|hey|dear|welcome|namaste)\b", re.IGNORECASE)
+
+
+def _page_name(signals: dict[str, Any], host: str) -> str:
+    """The name a page gives itself, to look up whose name it is. Empty when it is only the website's own address."""
+    title = re.split(r"\s+[-–—|:·]\s+|\s*[|:]\s+", str(signals.get("page_title") or "").strip())[0]
+    raw = " ".join(str(signals.get("site_name") or title).replace('"', " ").split())[:60]
+    raw = re.sub(r"^welcome to (?:the )?", "", raw, flags=re.IGNORECASE)
+    name = mask_text_identifiers(raw, test_mode=True, defang_urls=True)
+    # "Hello Ravi" or a phone number is about a person, and must not be sent to a search engine
+    if name != raw or len(name) < 3 or _PLAIN_TITLE_RE.fullmatch(name) or _GREETING_RE.match(name):
+        return ""
+    letters = re.sub(r"[^a-z0-9]", "", name.lower())
+    return "" if letters and letters == re.sub(r"[^a-z0-9]", "", registered_domain(host).split(".")[0]) else name
+
+
 def _compute_deterministic_floor(
     *,
     risk_points: int,
@@ -585,6 +611,8 @@ def _fallback_assessment(
     switched_off: bool = False,
     reported_on: str = "",
     page_unread: bool = False,
+    ai_calls_it_a_scam: bool = False,
+    only_new_days: int | None = None,
 ) -> AILinkAssessment:
     site = final_domain_defanged or domain_defanged
     if risk_level == "high":
@@ -605,6 +633,12 @@ def _fallback_assessment(
         elif reported_on:
             title = "People have posted about this website"
             summary = f"People have posted about {site} as a possible scam on {reported_on}."
+        elif ai_calls_it_a_scam:
+            title = "This website looks like a scam"
+            summary = f"Our AI looked at {site} and thinks it is a scam."
+        elif only_new_days is not None:
+            title = "This website is very new"
+            summary = f"{site} is only {only_new_days} days old. Many scam websites are new, but so are some genuine ones."
         elif is_shortener:
             title = "Hidden destination (shortened link)"
             summary = f"The message hides where the link goes behind {domain_defanged}. Scammers use shorteners in SMS and WhatsApp to disguise phishing pages."
@@ -861,7 +895,6 @@ def analyze_link_in_sandbox(
     blocked_host = ""
     blocklist_checked_at: str | None = None
     urlscan: dict[str, Any] = {"available": False, "matches": 0}
-    web_reports: list[dict[str, str]] = []
 
     is_ip_host = False
     try:
@@ -874,7 +907,6 @@ def analyze_link_in_sandbox(
         with ThreadPoolExecutor(max_workers=6) as pool:
             rdap_fut = pool.submit(lookup_service.rdap_lookup, lookup_host, use_cache=use_cache)
             cert_fut = pool.submit(lookup_service.cert_lookup, lookup_host, use_cache=use_cache)
-            reports_fut = pool.submit(lookup_service.web_reports, lookup_host, use_cache=use_cache)
             blocklist_futs = {h: pool.submit(lookup_service.feed_check, h) for h in dict.fromkeys((lookup_host, host))}
             us_fut = (
                 pool.submit(
@@ -894,7 +926,6 @@ def analyze_link_in_sandbox(
                     blocked_by = str((answer.get("feeds_checked") or ["A phishing blocklist"])[0])
                     blocked_host = checked_host
             blocklist_checked_at = datetime.now(timezone.utc).isoformat()
-            web_reports = reports_fut.result()
             if us_fut is not None:
                 urlscan = us_fut.result()
 
@@ -976,16 +1007,49 @@ def analyze_link_in_sandbox(
         red_flags.append("The company that manages this website's address has switched it off.")
         risk_points += 2
 
-    # Old companies get complaints and warn about impostors, so posts only count against a young or unknown website
-    if is_established or trusted_official:
-        web_reports = []
+    # Old companies get complaints and warn about impostors, so the web is only asked about a young or unknown website
+    research: dict[str, list[dict[str, str]]] = {"reports": [], "mentions": [], "same_name": []}
+    known_genuine = trusted_official or is_well_known_site(final_host) or is_fixture
+    if not (known_genuine or is_established or is_ip_host):
+        research = lookup_service.web_research(lookup_host, page_name=_page_name(signals, final_host), use_cache=use_cache)
     web_reports = [
-        {**r, "title": mask_text_identifiers(r["title"], test_mode=True, defang_urls=True)[:140]} for r in web_reports
+        {**r, "title": mask_text_identifiers(r["title"], test_mode=True, defang_urls=True)[:140]} for r in research["reports"]
     ]
     reported_on = " and ".join(r["source"] for r in web_reports)
-    if web_reports:
+
+    # Page, address and search results together, judged by the decision model. It adds a warning when it is sure. When it
+    # leans the other way, the chat model's guess and search hits stop counting, but never what the fixed rules found.
+    chance: float | None = None
+    if sarvam_client is not None and not known_genuine and (page_text or research["mentions"]):
+        description = str(signals.get("meta_description") or "")
+        chance = website_scam_probability(
+            {
+                "website": defang_url(final_host),
+                "website_age_days": domain_age_days,
+                "page_title": page_title,
+                "page_description": mask_text_identifiers(description, test_mode=True, defang_urls=True) or None,
+                "page_text": mask_text_identifiers(page_text, test_mode=True, defang_urls=True) or None,
+                "page_note": page_note,
+                "page_asks_for": form_flags,
+                "address_switched_off": switched_off,
+                "search_results_about_this_website": research["mentions"],
+                "search_results_for_the_name_on_its_page": research["same_name"],
+            },
+            sarvam_client,
+        )
+    ai_calls_it_a_scam = chance is not None and chance >= PROBABLY_SCAM_AT
+    ai_doubts_it = chance is not None and chance < 0.5
+    if web_reports and not ai_doubts_it:
         red_flags.append(f"People have posted about this website as a possible scam on {reported_on}.")
         risk_points += 2
+    if ai_calls_it_a_scam:
+        looked_at = " and ".join(
+            part for part, seen in (("its page", page_text), ("what others write about it", research["mentions"])) if seen
+        )
+        ai_is_sure = chance is not None and chance >= SCAM_AT
+        how_sure = "is almost sure this website is" if ai_is_sure else "thinks this website is probably"
+        red_flags.append(f"Our AI {how_sure} a scam, going by {looked_at}.")
+        risk_points += 4 if ai_is_sure else 2  # high risk still takes one other sign, however small
 
     feed_listed = blocked_by is not None
     if feed_listed:
@@ -1000,6 +1064,14 @@ def analyze_link_in_sandbox(
         page_title = mask_text_identifiers(str(urlscan["latest_title"]), test_mode=True, defang_urls=True)
 
     cues_clean = [c for c in (message_context_cues or []) if c]
+    # Pushy wording says nothing about an old website. It still counts against the message, which is judged on its own.
+    # The name lets that check tell an invite to this website from a prize scam on somebody's hacked one.
+    known_site_name: str | None = None
+    if is_established and not is_shortener and is_own_website(final_host):
+        cues_clean = []
+        name = registered_domain(final_host).split(".")[0]
+        if page_text and page_note is None and len(name) >= 4 and _names(name).search(page_title or ""):
+            known_site_name = name
     if cues_clean and not trusted_official:
         red_flags.append(
             f"Appears inside a message with social-engineering tactics ({', '.join(sorted(set(cues_clean))[:3])})."
@@ -1075,8 +1147,10 @@ def analyze_link_in_sandbox(
             is_apk=is_apk,
             red_flags=red_flags,
             switched_off=switched_off,
-            reported_on=reported_on,
+            reported_on="" if ai_doubts_it else reported_on,
             page_unread=page_unread,
+            ai_calls_it_a_scam=ai_calls_it_a_scam,
+            only_new_days=domain_age_days if ai_doubts_it and all("registered" in flag for flag in red_flags) else None,
         )
 
     ai_assessment = _run_sarvam_link_ai(
@@ -1086,13 +1160,19 @@ def analyze_link_in_sandbox(
     )
     ai_analyzed = ai_assessment is not None
     # The AI may raise the risk only for a reason the evidence bears out. Otherwise any new website with a login box is "risky".
-    if (
-        ai_assessment is not None
-        and _RISK_ORDER[ai_assessment.risk_level] > _RISK_ORDER[deterministic_floor]
-        and not _has_proven_sign(ai_assessment, host=final_host, page_text=page_text, asks_for_codes=bool(sensitive))
-    ):
-        page_summary, ai_assessment = ai_assessment.page_summary, fallback(deterministic_floor)
-        ai_assessment.page_summary = page_summary
+    if ai_assessment is not None:
+        raises = _RISK_ORDER[ai_assessment.risk_level] > _RISK_ORDER[deterministic_floor]
+        proven = _has_proven_sign(ai_assessment, host=final_host, page_text=page_text, asks_for_codes=bool(sensitive))
+        # Its wording goes too when the decision model disagrees: it calls genuine new shops and festivals fake
+        unfair = ai_doubts_it and ai_assessment.risk_level != "low" and deterministic_floor != "high"
+        # Not sure either way about an old website: a warning, but not red. It may be a hospital's payment page, or hacked.
+        unsure = is_established and chance is not None and 0.5 <= chance < PROBABLY_SCAM_AT
+        if unfair or (raises and not proven):
+            page_summary, ai_assessment = ai_assessment.page_summary, fallback(deterministic_floor)
+            ai_assessment.page_summary = page_summary
+        elif unsure and ai_assessment.risk_level != "low" and deterministic_floor != "high":
+            page_summary, ai_assessment = ai_assessment.page_summary, fallback("medium")
+            ai_assessment.page_summary = page_summary
     # Guardrail: Sarvam-105B may raise risk but never lower it below the deterministic floor. When it tries, its
     # wording ("safe to open") is dropped too, because a page can talk the model into reassuring people.
     if ai_assessment is None or _RISK_ORDER[ai_assessment.risk_level] < _RISK_ORDER[deterministic_floor]:
@@ -1138,6 +1218,7 @@ def analyze_link_in_sandbox(
             else None
         ),
         page_note=page_note,
+        known_site_name=known_site_name,
         page_unread=page_unread,
         switched_off=switched_off,
         web_reports=web_reports,

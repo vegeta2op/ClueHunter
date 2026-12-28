@@ -25,6 +25,7 @@ from urllib.parse import urlsplit
 from app.agent import HuntResult, HuntStep, run_hunt
 from app.auth import AuthService
 from app.config import Settings
+from app.decide import ai_opinion, scam_probability
 from app.extract import (
     CUE_RULES_VERSION,
     extract_cues,
@@ -151,6 +152,7 @@ SARVAM_PRODUCTS: list[dict[str, str]] = [
     {"name": "Document AI Parse", "endpoint": "POST /doc-ai/v1/job/parse", "role": "Reads scam screenshots in 10 Indian languages"},
     {"name": "Saaras v4", "endpoint": "POST /speech-to-text", "role": "Transcribes scam call clips (<= 30s)"},
     {"name": "Sarvam-105B", "endpoint": "POST /v2/chat/completions", "role": "Extracts verbatim cues & proposes passive hunt lookups"},
+    {"name": "Sarvam Prism", "endpoint": "POST /v2/systemone", "role": "Decides how likely a message is to be a scam"},
     {"name": "Sarvam Translate", "endpoint": "POST /translate", "role": "Translates campaign alerts into 10 Indian languages"},
     {"name": "Bulbul v3", "endpoint": "POST /text-to-speech", "role": "Synthesizes spoken campaign warnings (WAV)"},
 ]
@@ -858,6 +860,7 @@ class ClueHunterService:
             has_unanalyzed_links=has_unanalyzed_links,
             unchecked_link_count=0 if redacted else count_unchecked_links(rec),
             analysis_incomplete=bool(meta.get("analysis_incomplete")),
+            ai_opinion=None if redacted else ai_opinion(meta.get("scam_probability")),
             redacted=redacted,
             can_delete=can_delete,
             seen_before=None if redacted else self._seen_before(rec, snap=snap, viewer=viewer),
@@ -1275,6 +1278,7 @@ class ClueHunterService:
                 cached_reused=len(cached_list),
                 sandbox_mode=mode,  # type: ignore[arg-type]
                 links=cached_list,
+                ai_opinion=ai_opinion((self.store.get_record_meta(rec.id) or {}).get("scam_probability")),
             )
 
         self._enforce_ip_rate_limit(client_ip)
@@ -1292,12 +1296,25 @@ class ClueHunterService:
                 persist_to_store=(auth_mode != "byok"),
                 server_funded=(auth_mode != "byok"),
             )
+            meta = self.store.get_record_meta(rec.id) or {}
+            opinion = meta.get("scam_probability")
+            # Ask again now that more is known about the links. No answer keeps the earlier one. A link the AI just
+            # looked at also shows that today's AI budget is not used up.
+            asked_ai = any(link.ai_analyzed and not link.cached for link in links)
+            if asked_ai and rec.origin == "real" and not meta.get("analysis_incomplete"):
+                latest = scam_probability(rec.text, links, client)
+                if latest is not None:
+                    opinion = latest
+                    if auth_mode != "byok":
+                        self.store.set_scam_probability(rec.id, latest)
+                        self.invalidate_cache()
             return MessageLinkAnalysisResponse(
                 message_id=rec.id,
                 analyzed_now=analyzed_now,
                 cached_reused=cached_reused,
                 sandbox_mode=mode,  # type: ignore[arg-type]
                 links=links,
+                ai_opinion=ai_opinion(opinion),
             )
         finally:
             if should_close:
@@ -2088,11 +2105,14 @@ class ClueHunterService:
                 self.store.add_submitter(record_id, owner_key)
             # Automatically analyze any extracted URLs/domains in sandbox mode for newly submitted messages
             # (covered by this submission's own quota charge; at most four links)
-            self._ensure_links_analyzed_for_record(
+            links, _, _ = self._ensure_links_analyzed_for_record(
                 new_record,
                 sarvam_client=None if cues_failed else client,
                 use_cache=use_disk_cache,
                 persist_to_store=not cues_failed,
+            )
+            self.store.set_scam_probability(
+                record_id, None if cues_failed else scam_probability(extracted_text, links, client)
             )
             self.invalidate_cache()
             snap = self._get_snapshot()

@@ -35,7 +35,8 @@ CREATE TABLE IF NOT EXISTS messages (
     ocr_confidence REAL,
     submitted_by_user_id TEXT,
     analysis_incomplete INTEGER NOT NULL DEFAULT 0,
-    cue_rules INTEGER NOT NULL DEFAULT 1
+    cue_rules INTEGER NOT NULL DEFAULT 1,
+    scam_probability REAL
 );
 
 -- Who may read a submission in full. Many-to-many because identical messages are deduplicated.
@@ -239,6 +240,7 @@ class ClueStore:
                     "ALTER TABLE messages ADD COLUMN analysis_incomplete INTEGER NOT NULL DEFAULT 0",
                 ),
                 ("cue_rules", "ALTER TABLE messages ADD COLUMN cue_rules INTEGER NOT NULL DEFAULT 1"),
+                ("scam_probability", "ALTER TABLE messages ADD COLUMN scam_probability REAL"),
             ]
             for col_name, ddl in migrations:
                 if col_name not in cols:
@@ -327,6 +329,10 @@ class ClueStore:
                 [(record.id, cue.type, cue.quote, cue.target) for cue in record.cues],
             )
 
+    def set_scam_probability(self, record_id: str, probability: float | None) -> None:
+        with self._connect() as conn:
+            conn.execute("UPDATE messages SET scam_probability = ? WHERE id = ?", (probability, record_id))
+
     def get_record(self, record_id: str) -> MessageRecord | None:
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM messages WHERE id = ?", (record_id,)).fetchone()
@@ -357,7 +363,7 @@ class ClueStore:
             row = conn.execute(
                 """
                 SELECT id, content_sha256, text_sha256, submission_count,
-                       created_at, last_seen_at, ocr_confidence, analysis_incomplete, cue_rules
+                       created_at, last_seen_at, ocr_confidence, analysis_incomplete, cue_rules, scam_probability
                 FROM messages WHERE id = ?
                 """,
                 (record_id,),
@@ -370,7 +376,7 @@ class ClueStore:
             rows = conn.execute(
                 """
                 SELECT id, content_sha256, text_sha256, submission_count,
-                       created_at, last_seen_at, ocr_confidence, analysis_incomplete, cue_rules
+                       created_at, last_seen_at, ocr_confidence, analysis_incomplete, cue_rules, scam_probability
                 FROM messages
                 """
             ).fetchall()

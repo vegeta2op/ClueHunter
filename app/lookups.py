@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -160,6 +161,13 @@ def is_well_known_site(domain: str) -> bool:
     return is_non_attributable_domain(host) and not _under(host, USER_CONTENT_HOSTS)
 
 
+def is_own_website(host: str) -> bool:
+    """True when the whole address belongs to one owner, not to somebody's page on a platform or a free host."""
+    host = normalize_lookup_domain(host)
+    site = registered_domain(host)
+    return host in (site, f"www.{site}") and not is_non_attributable_domain(host) and not _under(host, FREE_SITE_HOSTS)
+
+
 def is_publishable_site(site: str) -> bool:
     """False for sites that must never be called a scam: genuine and shared ones, demo addresses, and bad names."""
     try:
@@ -172,6 +180,21 @@ def is_publishable_site(site: str) -> bool:
 def is_switched_off(rdap: dict[str, Any]) -> bool:
     """True when the registry or the seller of the name has taken it off the internet."""
     return any(re.sub(r"[^a-z]", "", str(s).lower()) in _SWITCHED_OFF for s in rdap.get("status") or [])
+
+
+def _short_results(results: Any) -> list[dict[str, str]]:
+    short = []
+    for item in results if isinstance(results, list) else []:
+        if not isinstance(item, dict):
+            continue
+        try:
+            host = urlparse(str(item.get("url") or "")).hostname or ""
+        except ValueError:
+            continue
+        title, text = (" ".join(str(item.get(key) or "").split()) for key in ("title", "description"))
+        if host and (title or text):
+            short.append({"found_on": registered_domain(host), "title": title[:140], "text": text[:300]})
+    return short[:6]
 
 
 def _reports_in(results: Any, site: str) -> list[dict[str, str]]:
@@ -528,37 +551,56 @@ class LookupService:
             if own:
                 client.close()
 
-    def web_reports(self, domain: str, *, use_cache: bool = True) -> list[dict[str, str]]:
-        """Posts where people call this website a scam, found through the operator's Firecrawl account or server.
+    def web_research(self, domain: str, *, page_name: str = "", use_cache: bool = True) -> dict[str, list[dict[str, str]]]:
+        """What the web says about a website, found through the operator's Firecrawl account or server.
 
-        Only the website's name is sent. A failed search counts as "nothing found", so it can never clear or flag a site.
+        ``reports`` are posts where people call it a scam, ``mentions`` is everything found about it, and ``same_name``
+        is what turns up for the name its page uses. Only those two names are sent. A failed search counts as "nothing
+        found", so it can never clear or flag a site.
         """
+        nothing: dict[str, list[dict[str, str]]] = {"reports": [], "mentions": [], "same_name": []}
         if not self.search_url.startswith(("http://", "https://")) or not self.allow_live or not is_publishable_site(domain):
-            return []
+            return nothing
         site = registered_domain(domain)
-        cached = self._read_cache("reports", site, max_age=STATUS_MAX_AGE) if use_cache else None
+        queries = {"mentions": f'"{site}" scam'}
+        if page_name:
+            queries["same_name"] = f"{page_name} official website"
+        key = f"{site} {page_name}".strip()
+        cached = self._read_cache("research", key, max_age=STATUS_MAX_AGE) if use_cache else None
         if cached is not None:
-            return list(cached["reports"])
+            return {part: list(cached[part]) for part in nothing}
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            found = dict(zip(queries, pool.map(self._search, queries.values())))
+        results = found["mentions"]
+        research = {
+            "reports": _reports_in(results, site),
+            "mentions": _short_results(results),
+            "same_name": _short_results(found.get("same_name")),
+        }
+        if use_cache and None not in found.values():
+            self._write_cache("research", key, research)
+        return research
+
+    def _search(self, query: str) -> list[Any] | None:
+        """None when the search failed, so that a failure is never saved as "nothing found"."""
         client, own = self._get_client()
         try:
             resp = client.post(
                 f"{self.search_url}/v2/search",
-                json={"query": f'"{site}" scam', "limit": 10, "sources": ["web"]},
+                json={"query": query, "limit": 10, "sources": ["web"]},
                 headers={"Authorization": f"Bearer {self.search_key}"} if self.search_key else {},
                 timeout=SEARCH_TIMEOUT_SECONDS,
                 follow_redirects=False,
             )
             resp.raise_for_status()
-            reports = _reports_in(resp.json()["data"].get("web"), site)
+            results = resp.json()["data"].get("web")
+            return results if isinstance(results, list) else []
         except (httpx.HTTPError, ValueError, KeyError, AttributeError, TypeError) as exc:
             logger.warning("The Firecrawl search failed (%s). Check CLUEHUNTER_FIRECRAWL_URL.", type(exc).__name__)
-            return []
+            return None
         finally:
             if own:
                 client.close()
-        if use_cache:
-            self._write_cache("reports", site, {"reports": reports})
-        return reports
 
     def feed_check(self, domain_or_indicator: str) -> dict[str, Any]:
         """Ask Cloudflare whether it blocks this website as phishing or malware.

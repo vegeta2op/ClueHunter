@@ -74,6 +74,7 @@ Not being built during the 5-day hackathon: local email/password accounts, nativ
 |---|---|---|
 | Document AI, Parse (`POST /doc-ai/v1/job/parse`) | Reading screenshots | Runs as a job, so poll for the result |
 | Saaras (`saaras:v4`) | Transcribing calls | REST takes 30 seconds of audio at most, so keep clips shorter |
+| Sarvam Prism (`sarvam-prism`) | How likely a message or website is to be a scam | Returns a probability, not text. Reads 32,768 tokens at most, and ignores `criteria` on yes/no questions that have `instructions` |
 | Sarvam-105B (`sarvam-105b`) | Tactics, choosing the next lookup, summary | Reasoning tokens count toward `max_tokens`, so set it generously |
 | Sarvam Translate | Warnings in other languages | Translate the final text once, not every draft |
 | Bulbul (optional) | Spoken warning | First thing to cut |
@@ -233,7 +234,7 @@ The current list of files is in the [README](../README.md#-screenshots--reposito
 - [x] Stage 9: Demo data switch, phone header fix, "Seen before" counts, email sender checks, and "Unable to determine" for things that are not messages
 - [x] Stage 10: Separate page opener on Render, links judged by where they lead, and page content and wording that count towards the result
 - [x] Stage 11: Cloudflare's blocklist and pages built from the same scam kit (417 tests passing; results in [`docs/day3.md`](day3.md#added-later-on-27-december))
-- [x] Stage 12: Labelled demo data and a Review tab for the threat feed, switched-off and unopened websites no longer green, and an optional search for scam posts through Firecrawl (480 tests passing; details in [`docs/day4.md`](day4.md))
+- [x] Stage 12: Labelled demo data and a Review tab for the threat feed, switched-off and unopened websites no longer green, an optional search for scam posts through Firecrawl, and a second opinion from the Sarvam Prism decision model (535 tests passing; details in [`docs/day4.md`](day4.md))
 
 ### 28 December (Day 4): polish, full 40-sample live cache & 1930 report
 - [x] Label the demo data in the public threat feed, and add a Review tab where a person approves reported websites before they are published
