@@ -2,15 +2,15 @@
 
 **One scam message in. The whole campaign out.**
 
-ClueHunter is a passive scam-campaign investigation tool built in public for the **Sarvam Year-End Hackathon (25–30 December 2026, Open Initiative)**. Instead of scoring one message in isolation, it ingests Indian-language texts, screenshots, and short call recordings through one pipeline, extracts hard indicators and verbatim-quoted social-engineering tactics, runs an 8-step read-only hunt agent over passive public signals, and deterministically links related messages into campaigns with click-to-inspect evidence for every edge.
+ClueHunter is a scam-campaign investigation tool built in public for the **Sarvam Year-End Hackathon (25–30 December 2026, Open Initiative)**. Instead of scoring one message in isolation, it ingests Indian-language texts, screenshots, and short call recordings through one pipeline, extracts hard indicators and verbatim-quoted social-engineering tactics, runs an 8-step read-only hunt agent over passive public signals, and deterministically links related messages into campaigns with click-to-inspect evidence for every edge.
 
 | | |
 |---|---|
 | **Track** | Open Initiative — Sarvam Year-End Hackathon (25–30 Dec 2026) |
-| **Current stage** | **Day 3 Complete (27 Dec):** Public dual-mode Web App (**Simple View** + **Advanced View** forensic graph, Light/Dark themes), **Hybrid Sandboxed AI Link Analysis** (passive by default + opt-in isolated anti-SSRF subprocess + Sarvam-105B), **Google-only OAuth 2.0 + PKCE** sign-in, optional local **HTTP Basic Auth**, env-gated guest (`3/device`) & weekly (`15/week`) quotas, layered FastAPI backend, 40-sample live cache (`1.0000` precision / `0.8475` recall / `0.9174` F1), standard multi-arch `Dockerfile` (`155 MB`), a [security test of every endpoint](docs/day3.md#security-test-owasp-top-102025), and **417 automated tests** |
-| **Next (Days 4–5)** | Deploy standard Docker image to a public HTTPS URL & verify on mobile data, submit Sarvam Product Feedback form (`+10 pts`), record 90s demo video (`+10 pts`), feature freeze **29 Dec 8 pm IST** |
+| **Current stage** | **Live since 27 Dec (Day 3)** at [cluehunter.harshit.wiki](https://cluehunter.harshit.wiki/). Simple View gives a verdict and what to do; Advanced View shows the campaigns and the evidence. Links are checked against domain records, certificates, Cloudflare's blocklist and, where a page opener is set up, the page itself. Accuracy on the 40 demo messages: `1.0000` precision, `0.8475` recall, `0.9174` F1. **417 automated tests** and a [security test of every endpoint](docs/day3.md#security-test-owasp-top-102025) |
+| **Next (Days 4–5)** | Check the live site on phones over mobile data, submit the Sarvam Product Feedback form (`+10 pts`), record the 90s demo video (`+10 pts`), feature freeze **29 Dec 8 pm IST**, submit on 30 Dec |
 | **Docs & Logs** | [`docs/PLAN.md`](docs/PLAN.md) · [`docs/day1.md`](docs/day1.md) · [`docs/day2.md`](docs/day2.md) · [`docs/day3_plan.md`](docs/day3_plan.md) · [`docs/day3.md`](docs/day3.md) · [`docs/FUTURE_ROADMAP.md`](docs/FUTURE_ROADMAP.md) |
-| **Live demo / Video** | Local Web UI & Docker verified (`docker compose up`); public HTTPS link pending host deploy; 90s demo video scheduled for 29 Dec |
+| **Live demo / Video** | **https://cluehunter.harshit.wiki/** (3 free checks per device, more after signing in with Google); 90s demo video planned for 29 Dec |
 
 ## Dual-Mode Interface (Simple View & Advanced View)
 
@@ -27,7 +27,7 @@ Whenever a message contains a `url`, `domain`, or `apk_link` indicator, ClueHunt
 
 - **Automatic + Lazy Coverage:** Newly submitted messages (`POST /api/analyze`) analyze extracted links immediately; previously stored messages whose links have not been analyzed yet report `has_unanalyzed_links: true` and are automatically backfilled on first view via `POST /api/messages/{id}/analyze-links` (then reused from SQLite at `₹0`).
 - **Nothing skipped silently:** At most four links per message are checked, riskiest first, so a scam link cannot hide behind harmless ones. `unchecked_link_count` reports the rest, including addresses with lookalike letters that cannot be read, and the verdict is then never green.
-- **Passive Sandbox Mode (Default — zero direct contact with scammer servers):** Runs static URL deception checks (URL shorteners like `bit.ly`, direct `.apk`/executable downloads, punycode/IDN homographs, Indian bank/UPI/govt impersonation against an official root allowlist, suspicious TLDs, victim-tracking query params), passive RDAP domain age + registrar, passive Certificate Transparency (`crt.sh`) shared-SAN inspection, local feeds, and passive `urlscan.io` public index search.
+- **Passive Sandbox Mode (Default — zero direct contact with scammer servers):** Runs static URL deception checks (URL shorteners like `bit.ly`, direct `.apk`/executable downloads, punycode/IDN homographs, Indian bank/UPI/govt impersonation against an official root allowlist, suspicious TLDs, victim-tracking query params), passive RDAP domain age + registrar, passive Certificate Transparency (`crt.sh`) shared-SAN inspection, Cloudflare's blocklist (below), and passive `urlscan.io` public index search.
 - **Opt-In Isolated Active Subprocess (`CLUEHUNTER_ACTIVE_SANDBOX=1` for self-hosted servers):** Spawns `python -I -m app.sandbox_worker` with stripped environment variables (zero API keys, zero DB paths), Linux `RLIMIT_AS` (256 MiB) / `RLIMIT_CPU` (5s) / `RLIMIT_FSIZE` (0 bytes, no disk writes), DNS-pinned anti-SSRF validation on every hop (blocks private, loopback, Docker, CGNAT, and `169.254.169.254` cloud-metadata IPs), no JS, no cookies, no binary/APK downloads (128 KB HTML cap), and optional `CLUEHUNTER_SANDBOX_PROXY` egress routing. Unwraps shorteners like `bit.ly`, extracts sanitized `<title>` and OTP/UPI/password/card form signals, and runs passive RDAP/CT on the real destination domain.
 - **Separate Page Opener (`CLUEHUNTER_OPENER_URL`, recommended for public sites):** The same page rules, run on another machine ([`opener/server.py`](opener/server.py)) that has no database and no API keys. The scammer's server sees that machine's address, not yours. ClueHunter never waits for a sleeping opener and never falls back to opening the page itself. The check continues without it, and a short link is checked again the next time its result is viewed. See [Run the page opener on Render](#run-the-page-opener-on-render).
 - **Judged by where it leads:** A link's result is about the last stop that is neither a shortener nor a known genuine site. A scam page that sends checkers on to the real bank, or hides behind `google.com/url?q=...`, is still flagged.
@@ -57,10 +57,11 @@ Whenever a message contains a `url`, `domain`, or `apk_link` indicator, ClueHunt
                    VirusTotal-style 2-tier SHA-256 dedup         [WORKING]
              |
     2. EXTRACT     Indic-aware regex + Sarvam-105B verbatim cues [WORKING]
+                   Link checks + optional separate page opener   [WORKING]
                    SQLite WAL store (bulk queries, zero N+1)     [WORKING]
              |
     3. HUNT        8-step read-only Sarvam-105B agent + SSE      [WORKING]
-                   Passive RDAP (rdap.org) & CT (crt.sh)         [WORKING]
+                   Passive RDAP, CT (crt.sh) & Cloudflare DNS    [WORKING]
              |
     4. LINK        Deterministic Python rules + eval/score.py    [WORKING]
              |
@@ -166,6 +167,7 @@ pytest -v
 | Variable | Default | Purpose |
 |---|---|---|
 | `SARVAM_API_KEY` | *(empty)* | Server Sarvam key sent in `api-subscription-key` (never sent to browser) |
+| `SARVAM_BASE_URL` | `https://api.sarvam.ai` | Address of the Sarvam API |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | *(empty)* | Enables Google-only OAuth 2.0 + PKCE sign-in (`/api/auth/google/callback`) |
 | `GOOGLE_REDIRECT_URI` | *(auto-derived)* | Optional explicit Google OAuth callback URL behind a reverse proxy |
 | `CLUEHUNTER_GUEST_DEVICE_QUOTA` | *(unset = unlimited)* | Set (e.g. `3`) to cap guest checks per `IP + Device ID` before prompting Google Sign-In |
@@ -180,14 +182,43 @@ pytest -v
 | `CLUEHUNTER_OPENER_TOKEN` | *(empty)* | Password shared with the page opener, at least 32 characters. Without it the opener stays off |
 | `URLSCAN_API_KEY` | *(empty)* | Optional `urlscan.io` key for higher-rate passive public index searches |
 | `CLUEHUNTER_UPLOAD_PASSCODE` | *(empty)* | Optional passcode unlocking server-funded uploads alongside Google Sign-In & BYOK |
+| `CLUEHUNTER_SESSION_TTL_DAYS` | `14` | Days a Google sign-in lasts (1 to 90) |
 | `CLUEHUNTER_COOKIE_SECURE` | `0` *(auto on HTTPS)* | Force `Secure` attribute on session & device cookies |
 | `CLUEHUNTER_TEST_MODE` | `1` (web) / `0` (CLI) | Accepts synthetic `+91 00000 00XXX` phones |
 | `CLUEHUNTER_DB_PATH` | `cluehunter.db` | SQLite WAL database path |
 | `CLUEHUNTER_CACHE_DIR` | `.cache/sarvam` | SHA-256 disk cache for server Sarvam calls on demo data (user submissions and BYOK never write to it) |
+| `CLUEHUNTER_LOOKUP_CACHE_DIR` | `.cache/lookups` | Saved domain and certificate lookups |
 | `CLUEHUNTER_FEED_INCLUDE_USER_REPORTS` | `0` | Publish indicators from unreviewed user reports in the public STIX feed. Off by default because two submissions naming an innocent website would be enough to list it |
 | `CLUEHUNTER_TRUST_PROXY_HEADERS` | `1` | Read the client IP from `X-Forwarded-For`, but only when the connection comes from a private address (PaaS or local proxy) |
 | `CLUEHUNTER_TRUSTED_PROXY_HOPS` | *(unset)* | Number of proxies in front of the app. Needed only when the proxy connects from a public address, e.g. Cloudflare |
 | `CLUEHUNTER_CORS_ORIGINS` | *(empty)* | Comma-separated CORS allowlist (strict same-origin when unset) |
+| `CLUEHUNTER_LOG_LEVEL` / `CLUEHUNTER_JSON_LOGS` | `INFO` / `1` | How much is logged, and whether as JSON or plain text |
+
+### Host it on Dokploy
+
+The live site runs on [Dokploy](https://dokploy.com). Menu names can differ between versions.
+
+1. Create an **Application** from this repository: branch `main`, builder **Dockerfile**. Avoid the Compose option, because `docker-compose.yml` also opens port 8000 without HTTPS.
+2. Before the first deploy, add a **Volume Mount** at `/var/lib/cluehunter`. The database and saved lookups live there and survive a redeploy. A bind mount owned by root fails, because the app does not run as root.
+3. Add the settings below. Leave out `CLUEHUNTER_DB_PATH` and the cache folders, since the image already points them at the volume.
+4. Add your domain with container port `8000` and HTTPS. In Google Cloud Console, allow the same redirect address and publish the consent screen.
+5. Keep one replica and set the update order to **Stop first**, so two copies never use the database at once.
+6. Deploy, then open `https://your-domain.com/ready`. It should show `"status":"ready"`.
+
+```env
+SARVAM_API_KEY=your-key
+GOOGLE_CLIENT_ID=your-id
+GOOGLE_CLIENT_SECRET=your-secret
+GOOGLE_REDIRECT_URI=https://your-domain.com/api/auth/google/callback
+CLUEHUNTER_COOKIE_SECURE=1
+CLUEHUNTER_GUEST_DEVICE_QUOTA=3
+CLUEHUNTER_GUEST_IP_CAP=50
+CLUEHUNTER_USER_WEEKLY_QUOTA=15
+CLUEHUNTER_RATE_LIMIT_MAX=15
+CLUEHUNTER_DAILY_SERVER_CAP=100
+```
+
+`CLUEHUNTER_GUEST_IP_CAP` is higher than its default of 6 because Indian mobile networks put many people behind one address. If Cloudflare manages the domain, set its record to **DNS only**: with Cloudflare's proxy on, many visitors can look like one address and share the same limits.
 
 ### Run the page opener on Render
 
@@ -240,6 +271,7 @@ ClueHunter/
 ├── docs/
 │   ├── PLAN.md               # Hackathon build plan
 │   ├── day1.md / day2.md / day3.md / day3_plan.md
+│   ├── superpowers/          # Design notes and plan for the UI redesign
 │   └── FUTURE_ROADMAP.md     # Post-hackathon mobile app, Rust Rune desktop, ecosystem intel sharing
 ├── app/
 │   ├── main.py               # FastAPI transport, OpenAPI, middleware, ETag/GZip, SSE, error envelopes
@@ -290,4 +322,4 @@ ClueHunter/
 - **Pages built by JavaScript stay unread:** The opener never runs a page's code, so it can only report that such a page is blank.
 - **Synthetic evaluation set:** All 40 bundled records (`S-001`..`S-040`) are synthetic data with `.example` domains and `+91 00000 00XXX` numbers. Real-world precision/recall on consented live user reports is not yet measured.
 - **ASR repeated-zero drift:** Live Saaras v4 clips passed 3/3 on `priya` voices and drifted on 3/3 `shubh` clips (`S-018`, `S-023`, `S-035`), preserved honestly in the published recall score (`0.8475`).
-- **Tracks campaigns, not people; passive by default:** ClueHunter never visits scam links in default passive mode, never runs APKs, and never attributes identity. Optional active redirect/HTML inspection requires explicit server opt-in (`CLUEHUNTER_ACTIVE_SANDBOX=1`) and runs inside a no-JS, anti-SSRF isolated subprocess. Report real cyber fraud in India to **1930** or **[cybercrime.gov.in](https://cybercrime.gov.in/)**.
+- **Tracks campaigns, not people; passive by default:** By default ClueHunter never visits scam links. A server owner can turn page opening on, either on a separate machine (`CLUEHUNTER_OPENER_URL`) or in an isolated process on the same server (`CLUEHUNTER_ACTIVE_SANDBOX=1`). Neither runs a page's code. ClueHunter never runs APKs and never attributes identity. Report real cyber fraud in India to **1930** or **[cybercrime.gov.in](https://cybercrime.gov.in/)**.

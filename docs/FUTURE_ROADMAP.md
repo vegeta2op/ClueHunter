@@ -55,11 +55,11 @@ Scam reports contain sensitive victim and mule data, so enterprise controls focu
 |---|---|---|
 | **Storage** | Single SQLite file + local `.cache/sarvam/` | PostgreSQL (RLS + `pgvector`) + Redis cache + encrypted object store |
 | **Execution** | Synchronous FastAPI + CLI | Async worker queue for high-volume Document AI / Saaras batch jobs |
-| **Passive Lookups** | Cached RDAP + CT logs + optional phishing feed | Continuous passive watchers for RDAP, CT logs, CERT-In, Chakshu, OpenPhish/PhishTank |
+| **Passive Lookups** | Cached RDAP + CT logs + Cloudflare's blocklist | Continuous passive watchers for RDAP, CT logs, CERT-In, Chakshu, OpenPhish/PhishTank |
 | **Ingestion** | Preloaded samples + passcode-gated upload | Customer-support webhooks (Zendesk/Freshdesk), fraud-desk Slack/Teams intake, consented WhatsApp Business reporting |
 | **Observability** | Saved JSON hunt traces | OpenTelemetry tracing, per-tenant Sarvam token/cost metering, precision/recall drift dashboards on verified analyst feedback |
 
-All integrations preserve ClueHunter's non-negotiable safety boundary: **passive lookups only** (never visit scam URLs, probe servers, or run APKs) and **campaigns, not individuals** (identifiers remain campaign evidence, never attribution of a person).
+All integrations preserve ClueHunter's non-negotiable safety boundary: **passive lookups by default** (scam pages are opened only by an isolated opener that runs no page code; never probe servers or run APKs) and **campaigns, not individuals** (identifiers remain campaign evidence, never attribution of a person).
 
 ## 5. Native BYOK Desktop Builds (Rune)
 

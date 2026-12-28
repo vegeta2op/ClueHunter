@@ -1,6 +1,6 @@
 # Day 3 Progress Log — 27 December 2026
 
-Day 3 shipped the public, mobile-friendly ClueHunter web application, hardened the backend into a layered service architecture, ran the full 40-sample live extraction and latency benchmarks, and verified standard Docker packaging locally.
+Day 3 shipped the public, mobile-friendly ClueHunter web application, hardened the backend into a layered service architecture, ran the full 40-sample live extraction and latency benchmarks, and put the site online. The evening's additions are listed under [Added Later on 27 December](#added-later-on-27-december).
 
 ## Summary of What Shipped
 
@@ -13,7 +13,7 @@ Day 3 shipped the public, mobile-friendly ClueHunter web application, hardened t
 | Dual-Mode Web UI (`tasteskill.dev`) | [`web/index.html`](../web/index.html), [`web/styles.css`](../web/styles.css), [`web/app.js`](../web/app.js), [`web/theme.js`](../web/theme.js), [`web/fonts.css`](../web/fonts.css) | **Simple View:** one box for text, screenshot or recording; the answer replaces it with a red, amber or green verdict, what to do, the exact words that gave it away, the link check, and warnings in 10 languages. **Advanced View:** named campaigns beside a Cytoscape `3.30.4` graph that opens one campaign at a time, live hunt, link checker, STIX 2.1 feed and accuracy results. Bundled Anek typeface for nine Indian scripts, light by default with a dark toggle, strict `script-src 'self'` CSP, zero `innerHTML`. Checked in a real browser on 108 screens (12 size and theme combinations): no overflow, text under 14px, control under 44px or low contrast |
 | Hybrid Sandboxed Link Analysis | [`app/link_sandbox.py`](../app/link_sandbox.py), [`app/sandbox_worker.py`](../app/sandbox_worker.py), [`app/storage.py`](../app/storage.py) | Auto-runs on new uploads (`POST /api/analyze`) and lazily backfills unanalyzed old links (`POST /api/messages/{id}/analyze-links`), cached in SQLite (`link_analyses`). Passive sandbox + Sarvam-105B AI by default (static deception checks, RDAP age, `crt.sh`, passive `urlscan.io` search, deterministic risk floor blocking prompt-injection downgrades); opt-in `CLUEHUNTER_ACTIVE_SANDBOX=1` runs `python -I -m app.sandbox_worker` with stripped env, Linux `RLIMIT`s, DNS-pinned anti-SSRF, no JS/cookies/APK download, and optional `CLUEHUNTER_SANDBOX_PROXY` |
 | Standard Docker | [`Dockerfile`](../Dockerfile), [`.dockerignore`](../.dockerignore), [`docker-compose.yml`](../docker-compose.yml) | `155 MB` `python:3.12-slim` image, ~`45 MiB` live RAM, non-root `appuser` (`uid=999`), `data/answer_key.json` & `.env` physically excluded, live container E2E checks passing |
-| Automated Tests | [`tests/test_stage1_day3.py`](../tests/test_stage1_day3.py), [`tests/test_api.py`](../tests/test_api.py), [`tests/test_backend_hardening.py`](../tests/test_backend_hardening.py), [`tests/test_auth_and_quotas.py`](../tests/test_auth_and_quotas.py), [`tests/test_link_sandbox.py`](../tests/test_link_sandbox.py), [`tests/test_audit_fixes.py`](../tests/test_audit_fixes.py), [`tests/test_web_ui.py`](../tests/test_web_ui.py), [`tests/test_security_hardening.py`](../tests/test_security_hardening.py) | **254/254 tests passing** (with `tests/conftest.py` isolating unit tests from local `.env` auth/quota vars) |
+| Automated Tests | [`tests/test_stage1_day3.py`](../tests/test_stage1_day3.py), [`tests/test_api.py`](../tests/test_api.py), [`tests/test_backend_hardening.py`](../tests/test_backend_hardening.py), [`tests/test_auth_and_quotas.py`](../tests/test_auth_and_quotas.py), [`tests/test_link_sandbox.py`](../tests/test_link_sandbox.py), [`tests/test_audit_fixes.py`](../tests/test_audit_fixes.py), [`tests/test_web_ui.py`](../tests/test_web_ui.py), [`tests/test_security_hardening.py`](../tests/test_security_hardening.py) | **254/254 tests passing** after the security test, **417/417** by the end of the day (with `tests/conftest.py` isolating unit tests from local `.env` auth/quota vars) |
 
 ---
 
@@ -123,6 +123,29 @@ Reading or deleting another person's message, session reuse after logout or expi
 
 ---
 
+## Added Later on 27 December
+
+These came after the security test above and were not part of it. All but the phone header, a styling fix, have automated tests, and the 40-sample scores did not change.
+
+| Added | What it does | Checked |
+|---|---|---|
+| Demo data switch (`6bc2d95`) | Advanced View can hide the 40 built-in messages. On by default, remembered per browser | Real browser, phone to desktop sizes |
+| Phone header (`1ff2cd1`) | The account, theme and checks-left items no longer overlap | 32 widths from 320 to 1920px |
+| Seen before (`b1d605a`) | Says how many other people sent the same or a nearly identical message. Counts only, and never part of the verdict | Real browser as several different people |
+| Emails (`b1d605a`) | Warns when a sender uses a known organisation's name from an unrelated address, and lists the links behind buttons | Automated tests |
+| Not a message (`b1d605a`, `3f9765c`) | Greetings, recipes, code and photos without text get "Unable to determine" and are not stored | 20 of 20 test texts sorted correctly by the live AI. Photos and recordings only with a stand-in AI |
+| Page opener (`136bdd8`) | A separate machine without a database or API keys follows redirects and reads the page | Real app and opener together, in a container limited to 0.1 CPU and 512 MB: 3 to 8 seconds per link |
+| Judged by where it leads (`136bdd8`) | Scam links wrapped in `google.com/url?q=...` were called low risk. The last real stop now counts | Automated tests |
+| Better detection (`3f9765c`) | Clear scams turn red without a link or a known campaign, and the page's text, forms and name count | 24 messages set aside while tuning, each checked twice: scams red 22 of 24 times (before: 4), genuine ones without a warning 24 of 24 (before: 14) |
+| Cloudflare's blocklist (`d11c70f`) | A website Cloudflare blocks as phishing or malware turns red | Blocked 62 of 75 phishing sites that were online, 10 of 21 with Indian-looking names, and 0 of 19 genuine ones |
+| Copied scam pages (`d11c70f`) | Says when a page is built like one on another website, and flags pages that report to a Telegram bot | Public research set: 102 of 1,735 phishing pages matched a copy and no genuine page did (PDF viewer pages left out). Telegram: 30 of 3,974 phishing pages, 0 of 4,896 genuine |
+
+**False alarms fixed on the way:** ClueHunter's own website was flagged for its login box, and `zerodha.com` because its own subdomains were counted as other websites.
+
+**What these cannot do:** see [Known Limitations](../README.md#known-limitations--safety). In short, the wording test is small, new Indian scam sites are often missing from Cloudflare's list, only about 30% of phishing pages have enough form fields to compare, and pages built by JavaScript stay unread.
+
+---
+
 ## Sarvam Product Feedback Notes (Ready for Day 4 Form)
 
 1. **`sarvam-105b` reasoning budget:** At `reasoning_effort="low"`, structured JSON extraction spends ~95% of completion tokens on `reasoning_tokens` (`2,600` of `2,746` avg), slowing responses from `0.28s` to `5.08s` and risking truncation unless `max_tokens >= 4096` or `reasoning_effort="none"` is documented clearly for JSON/tool-calling workloads.
@@ -132,9 +155,8 @@ Reading or deleting another person's message, session reuse after logout or expi
 
 ---
 
-## Remaining Manual Step (External Hosting & Real-Phone QA)
+## Going Live
 
-Local Docker verification passed again after the security fixes (`155 MB` image, ~`45 MiB` RAM, `13/13` pages and API routes, same 92 demo links). To get a public HTTPS URL for the hackathon dashboard (`Live link +10`, `Building +20`):
+The site went live on 27 December at **https://cluehunter.harshit.wiki/**. It runs the standard `Dockerfile` on Dokploy with a volume at `/var/lib/cluehunter`, so messages and accounts survive a redeploy. The page opener is a separate service with its own Render Blueprint ([`render.yaml`](../render.yaml)). Steps for both are in the README: [Dokploy](../README.md#host-it-on-dokploy) and [Render](../README.md#run-the-page-opener-on-render).
 
-1. Deploy the standard `Dockerfile` on Render, Railway, Fly.io, or a VPS with host environment variables: `SARVAM_API_KEY`, `CLUEHUNTER_TEST_MODE=1`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and (for public abuse protection) `CLUEHUNTER_GUEST_DEVICE_QUOTA=3`, `CLUEHUNTER_USER_WEEKLY_QUOTA=15`, `CLUEHUNTER_RATE_LIMIT_MAX=15`, `CLUEHUNTER_DAILY_SERVER_CAP=100`.
-2. Open the public HTTPS URL on a phone over mobile data in a private window and verify the guided `S-001` hunt, `S-010` prompt-injection defense, 10-language Bulbul audio, `<canvas>` upload compression, and VirusTotal SHA-256 pre-check.
+Still to do: open the site on a phone over mobile data in a private window and go through the guided `S-001` hunt, the `S-010` prompt injection, the spoken warnings, and sending the same screenshot twice.

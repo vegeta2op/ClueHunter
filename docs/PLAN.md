@@ -23,7 +23,7 @@ It is done when:
 - [x] The planted campaigns are found, and precision and recall are measured against an answer key
 - [x] Every link between two messages can be clicked to see its evidence
 - [x] A message containing a prompt injection fails to change the agent's behaviour
-- [ ] A live URL works on someone else's phone *(standard Docker verified locally; public HTTPS deploy next)*
+- [ ] A live URL works on someone else's phone *(live at https://cluehunter.harshit.wiki/; still to be tried on another person's phone)*
 
 ## 2. Scope
 
@@ -34,10 +34,10 @@ It is done when:
 | Messages people submit | Names or addresses of number or domain owners |
 | Domain registration dates and registrar | Caller-ID lookups |
 | Certificate transparency logs | Social media profiles |
-| Public phishing and malware feeds | Leaked databases |
+| Public phishing and malware blocklists | Leaked databases |
 | Official scam advisories | Predicting who might become a scammer |
 
-**Lookups are passive only.** ClueHunter never opens a scam link, contacts a scammer, probes their server or runs an APK.
+**Lookups are passive by default.** ClueHunter never contacts a scammer, probes their server or runs an APK. *(Changed on 27 Dec: a server owner can turn on a page opener. It reads the page a link leads to without running its code, best on a separate machine that has no database and no API keys.)*
 
 Not being built during the 5-day hackathon: local email/password accounts, native mobile app, WhatsApp bot, real-time call monitoring, model training. *(The hackathon ships a public, mobile-friendly dual-mode **Simple & Advanced web app** with **Google-only OAuth 2.0 + PKCE** sign-in and optional env-gated guest/weekly quotas; native mobile and Rust Rune desktop builds are planned post-hackathon in [`docs/FUTURE_ROADMAP.md`](FUTURE_ROADMAP.md).)*
 
@@ -66,7 +66,7 @@ Not being built during the 5-day hackathon: local email/password accounts, nativ
 | Backend | Python, FastAPI, Pydantic | Fast to write, validates model output |
 | Storage | SQLite | One file, no setup |
 | Frontend | One HTML page with Cytoscape.js | The graph is the demo, so skip the framework |
-| Hosting | Standard Docker (`Dockerfile`) | Runs anywhere via `docker build` / `docker run` (no vendor lock-in) |
+| Hosting | Standard Docker (`Dockerfile`), live on Dokploy. Page opener on Render | Runs anywhere via `docker build` / `docker run` (no vendor lock-in) |
 
 ### Sarvam products
 
@@ -190,6 +190,7 @@ Scam text is hostile input. Treat it that way.
 |---|---|
 | Prompt injection in a message | Message text is passed as marked data, tools are read-only, and code makes the linking decision |
 | Agent tricked into looking up something else | Lookup arguments must match an indicator already extracted |
+| Hostile web pages | Opened only if the owner turns it on, without running their code, with private addresses blocked |
 | Script injection in the web page | Escape all message text and show links as plain text, never clickable |
 | Leaked API key | `.env` only, ignored by git before the first commit, never sent to the browser |
 | Strangers burning your credits | Public demo runs saved samples. Uploads have size limits, plus per-device, weekly, per-IP and daily limits that must be set before going public |
@@ -202,29 +203,7 @@ Scam text is hostile input. Treat it that way.
 
 ## 9. Repo layout
 
-```
-cluehunter/
-├── README.md
-├── PLAN.md
-├── .env.example
-├── .gitignore
-├── Dockerfile
-├── app/
-│   ├── main.py          # API and page
-│   ├── sarvam.py        # all Sarvam calls, with cache
-│   ├── extract.py       # regex and cues
-│   ├── lookups.py       # RDAP, certificates, fixtures
-│   ├── agent.py         # hunt loop
-│   ├── link.py          # linking rules
-│   └── report.py        # masking, summary, translation
-├── web/index.html
-├── data/
-│   ├── samples/
-│   ├── fixtures/
-│   └── answer_key.json
-├── eval/score.py
-└── tests/
-```
+The current list of files is in the [README](../README.md#screenshots--repository-layout).
 
 ## 10. Schedule *(Accelerated 26 Dec)*
 
@@ -242,15 +221,18 @@ cluehunter/
 - [x] Build passive lookups (`app/lookups.py`: fixtures + live cached RDAP & `crt.sh`), deterministic campaign linking (`app/link.py`), and `eval/score.py` with exact-match baseline
 - [x] Build 8-step read-only Hunt Agent (`app/agent.py`) with strict argument allowlist, trace, and prompt-injection defense
 
-### 27 December (Day 3): make it visible & live (Public Web App — detailed spec in [`docs/day3_plan.md`](day3_plan.md)) — BUILT & DOCKER-VERIFIED
+### 27 December (Day 3): make it visible & live (Public Web App — detailed spec in [`docs/day3_plan.md`](day3_plan.md)) — BUILT & LIVE
 - [x] Stage 1: Add `python-multipart` + `mutagen`, SQLite WAL + 2-tier `SHA-256` dedup, pooled `httpx`, adaptive Doc AI polling, full 40-sample live cache (`data/demo_records.json`, `data/eval_summary.json`), and latency/compression benchmark
 - [x] Stage 2: Build layered FastAPI backend (`app/config.py`, `app/schemas.py`, `app/security.py`, `app/stix.py`, `app/service.py`, `app/main.py` — SSE hunt streaming, `/api/check-hash/{sha256}`, passcode/BYOK upload, magic-byte validation, 10-lang warnings + Bulbul audio, `/api/feed/stix.json`, `/ready`, `/api/metrics`, `ETag`/`GZip`) + `tests/test_api.py` + `tests/test_backend_hardening.py`
 - [x] Stage 3: Build `web/index.html`, `web/styles.css`, `web/app.js` + vendored `cytoscape.min.js` (guided story bar, mobile-tap evidence list, side-by-side OCR/audio inspector, SSE Hunt Trace player, client-side `<canvas>` JPEG `0.82` compression + SHA-256 pre-check)
-- [x] Stage 4 (local): Package standard multi-arch `Dockerfile` + `.dockerignore` + `docker-compose.yml` (`155 MB`, ~`45 MiB` RAM, non-root `appuser`, `14/14` live container checks passing); *pending: deploy to public HTTPS host & verify on mobile data*
+- [x] Stage 4: Package standard multi-arch `Dockerfile` + `.dockerignore` + `docker-compose.yml` (`155 MB`, ~`45 MiB` RAM, non-root `appuser`, `14/14` live container checks passing) and put it online at https://cluehunter.harshit.wiki/ with storage that survives a redeploy; *still to do: check on mobile data*
 - [x] Stage 5: Add Google-only OAuth 2.0 + PKCE sign-in (`app/auth.py`), env-gated quotas (`CLUEHUNTER_GUEST_DEVICE_QUOTA=3`, `CLUEHUNTER_USER_WEEKLY_QUOTA=15`; unlimited when unset), dual **Simple & Advanced** views following `tasteskill.dev` principles (Light/Dark themes, `100dvh`, zero `#000000`), low-clarity OCR badge, live passive domain lookup box, printable masked 1930 card, write `docs/day3.md`, update `README.md`
 - [x] Stage 6: Full audit of front end, back end and database, with fixes for false all-clears, private data exposure, quota bypasses and feed poisoning
 - [x] Stage 7: Redesign both views (verdict first on phones, one campaign at a time in the graph, bundled Indic typeface); design notes in [`docs/superpowers/`](superpowers/)
 - [x] Stage 8: Attack every endpoint against the OWASP Top 10:2025, fix what was real, and retest (254 tests passing; results in [`docs/day3.md`](day3.md#security-test-owasp-top-102025))
+- [x] Stage 9: Demo data switch, phone header fix, "Seen before" counts, email sender checks, and "Unable to determine" for things that are not messages
+- [x] Stage 10: Separate page opener on Render, links judged by where they lead, and page content and wording that count towards the result
+- [x] Stage 11: Cloudflare's blocklist and pages built from the same scam kit (417 tests passing; results in [`docs/day3.md`](day3.md#added-later-on-27-december))
 
 ### 28 December (Day 4): polish, full 40-sample live cache & 1930 report
 - [x] Run full 40-sample live extraction pass and bundle pre-computed demo cache so public visitors spend ₹0 in Sarvam credits *(done on Day 3)*
@@ -280,8 +262,8 @@ cluehunter/
 The leaderboard is 10% of the final score, and judges' review is 90%. Build for the judges and collect the easy points on the way.
 
 - [ ] Commit every day to the public repo
-- [ ] Use several Sarvam products, visibly, in the code
-- [ ] Send the first update early, because it breaks ties
+- [x] Use several Sarvam products, visibly, in the code
+- [x] Send the first update early, because it breaks ties
 - [ ] Submit the product feedback form (+10, counted once)
 - [ ] Post progress tagging @SarvamAI and @SarvamForDevs with #SarvamYearEndHackathon
 - [ ] Provide a live link, demo and README, and support several languages
