@@ -118,7 +118,7 @@ def test_translate_and_bulbul_tts_caching(tmp_path: Path) -> None:
             )
         if request.url.path == "/text-to-speech":
             assert body["language_code"] == "od-IN"
-            assert body["model"] == "bulbul:v3"
+            assert body["model"] == "bulbul:v4-flash" and body["speaker"] == "ipsita_or_customer"
             return httpx.Response(200, json={"request_id": "req-tts-1", "audios": [wav_b64]})
         raise AssertionError(f"Unexpected endpoint: {request.url.path}")
 

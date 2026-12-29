@@ -100,7 +100,7 @@ Whenever a message contains a `url`, `domain`, or `apk_link` indicator, ClueHunt
     4. LINK        Deterministic Python rules + eval/score.py    [WORKING]
              |
     5. REPORT      Public masking, XSS defense, 10-lang warnings [WORKING]
-                   Bulbul v3 audio, 1930 print card, STIX 2.1    [WORKING]
+                   Bulbul v4 audio, 1930 print card, STIX 2.1    [WORKING]
                    Mobile-friendly Cytoscape.js Web UI & Docker  [WORKING]
 ```
 
@@ -110,18 +110,18 @@ Whenever a message contains a `url`, `domain`, or `apk_link` indicator, ClueHunt
 
 Every Sarvam API call in [`app/sarvam.py`](app/sarvam.py) reuses a keep-alive `httpx.Client` pool and disk-caches responses by SHA-256 hash under `.cache/sarvam/` (gitignored), except BYOK (`X-Sarvam-Api-Key`) requests which stay strictly in memory (`use_cache=False`).
 
-| Product | Exact REST Endpoints & Parameters | Code Location | Live Verification (25–28 Dec) |
+| Product | Exact REST Endpoints & Parameters | Code Location | Live Verification (25–29 Dec) |
 |---|---|---|---|
 | **Document AI (Parse)** | `POST /doc-ai/v1/job/parse`, adaptive polling (`0.5s -> 1.5s`), reads `/results`, falls back to `/download-url` ZIP | [`SarvamClient.parse_document`](app/sarvam.py) | Parsed all 12 synthetic screenshots across 8 Indian scripts + compression curve (`1.49s–1.99s` live) |
 | **Saaras v4 (STT)** | `POST /speech-to-text` (`model="saaras:v4"`, `mode="transcribe"`, pure-Python `mutagen` `<= 30s` guard) | [`SarvamClient.transcribe_audio`](app/sarvam.py) | Transcribed all 6 call clips (`hi-IN`, `ta-IN`, `od-IN`, `en-IN`) + WAV/MP3/Opus codec curve (`0.26s` Opus) |
 | **Sarvam-105B** | `POST /v2/chat/completions` (`model="sarvam-105b"`, `reasoning_effort="none"` for the agent and links, `"low"` for reading messages, about 4 s) | [`SarvamClient.chat_completion`](app/sarvam.py), [`extract_cues`](app/extract.py), [`run_hunt`](app/agent.py) | Verified live on all 40 cue extractions + 4 hero hunts (`S-001`, `S-010`, `S-024`, `S-028` in `1.95s–3.29s`) |
 | **Sarvam Prism** | `POST /v2/systemone` (`model="sarvam-prism"`, one yes/no question each for the message and its websites, about 0.1 s) | [`SarvamClient.decide`](app/sarvam.py), [`app/decide.py`](app/decide.py) | Checked live on 84 messages and 94 websites: no scam came out green ([details](docs/day4.md#does-the-decision-model-help)) |
 | **Sarvam Translate** | `POST /translate` (`model="sarvam-translate:v1"`, `mode="formal"`, all 10 Indian languages) | [`SarvamClient.translate_text`](app/sarvam.py), [`translate_campaign_warning`](app/report.py) | Pre-translated `CH-001` live across all 10 Indian languages (`1.24s–2.50s` each) into [`data/demo_warnings.json`](data/demo_warnings.json) |
-| **Bulbul v3 (TTS)** | `POST /text-to-speech` (`model="bulbul:v3"`, `output_audio_codec="wav"`, `speech_sample_rate=16000`) | [`SarvamClient.synthesize_speech`](app/sarvam.py), [`generate_spoken_warning`](app/report.py) | Synthesized synthetic call clips and on-demand spoken warnings via `POST /api/report/speak` |
+| **Bulbul v4 Flash (TTS)** | `POST /text-to-speech` (`model="bulbul:v4-flash"`, a voice made for each language, `output_audio_codec="wav"`, `speech_sample_rate=16000`) | [`SarvamClient.synthesize_speech`](app/sarvam.py), [`generate_spoken_warning`](app/report.py) | Speaks warnings on demand via `POST /api/report/speak`. All 11 voices read the 1930 helpline sentence, and Saaras v4 transcribed it back. The six demo call clips were made earlier with Bulbul v3 |
 
 ## 🗣 Supported Indian Languages (10 Indian Languages + Indian English)
 
-Defined in [`app/languages.py`](app/languages.py) (with 25+ alias normalizations including `or-IN -> od-IN` and offline Unicode script detection) and active across extraction, the web UI filters, 10-language warnings, and Bulbul v3 speech:
+Defined in [`app/languages.py`](app/languages.py) (with 25+ alias normalizations including `or-IN -> od-IN` and offline Unicode script detection) and active across extraction, the web UI filters, 10-language warnings, and Bulbul v4 speech:
 
 | Code | Language | Script | Samples in `data/samples/` |
 |---|---|---|---|
@@ -314,7 +314,7 @@ In a test on 28 December 2026 this setup found Reddit and Quora posts, but misse
 - **Account (Google-Only):** `GET /api/auth/me`, `GET /api/auth/google/start`, `GET /api/auth/google/callback`, `POST /api/auth/logout`, `PATCH /api/auth/preferences` (`simple` | `advanced`), `GET /api/auth/history`.
 - **Investigation:** `GET /api/overview`, `GET /api/graph` (filtered, `GZip`, `ETag`/`304`), `GET /api/messages/{id}` (text only for its submitter), `DELETE /api/messages/{id}` (submitter only), `POST /api/messages/{id}/analyze-links` (lazy sandbox backfill cached in SQLite), `GET /api/check-hash/{sha256}` (VirusTotal zero-byte pre-check `<5ms`).
 - **Hunt Agent:** `POST /api/hunt`, `GET /api/hunt/stream?seed=S-001` (Server-Sent Events replay/live stream).
-- **Reports & Threat Intel:** `POST /api/report/warning` (10 Indian languages + masked `1930` packet), `POST /api/report/speak` (`Bulbul v3` `audio/wav`), `GET /api/feed/stix.json` (STIX 2.1 `TLP:CLEAR`, labelled demo campaigns and reviewed websites, zero PII, `ETag`/`304`), `GET` and `POST /api/review/sites` and `POST /api/review/sites/check` (reviewer only), `POST /api/links/analyze` (hybrid sandbox + Sarvam-105B URL/domain check), `POST /api/lookup/passive` (SSRF-validated live RDAP + `crt.sh`).
+- **Reports & Threat Intel:** `POST /api/report/warning` (10 Indian languages + masked `1930` packet), `POST /api/report/speak` (`Bulbul v4 Flash` `audio/wav`), `GET /api/feed/stix.json` (STIX 2.1 `TLP:CLEAR`, labelled demo campaigns and reviewed websites, zero PII, `ETag`/`304`), `GET` and `POST /api/review/sites` and `POST /api/review/sites/check` (reviewer only), `POST /api/links/analyze` (hybrid sandbox + Sarvam-105B URL/domain check), `POST /api/lookup/passive` (SSRF-validated live RDAP + `crt.sh`).
 - **Live Ingestion:** `POST /api/analyze` (consent-gated, Guest device check / Google session / Passcode / memory-only BYOK, magic-byte check, 2-tier `SHA-256` dedup, temp-dir deletion in `finally`).
 
 ### CLI Commands

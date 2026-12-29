@@ -41,7 +41,9 @@ class WarningRequest(BaseModel):
 class SpeakRequest(BaseModel):
     campaign_id: str = Field(..., min_length=1, max_length=32, examples=["CH-001"])
     language: str = Field(default="hi-IN", min_length=2, max_length=32)
-    speaker: str = Field(default="shubh", min_length=2, max_length=32)
+    speaker: str | None = Field(
+        default=None, min_length=2, max_length=32, description="No longer needed: each language has its own voice."
+    )
 
 
 class PassiveLookupRequest(BaseModel):

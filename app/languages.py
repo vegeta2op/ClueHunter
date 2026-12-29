@@ -17,7 +17,7 @@ class LanguageSpec:
 
 
 # 10 Indian languages supported across Sarvam Document AI, Saaras v4 REST, Sarvam-105B,
-# Sarvam Translate (sarvam-translate:v1 / mayura:v1), and Bulbul v3 TTS.
+# Sarvam Translate (sarvam-translate:v1 / mayura:v1), and Bulbul v4 Flash TTS.
 # Note: All four REST endpoints expect "od-IN" for Odia.
 INDIAN_LANGUAGES: dict[str, LanguageSpec] = {
     "hi-IN": LanguageSpec("hi-IN", "Hindi", "हिन्दी", "Devanagari", "Noto Sans Devanagari"),
@@ -39,6 +39,22 @@ ENGLISH_INDIA = LanguageSpec(
 SUPPORTED_LANGUAGES: dict[str, LanguageSpec] = {
     **INDIAN_LANGUAGES,
     "en-IN": ENGLISH_INDIA,
+}
+
+# A Bulbul v4 voice made for each language. Every one was checked on 29 December 2026: it read the 1930 helpline
+# sentence aloud and Saaras v4 wrote it down again.
+SPOKEN_VOICES: dict[str, str] = {
+    "hi-IN": "aarti_hi_customer",
+    "ta-IN": "nila_ta_customer",
+    "te-IN": "srinath_te_customer",
+    "bn-IN": "roopa_bn_conversational",
+    "mr-IN": "neha_mr_narration",
+    "kn-IN": "sahana_kn_customer",
+    "ml-IN": "sreejith_ml_customer",
+    "gu-IN": "pooja_gu_customer",
+    "pa-IN": "anand_pa_customer",
+    "od-IN": "ipsita_or_customer",
+    "en-IN": "simran_en_customer",
 }
 
 # Accept ISO 639-1, ISO 639-2, underscore locales (hi_IN), and common language names.

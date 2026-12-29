@@ -30,7 +30,7 @@ from typing import Any
 import httpx
 from dotenv import load_dotenv
 
-from app.languages import normalize_language_code
+from app.languages import SPOKEN_VOICES, normalize_language_code
 
 load_dotenv()
 
@@ -859,8 +859,8 @@ class SarvamClient:
         text: str,
         *,
         language_code: str = "hi-IN",
-        model: str = "bulbul:v3",
-        speaker: str = "shubh",
+        model: str = "bulbul:v4-flash",
+        speaker: str | None = None,
         pace: float = 1.0,
         speech_sample_rate: int = 16000,
         output_audio_codec: str = "wav",
@@ -873,7 +873,7 @@ class SarvamClient:
             "text": text.strip(),
             "language_code": norm_lang,
             "model": model,
-            "speaker": speaker,
+            "speaker": speaker or SPOKEN_VOICES[norm_lang],
             "pace": pace,
             "speech_sample_rate": speech_sample_rate,
             "output_audio_codec": output_audio_codec,
@@ -887,19 +887,20 @@ class SarvamClient:
         text: str,
         *,
         language_code: str = "hi-IN",
-        model: str = "bulbul:v3",
-        speaker: str = "shubh",
+        model: str = "bulbul:v4-flash",
+        speaker: str | None = None,
         pace: float = 1.0,
         speech_sample_rate: int = 16000,
         output_audio_codec: str = "wav",
         use_cache: bool = True,
     ) -> dict[str, Any]:
-        """Generate spoken audio via Sarvam Bulbul TTS (POST /text-to-speech)."""
+        """Generate spoken audio via Sarvam Bulbul TTS (POST /text-to-speech), in the language's own voice by default."""
         cleaned = text.strip()
         if not cleaned:
             raise ValueError("Cannot synthesize empty text")
 
         norm_lang = normalize_language_code(language_code)
+        speaker = speaker or SPOKEN_VOICES[norm_lang]
         payload: dict[str, Any] = {
             "text": cleaned,
             "language_code": norm_lang,

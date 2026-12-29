@@ -75,7 +75,7 @@ _OPENAPI_TAGS = [
     {"name": "Account", "description": "Google OAuth 2.0 + PKCE sign-in, sessions, view preferences, and personal history."},
     {"name": "Investigation", "description": "Campaign graph, masked message details, and VirusTotal SHA-256 pre-checks."},
     {"name": "Hunt Agent", "description": "8-step read-only passive Sarvam-105B Hunt Agent and SSE live trace stream."},
-    {"name": "Reports & Feeds", "description": "10-language warnings, Bulbul v3 speech, STIX 2.1 feed, and passive domain lookups."},
+    {"name": "Reports & Feeds", "description": "10-language warnings, Bulbul v4 speech, STIX 2.1 feed, and passive domain lookups."},
     {"name": "Ingestion", "description": "Consent-gated live multimodal analysis (Google session, Passcode, or memory-only BYOK)."},
 ]
 
@@ -1044,7 +1044,7 @@ def create_app(
         "/api/report/speak",
         dependencies=waits_on_others,
         tags=["Reports & Feeds"],
-        summary="Synthesize spoken campaign alert (audio/wav) via Sarvam Bulbul v3",
+        summary="Synthesize spoken campaign alert (audio/wav) via Sarvam Bulbul v4 Flash",
         responses={200: {"content": {"audio/wav": {}}}, **_COMMON_ERROR_RESPONSES},
     )
     def api_report_speak(

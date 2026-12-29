@@ -77,7 +77,7 @@ Not being built during the 5-day hackathon: local email/password accounts, nativ
 | Sarvam Prism (`sarvam-prism`) | How likely a message or website is to be a scam | Returns a probability, not text. Reads 32,768 tokens at most, and ignores `criteria` on yes/no questions that have `instructions` |
 | Sarvam-105B (`sarvam-105b`) | Tactics, choosing the next lookup, summary | Reasoning tokens count toward `max_tokens`, so set it generously |
 | Sarvam Translate | Warnings in other languages | Translate the final text once, not every draft |
-| Bulbul (optional) | Spoken warning | First thing to cut |
+| Bulbul (`bulbul:v4-flash`, optional) | Spoken warning | First thing to cut. v4 Pro takes 500 characters at most, and most warnings are longer |
 
 The Sarvam-105B page doesn't document a JSON mode. Ask for JSON, validate it with Pydantic, retry once, then fall back to the regex results.
 

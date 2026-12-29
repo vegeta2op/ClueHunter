@@ -71,6 +71,7 @@ from app.report import (
     mask_upi,
     public_url,
     sanitize_public_html,
+    spoken_text,
     translate_campaign_warning,
 )
 from app.sarvam import (
@@ -123,7 +124,8 @@ from app.wording import same_wording, wording_sketch
 
 ALLOWED_MEDIA_FILENAME_RE = re.compile(r"^S-\d{3}\.(png|wav)$")
 SHA256_HEX_RE = re.compile(r"^[0-9a-fA-F]{64}$")
-ALLOWED_BULBUL_SPEAKERS = frozenset({"shubh", "priya", "aditya", "ritu", "rohan", "neha", "rahul", "pooja"})
+# Bulbul v3 names. Browsers with an older copy of the page still send one, and get the language's own voice instead.
+OLD_SPEAKERS = frozenset({"shubh", "priya", "aditya", "ritu", "rohan", "neha", "rahul", "pooja"})
 
 HERO_STORIES: list[dict[str, str]] = [
     {
@@ -154,7 +156,7 @@ SARVAM_PRODUCTS: list[dict[str, str]] = [
     {"name": "Sarvam-105B", "endpoint": "POST /v2/chat/completions", "role": "Extracts verbatim cues & proposes passive hunt lookups"},
     {"name": "Sarvam Prism", "endpoint": "POST /v2/systemone", "role": "Decides how likely a message is to be a scam"},
     {"name": "Sarvam Translate", "endpoint": "POST /translate", "role": "Translates campaign alerts into 10 Indian languages"},
-    {"name": "Bulbul v3", "endpoint": "POST /text-to-speech", "role": "Synthesizes spoken campaign warnings (WAV)"},
+    {"name": "Bulbul v4 Flash", "endpoint": "POST /text-to-speech", "role": "Synthesizes spoken campaign warnings (WAV)"},
 ]
 
 
@@ -1563,16 +1565,13 @@ class ClueHunterService:
         *,
         campaign_id: str,
         language: str,
-        speaker: str,
+        speaker: str | None,
         client_ip: str,
         byok_key: str | None = None,
         demo_passcode: str | None = None,
     ) -> tuple[bytes, str, str, bool]:
-        norm_speaker = speaker.strip().lower()
-        if norm_speaker not in ALLOWED_BULBUL_SPEAKERS:
-            raise ValidationErrorAPI(
-                f"Unsupported speaker '{speaker}'. Allowed: {', '.join(sorted(ALLOWED_BULBUL_SPEAKERS))}"
-            )
+        if speaker is not None and speaker.strip().lower() not in OLD_SPEAKERS:
+            raise ValidationErrorAPI(f"Unsupported speaker '{speaker}'. Leave it out: each language has its own voice.")
 
         camp, norm_lang, _, warning_tr, _ = self._get_campaign_warning_tuple(
             campaign_id,
@@ -1588,9 +1587,7 @@ class ClueHunterService:
             demo_passcode=demo_passcode,
             require_auth=False,
         )
-        is_cached = auth_mode != "byok" and client.has_cached_speech(
-            warning_tr, language_code=norm_lang, speaker=norm_speaker
-        )
+        is_cached = auth_mode != "byok" and client.has_cached_speech(spoken_text(warning_tr), language_code=norm_lang)
         if auth_mode != "byok" and not is_cached and not self.limiter.consume_server_quota():
             raise RateLimitError(
                 "Daily server API budget reached. Supply X-Sarvam-Api-Key (BYOK) for live Bulbul TTS."
@@ -1600,7 +1597,6 @@ class ClueHunterService:
                 warning_tr,
                 language_code=norm_lang,
                 client=client,
-                speaker=norm_speaker,
                 use_cache=(auth_mode != "byok"),
             )
             return spoken["audio_bytes"], camp.id, norm_lang, bool(spoken.get("cached"))

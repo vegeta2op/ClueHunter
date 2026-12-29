@@ -204,21 +204,25 @@ def translate_campaign_warning(
     )
 
 
+def spoken_text(warning_text: str) -> str:
+    """The helpline number digit by digit: some voices read 1930 as "nineteen hundred and thirty"."""
+    return re.sub(r"(?<!\d)1930(?!\d)", "1 9 3 0", warning_text)
+
+
 def generate_spoken_warning(
     warning_text: str,
     *,
     language_code: str,
     client: SarvamClient,
     out_path: str | Path | None = None,
-    speaker: str = "shubh",
+    speaker: str | None = None,
     use_cache: bool = True,
 ) -> dict[str, Any]:
     """Synthesize a spoken warning using Sarvam Bulbul TTS and optionally write it to disk."""
     norm_lang = normalize_language_code(language_code)
     result = client.synthesize_speech(
-        warning_text,
+        spoken_text(warning_text),
         language_code=norm_lang,
-        model="bulbul:v3",
         speaker=speaker,
         output_audio_codec="wav",
         use_cache=use_cache,
@@ -250,7 +254,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help=f"Target Indian language ({', '.join(INDIAN_LANGUAGES)}) or en-IN.",
     )
     parser.add_argument("--speak-out", type=Path, default=None, help="Optional WAV path for Bulbul TTS spoken warning.")
-    parser.add_argument("--speaker", default="shubh", help="Bulbul v3 speaker name.")
+    parser.add_argument("--speaker", default=None, help="Bulbul v4 voice. Default: one made for the language.")
     parser.add_argument("--no-cache", action="store_true", help="Bypass local Sarvam disk cache.")
     return parser
 

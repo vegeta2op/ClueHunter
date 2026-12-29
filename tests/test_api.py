@@ -14,7 +14,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app.languages import INDIAN_LANGUAGES
+from app.languages import INDIAN_LANGUAGES, SUPPORTED_LANGUAGES
 from app.lookups import LookupService
 from app.main import create_app
 from app.sarvam import SarvamClient
@@ -94,7 +94,7 @@ def _make_mock_sarvam(
                 json={"request_id": "tr-1", "translated_text": "चेतावनी संदेश", "source_language_code": "en-IN"},
             )
         if path == "/text-to-speech":
-            log.append((path, meta))
+            log.append((path, {**meta, **json.loads(request.content)}))
             return httpx.Response(200, json={"request_id": "tts-1", "audios": [wav_b64]})
         raise AssertionError(f"Unexpected Sarvam endpoint: {path}")
 
@@ -348,12 +348,22 @@ def test_report_warning_10_languages_and_bulbul_speak(tmp_path: Path) -> None:
     assert client.post("/api/report/warning", json={"campaign_id": "CH-999", "language": "hi-IN"}).status_code == 404
     assert client.post("/api/report/warning", json={"campaign_id": "CH-001", "language": "xx-ZZ"}).status_code == 400
 
-    # Bulbul TTS returns WAV bytes
-    r_wav = client.post("/api/report/speak", json={"campaign_id": "CH-001", "language": "hi-IN", "speaker": "shubh"})
-    assert r_wav.status_code == 200
-    assert r_wav.headers["content-type"] == "audio/wav"
-    assert r_wav.content.startswith(b"RIFF")
-    assert any(p == "/text-to-speech" for p, _ in calls)
+    # Bulbul TTS returns WAV bytes, in a voice made for the language
+    for lang in SUPPORTED_LANGUAGES:
+        r_wav = client.post("/api/report/speak", json={"campaign_id": "CH-001", "language": lang})
+        assert r_wav.status_code == 200, f"Failed for {lang}: {r_wav.text}"
+        assert r_wav.headers["content-type"] == "audio/wav"
+        assert r_wav.content.startswith(b"RIFF")
+        path, sent = calls[-1]
+        assert path == "/text-to-speech" and sent["model"] == "bulbul:v4-flash" and sent["language_code"] == lang
+        assert f"_{'or' if lang == 'od-IN' else lang[:2]}_" in sent["speaker"]
+        # Read as one number, some voices say "nineteen hundred and thirty", which nobody can dial
+        assert "1 9 3 0" in sent["text"] and "1930" not in sent["text"]
+    assert len(calls) == len(SUPPORTED_LANGUAGES)
+
+    # Browsers may keep an older copy of the page, which still asks for a Bulbul v3 voice
+    old_page = client.post("/api/report/speak", json={"campaign_id": "CH-001", "language": "hi-IN", "speaker": "shubh"})
+    assert old_page.status_code == 200 and old_page.headers["x-cluehunter-cached"] == "true"
 
     # Invalid speaker rejected
     assert client.post(

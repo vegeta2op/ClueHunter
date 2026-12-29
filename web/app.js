@@ -1129,7 +1129,7 @@
         const resp = await fetch("/api/report/speak", {
           method: "POST",
           headers: { "Content-Type": "application/json", "X-Device-ID": state.deviceId || "" },
-          body: JSON.stringify({ campaign_id: msg.campaign_id, language: state.simpleWarningLang, speaker: "shubh" }),
+          body: JSON.stringify({ campaign_id: msg.campaign_id, language: state.simpleWarningLang }),
         });
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const blob = await resp.blob();
@@ -2038,7 +2038,7 @@
       const resp = await fetch("/api/report/speak", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Device-ID": state.deviceId || "" },
-        body: JSON.stringify({ campaign_id: cid, language: lang, speaker: "shubh" }),
+        body: JSON.stringify({ campaign_id: cid, language: lang }),
       });
       if (!resp.ok) {
         const errObj = await resp.json().catch(() => ({}));
