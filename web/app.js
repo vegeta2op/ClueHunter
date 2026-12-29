@@ -51,6 +51,7 @@
     deviceId: null,
     auth: null,
     overview: null,
+    overviewReady: null, // promise for the first load of "overview"
     graph: null, // what the Advanced View currently shows (may be filtered)
     loadedGraph: null, // the same, before demo messages are taken out
     fullGraph: null, // unfiltered copy, used for the ETag, campaign names and sizes
@@ -1076,8 +1077,13 @@
     const field = el("label", "field");
     field.appendChild(el("span", "", "Language"));
     const langSel = el("select");
-    (state.overview ? state.overview.languages : []).forEach((l) => langSel.appendChild(new Option(languageLabel(l), l.code)));
-    langSel.value = state.simpleWarningLang;
+    const fillLanguages = () => {
+      state.overview.languages.forEach((l) => langSel.appendChild(new Option(languageLabel(l), l.code)));
+      langSel.value = state.simpleWarningLang;
+    };
+    // On a slow connection an example can be opened before the list of languages is here
+    if (state.overview) fillLanguages();
+    else state.overviewReady.then(fillLanguages, () => {});
     field.appendChild(langSel);
     tools.appendChild(field);
 
@@ -1092,17 +1098,18 @@
     state.lastWarningPacket = ""; // never copy or print the previous campaign's report
     const load = async () => {
       const mine = (request += 1);
-      state.simpleWarningLang = langSel.value;
+      const lang = langSel.value || state.simpleWarningLang;
+      state.simpleWarningLang = lang;
       warnAudio.classList.add("hidden");
       warnStatus.textContent = "";
       try {
         const { data: w } = await apiJson("/api/report/warning", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ campaign_id: msg.campaign_id, language: langSel.value }),
+          body: JSON.stringify({ campaign_id: msg.campaign_id, language: lang }),
         });
         if (mine !== request || state.activeSimpleRecordId !== msg.id) return;
-        warnText.lang = langSel.value;
+        warnText.lang = lang;
         warnText.textContent = w.warning_translated;
         state.lastWarningPacket = w.report_1930_packet;
         document.getElementById("print-1930-body").textContent = w.report_1930_packet;
@@ -1122,7 +1129,7 @@
         const resp = await fetch("/api/report/speak", {
           method: "POST",
           headers: { "Content-Type": "application/json", "X-Device-ID": state.deviceId || "" },
-          body: JSON.stringify({ campaign_id: msg.campaign_id, language: langSel.value, speaker: "shubh" }),
+          body: JSON.stringify({ campaign_id: msg.campaign_id, language: state.simpleWarningLang, speaker: "shubh" }),
         });
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const blob = await resp.blob();
@@ -2736,7 +2743,8 @@
     switchView(savedView === "advanced" ? "advanced" : "simple", { persist: false });
 
     try {
-      await Promise.all([loadOverview(), loadAuthState({ applySavedView: !savedView })]);
+      state.overviewReady = loadOverview();
+      await Promise.all([state.overviewReady, loadAuthState({ applySavedView: !savedView })]);
       await loadGraph(true);
       if (state.view === "advanced") ensureAdvancedReady();
     } catch (err) {
