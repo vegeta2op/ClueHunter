@@ -51,6 +51,14 @@ _RECIPIENT_BEFORE_RE = re.compile(
     r"|(?:registered|your)\s+e-?mail(?:\s+(?:id|address))?(?:\s+is)?)\W*$",
     re.IGNORECASE,
 )
+# The Gmail app writes "From" and "To" without a colon. Only counts under a sender's address, with nothing but a name
+# before the reader's address, so "To claim your refund write to x@gmail.com" stays a clue.
+_RECIPIENT_BLOCK_RE = re.compile(
+    r"^[ \t>*]*from\b[^\n@]*(?:\n[^\n@]*){0,2}@[^\n]*\n(?:[^\n]*\n){0,2}?"
+    r"[ \t>*]*(?:to|cc|bcc)[ \t]*(?:\n(?:[^\n@]{0,60}\n)?|[ \t][^\n@]{0,60}[•·∙<(][ \t]*)?\Z",
+    re.IGNORECASE | re.MULTILINE,
+)
+_LINE_ENDS_RE = re.compile(r"[ \t>)]*(?:\n|\Z)")
 
 # UPI handle: local@psp where psp has NO dot. Allows agglutinative Indic suffixes like "-க்கு" or "-पर"
 # after the handle while still rejecting hyphenated email domains like "user@my-bank.example".
@@ -241,6 +249,10 @@ def find_email_addresses(text: str) -> list[tuple[int, int, str, bool]]:
         is_recipient = bool(
             _RECIPIENT_LINE_RE.match(text[line_start : min(match.start(), line_start + 60)])
             or _RECIPIENT_BEFORE_RE.search(text[max(line_start, match.start() - 60) : match.start()])
+            or (
+                _LINE_ENDS_RE.match(text, match.end())
+                and _RECIPIENT_BLOCK_RE.search(text[max(0, match.start() - 300) : match.start()])
+            )
         )
         found.append((match.start(), match.end(), match.group(0).lower(), is_recipient))
     return found

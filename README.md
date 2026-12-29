@@ -15,7 +15,7 @@
 ![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
 ![Cloudflare DNS](https://img.shields.io/badge/Cloudflare_DNS-F38020?logo=cloudflare&logoColor=white)
 ![Render](https://img.shields.io/badge/Render-000000?logo=render&logoColor=white)
-![558 tests passing](https://img.shields.io/badge/tests-558_passing-1f883d?logo=pytest&logoColor=white)
+![571 tests passing](https://img.shields.io/badge/tests-571_passing-1f883d?logo=pytest&logoColor=white)
 
 🌐 [**Try it live**](https://cluehunter.harshit.wiki/) · 📡 [Threat feed (STIX 2.1, mostly demo data)](https://cluehunter.harshit.wiki/api/feed/stix.json) · 🧩 [API docs](https://cluehunter.harshit.wiki/docs) · 💚 [Server status](https://cluehunter.harshit.wiki/ready)
 
@@ -26,7 +26,7 @@ ClueHunter is a scam-campaign investigation tool built in public for the **Sarva
 | | |
 |---|---|
 | 🏆 **Track** | Open Initiative — Sarvam Year-End Hackathon (25–30 Dec 2026) |
-| ✅ **Current stage** | **Live since 27 Dec (Day 3)** at [cluehunter.harshit.wiki](https://cluehunter.harshit.wiki/). Simple View gives a verdict and what to do; Advanced View shows the campaigns and the evidence. Links are checked against domain records, certificates, Cloudflare's blocklist and, where a page opener is set up, the page itself. Accuracy on the 40 demo messages: `1.0000` precision, `0.8475` recall, `0.9174` F1. **475 automated tests** and a [security test of every endpoint](docs/day3.md#security-test-owasp-top-102025) |
+| ✅ **Current stage** | **Live since 27 Dec (Day 3)** at [cluehunter.harshit.wiki](https://cluehunter.harshit.wiki/). Simple View gives a verdict and what to do; Advanced View shows the campaigns and the evidence. Links are checked against domain records, certificates, Cloudflare's blocklist and, where a page opener is set up, the page itself. Accuracy on the 40 demo messages: `1.0000` precision, `0.8475` recall, `0.9174` F1. **571 automated tests** and a [security test of every endpoint](docs/day3.md#security-test-owasp-top-102025) |
 | 📅 **Next (Days 4–5)** | Check the live site on phones over mobile data, submit the Sarvam Product Feedback form (`+10 pts`), record the 90s demo video (`+10 pts`), feature freeze **29 Dec 8 pm IST**, submit on 30 Dec |
 | 📚 **Docs & Logs** | [`docs/PLAN.md`](docs/PLAN.md) · [`docs/day1.md`](docs/day1.md) · [`docs/day2.md`](docs/day2.md) · [`docs/day3_plan.md`](docs/day3_plan.md) · [`docs/day3.md`](docs/day3.md) · [`docs/day4.md`](docs/day4.md) · [`docs/FUTURE_ROADMAP.md`](docs/FUTURE_ROADMAP.md) |
 | 🌐 **Live demo / Video** | **https://cluehunter.harshit.wiki/** (3 free checks per device, more after signing in with Google); 90s demo video planned for 29 Dec |
@@ -37,7 +37,7 @@ The web UI ([`web/index.html`](web/index.html), [`web/styles.css`](web/styles.cs
 
 - **Simple View (default):** One box takes pasted text, a screenshot or a call recording (`<= 30s`) in English or 10 Indian languages. The answer replaces it: a red, amber or green verdict, what to do now (including **Call 1930**), the exact words that gave the message away, the link check, and a warning to share in 10 languages with audio and a printable `1930` report. The message sits beside the verdict with those words marked. A check that did not finish is always amber. **Seen before** says how many other people sent in the same message, or one with nearly the same wording and a new link or number. It shows counts only, never who, leaves out demo messages, and never changes the verdict.
 - **Emails:** The sender is a clue, and **Who sent it** warns when a sender uses the name of a bank, government office or big company from a free or unknown address, or when replies go somewhere else. A sender is never called genuine, because senders can be faked. The reader's own address is never used as a clue. Pasting an email also lists the links hidden behind its buttons. `.eml` files are not supported.
-- **Things that are not messages:** A greeting, a photo without text, a silent recording, code or a recipe gets a short explanation instead of a verdict, and is not stored or shown on the graph. The AI is only asked whether something is a message when no warning sign, link, number or address was found, so this cannot hide a warning.
+- **Things that are not messages:** A lone "hello", a photo without text, a silent recording, code or a recipe gets a short explanation instead of a verdict, and is not stored or shown on the graph. The AI is only asked whether something is a message when no warning sign, link, number or address was found, so this cannot hide a warning.
 - **Advanced View (for analysts and judges):** Lists campaigns by name beside a Cytoscape.js graph that opens one campaign at a time. Choosing a message highlights its links and shows its evidence. It also has guided cases, a live 8-step hunt that ends by opening the campaign it found, language, type and confidence filters, campaign warnings, a link checker, the STIX 2.1 feed, accuracy results, and checks with your own Sarvam API key. **Show demo data** hides the 40 built-in messages, so only messages people sent in are left. It is on by default and each browser remembers the choice.
 
 ## 🔗 Hybrid Sandboxed Link Analysis (Auto on New + Lazy Backfill on Old)
@@ -106,11 +106,11 @@ Whenever a message contains a `url`, `domain`, or `apk_link` indicator, ClueHunt
 
 **Core design rule:** `sarvam-105b` extracts verbatim tactics and proposes the next passive lookup, while deterministic Python code (`app/link.py`) extracts hard indicators and decides what is linked. Even if a prompt injection tries to hijack tool arguments or end a hunt early, strict allowlists and deterministic linking preserve the exact links.
 
-## 🤖 Sarvam AI Products (5 Active in Code, All Verified Live)
+## 🤖 Sarvam AI Products (6 Active in Code, All Verified Live)
 
 Every Sarvam API call in [`app/sarvam.py`](app/sarvam.py) reuses a keep-alive `httpx.Client` pool and disk-caches responses by SHA-256 hash under `.cache/sarvam/` (gitignored), except BYOK (`X-Sarvam-Api-Key`) requests which stay strictly in memory (`use_cache=False`).
 
-| Product | Exact REST Endpoints & Parameters | Code Location | Live Verification (25–27 Dec) |
+| Product | Exact REST Endpoints & Parameters | Code Location | Live Verification (25–28 Dec) |
 |---|---|---|---|
 | **Document AI (Parse)** | `POST /doc-ai/v1/job/parse`, adaptive polling (`0.5s -> 1.5s`), reads `/results`, falls back to `/download-url` ZIP | [`SarvamClient.parse_document`](app/sarvam.py) | Parsed all 12 synthetic screenshots across 8 Indian scripts + compression curve (`1.49s–1.99s` live) |
 | **Saaras v4 (STT)** | `POST /speech-to-text` (`model="saaras:v4"`, `mode="transcribe"`, pure-Python `mutagen` `<= 30s` guard) | [`SarvamClient.transcribe_audio`](app/sarvam.py) | Transcribed all 6 call clips (`hi-IN`, `ta-IN`, `od-IN`, `en-IN`) + WAV/MP3/Opus codec curve (`0.26s` Opus) |
@@ -193,7 +193,7 @@ pip install -e ".[dev]"
 # Run the web server locally
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 
-# Run all 558 automated tests offline (~25s, zero API keys required)
+# Run all 571 automated tests offline (~25s, zero API keys required)
 pytest -v
 ```
 
@@ -378,6 +378,7 @@ ClueHunter/
 │   ├── index.html            # Dual-mode Simple & Advanced workbench, Google Sign-In, printable 1930 card
 │   ├── styles.css            # Light and dark design, phone layouts, printed 1930 report
 │   ├── fonts.css, fonts/     # Anek typeface (SIL Open Font License), one file per script
+│   ├── share.png             # Picture shown when the site's link is shared
 │   ├── theme.js              # Applies a saved dark theme before the page is drawn
 │   ├── app.js                # Simple verdict view, Cytoscape graph, SSE Hunt player, SHA-256 & <canvas>
 │   ├── api-docs.html, api-docs.js  # The /docs page
@@ -392,7 +393,7 @@ ClueHunter/
 │   └── benchmark.py          # 40-sample cache builder + compression/codec/reasoning benchmarks
 ├── opener/                   # Page opener that runs on its own machine (standard library only)
 ├── render.yaml               # Render Blueprint for the page opener
-└── tests/                    # 558 automated unit, sandbox, auth/quota, API, security, and E2E tests
+└── tests/                    # 571 automated unit, sandbox, auth/quota, API, security, and E2E tests
 ```
 
 ## 🚧 Known Limitations & Safety
@@ -403,3 +404,7 @@ ClueHunter/
 - **Synthetic evaluation set:** All 40 bundled records (`S-001`..`S-040`) are synthetic data with `.example` domains and `+91 00000 00XXX` numbers. Real-world precision/recall on consented live user reports is not yet measured.
 - **ASR repeated-zero drift:** Live Saaras v4 clips passed 3/3 on `priya` voices and drifted on 3/3 `shubh` clips (`S-018`, `S-023`, `S-035`), preserved honestly in the published recall score (`0.8475`).
 - **Tracks campaigns, not people; passive by default:** By default ClueHunter never visits scam links. A server owner can turn page opening on, either on a separate machine (`CLUEHUNTER_OPENER_URL`) or in an isolated process on the same server (`CLUEHUNTER_ACTIVE_SANDBOX=1`). Neither runs a page's code. ClueHunter never runs APKs and never attributes identity. Report real cyber fraud in India to **1930** or **[cybercrime.gov.in](https://cybercrime.gov.in/)**.
+
+## 📄 Licence
+
+ClueHunter is released under the [MIT Licence](LICENSE). Bundled work keeps its own licence: the Anek typeface ([SIL Open Font Licence](web/fonts/OFL.txt)), Swagger UI ([Apache 2.0](web/vendor/swagger-ui/LICENSE)) and Cytoscape.js (MIT, in the file itself).

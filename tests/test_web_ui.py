@@ -87,3 +87,25 @@ def test_demo_data_can_be_hidden(client: TestClient) -> None:
     # The switch hides messages by this label, so every built-in message must carry it
     nodes = client.get("/api/graph").json()["nodes"]
     assert len(nodes) == 40 and {n["origin"] for n in nodes} == {"synthetic"}
+
+
+def test_shared_links_show_a_title_text_and_picture(client: TestClient) -> None:
+    tags = dict(re.findall(r'<meta (?:property|name)="((?:og|twitter):[^"]+)" content="([^"]+)">', _html()))
+    assert tags["og:title"] and tags["og:description"] and tags["og:image:alt"]
+    assert tags["twitter:card"] == "summary_large_image"
+    # Chat apps and social sites only accept a full address for the picture
+    site = "https://cluehunter.harshit.wiki/"
+    assert tags["og:url"] == site and tags["og:image"].startswith(site + "static/")
+    picture = client.get(tags["og:image"].removeprefix(site.rstrip("/")))
+    assert picture.status_code == 200 and picture.headers["content-type"] == "image/png"
+    assert picture.content[:8] == b"\x89PNG\r\n\x1a\n" and len(picture.content) < 300_000
+    width, height = (int.from_bytes(picture.content[i : i + 4], "big") for i in (16, 20))
+    assert (width, height) == (int(tags["og:image:width"]), int(tags["og:image:height"])) == (1200, 630)
+
+
+def test_readme_gives_one_test_count_and_names_the_licence() -> None:
+    readme = Path("README.md").read_text(encoding="utf-8")
+    counts = re.findall(r"(\d{3,}) (?:automated |tests? passing)", readme) + re.findall(r"tests-(\d+)_passing", readme)
+    assert len(counts) >= 4 and len(set(counts)) == 1, counts
+    assert Path("LICENSE").read_text(encoding="utf-8").startswith("MIT License")
+    assert "](LICENSE)" in readme

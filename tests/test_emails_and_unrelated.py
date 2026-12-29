@@ -194,6 +194,37 @@ def test_messages_the_ai_could_not_read_still_link(tmp_path: Path) -> None:
     assert _check(client, "Send the fee to brand.new@fakebank before noon", "two").json()["record"]["campaign_id"]
 
 
+@pytest.mark.parametrize(
+    "header",
+    [
+        "From  Playo • contact@playo.co\nTo  Asha Rao • asha.rao@gmail.com\nDate  28 Dec 2026, 7:40 pm",
+        "From contact@playo.co\nTo asha.rao@gmail.com\nDate 28 Dec 2026",
+        "From\nPlayo\ncontact@playo.co\nTo\nasha.rao@gmail.com\nDate\n28 Dec 2026",
+        "From\nPlayo\ncontact@playo.co\nTo\nAsha Rao\nasha.rao@gmail.com",
+        "From Playo <contact@playo.co>\nReply to help@playo.co\nTo Asha Rao <asha.rao@gmail.com>",
+    ],
+)
+def test_the_gmail_app_shows_the_readers_address_without_a_colon(header: str) -> None:
+    """Otherwise any two emails to one person look like a campaign."""
+    found = {i.value for i in extract_indicators(f"Your booking is confirmed\n{header}\nSee you there")}
+    assert "contact@playo.co" in found and "asha.rao@gmail.com" not in found
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "You won a prize.\nTo claim write to refund.desk@gmail.com",
+        "From RBI office\nTo claim your refund mail refund.desk@gmail.com",
+        "From help@rbi-refund.example\nTo claim your refund write to refund.desk@gmail.com",
+        "From RBI office\nTo\nrefund.desk@gmail.com",
+        "To refund.desk@gmail.com send your PAN card today",
+        "From help@rbi-refund.example\nTo refund.desk@gmail.com send your PAN card today",
+    ],
+)
+def test_an_address_the_reader_is_told_to_write_to_stays_a_clue(text: str) -> None:
+    assert "refund.desk@gmail.com" in {i.value for i in extract_indicators(text)}
+
+
 # ── Things that are not messages ──────────────────────────────────────────────
 
 

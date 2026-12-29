@@ -1,11 +1,12 @@
 """Cached HTTP client for Sarvam AI APIs.
 
-Covers all five Sarvam products used by ClueHunter:
+Covers all six Sarvam products used by ClueHunter:
 1. Document AI Parse  (POST /doc-ai/v1/job/parse)
 2. Saaras v4 STT      (POST /speech-to-text)
 3. Sarvam-105B        (POST /v2/chat/completions)
-4. Sarvam Translate   (POST /translate)
-5. Bulbul TTS         (POST /text-to-speech)
+4. Sarvam Prism       (POST /v2/systemone)
+5. Sarvam Translate   (POST /translate)
+6. Bulbul TTS         (POST /text-to-speech)
 """
 
 from __future__ import annotations
