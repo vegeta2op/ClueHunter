@@ -484,6 +484,29 @@ class PassiveLookupResponse(BaseModel):
     certs: dict[str, Any] | None = None
 
 
+class CheckStepOut(BaseModel):
+    """One step of a check. The counts are there only for the steps they belong to."""
+
+    id: Literal["read", "clues", "wording", "links", "decide"]
+    done: bool
+    seconds: float
+    words: int | None = None
+    language: str | None = None
+    phones: int | None = None
+    payment_ids: int | None = None
+    emails: int | None = None
+    links: int | None = None
+    risky: int | None = None
+    signs: int | None = None
+    trick: str | None = None
+    failed: bool | None = None
+
+
+class CheckProgressResponse(BaseModel):
+    steps: list[CheckStepOut]
+    text: str = Field(..., description="What was read so far, masked. Empty until then.")
+
+
 class AnalyzeResponse(BaseModel):
     dedup_hit: bool
     dedup_tier: Literal["content_sha256", "text_sha256"] | None = None
@@ -492,4 +515,5 @@ class AnalyzeResponse(BaseModel):
     quota_remaining: int | None = None
     low_clarity_ocr: bool = False
     ocr_warnings: list[str] = Field(default_factory=list)
+    steps: list[CheckStepOut] = Field(default_factory=list, description="What this check did. Empty for a saved result.")
     record: MessageDetailResponse

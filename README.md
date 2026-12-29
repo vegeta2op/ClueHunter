@@ -15,7 +15,7 @@
 ![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
 ![Cloudflare DNS](https://img.shields.io/badge/Cloudflare_DNS-F38020?logo=cloudflare&logoColor=white)
 ![Render](https://img.shields.io/badge/Render-000000?logo=render&logoColor=white)
-![587 tests passing](https://img.shields.io/badge/tests-587_passing-1f883d?logo=pytest&logoColor=white)
+![594 tests passing](https://img.shields.io/badge/tests-594_passing-1f883d?logo=pytest&logoColor=white)
 
 🌐 [**Try it live**](https://cluehunter.harshit.wiki/) · 📡 [Threat feed (STIX 2.1, mostly demo data)](https://cluehunter.harshit.wiki/api/feed/stix.json) · 🧩 [API docs](https://cluehunter.harshit.wiki/docs) · 💚 [Server status](https://cluehunter.harshit.wiki/ready)
 
@@ -26,7 +26,7 @@ ClueHunter is a scam-campaign investigation tool built in public for the **Sarva
 | | |
 |---|---|
 | 🏆 **Track** | Open Initiative — Sarvam Year-End Hackathon (25–30 Dec 2026) |
-| ✅ **Current stage** | **Live since 27 Dec (Day 3)** at [cluehunter.harshit.wiki](https://cluehunter.harshit.wiki/). Simple View gives a verdict and what to do; Advanced View shows the campaigns and the evidence. Links are checked against domain records, certificates, Cloudflare's blocklist and, where a page opener is set up, the page itself. Accuracy on the 40 demo messages: `1.0000` precision, `0.8475` recall, `0.9174` F1. **587 automated tests** and a [security test of every endpoint](docs/day3.md#security-test-owasp-top-102025) |
+| ✅ **Current stage** | **Live since 27 Dec (Day 3)** at [cluehunter.harshit.wiki](https://cluehunter.harshit.wiki/). Simple View gives a verdict and what to do; Advanced View shows the campaigns and the evidence. Links are checked against domain records, certificates, Cloudflare's blocklist and, where a page opener is set up, the page itself. Accuracy on the 40 demo messages: `1.0000` precision, `0.8475` recall, `0.9174` F1. **594 automated tests** and a [security test of every endpoint](docs/day3.md#security-test-owasp-top-102025) |
 | 📅 **Next (Days 4–5)** | Check the live site on phones over mobile data, submit the Sarvam Product Feedback form (`+10 pts`), record the 90s demo video (`+10 pts`), feature freeze **29 Dec 8 pm IST**, submit on 30 Dec |
 | 📚 **Docs & Logs** | [`docs/PLAN.md`](docs/PLAN.md) · [`docs/day1.md`](docs/day1.md) · [`docs/day2.md`](docs/day2.md) · [`docs/day3_plan.md`](docs/day3_plan.md) · [`docs/day3.md`](docs/day3.md) · [`docs/day4.md`](docs/day4.md) · [`docs/FUTURE_ROADMAP.md`](docs/FUTURE_ROADMAP.md) |
 | 🌐 **Live demo / Video** | **https://cluehunter.harshit.wiki/** (3 free checks per device, more after signing in with Google); 90s demo video planned for 29 Dec |
@@ -195,7 +195,7 @@ pip install -e ".[dev]"
 # Run the web server locally
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 
-# Run all 587 automated tests offline (~25s, zero API keys required)
+# Run all 594 automated tests offline (~25s, zero API keys required)
 pytest -v
 ```
 
@@ -317,7 +317,7 @@ In a test on 28 December 2026 this setup found Reddit and Quora posts, but misse
 - **Investigation:** `GET /api/overview`, `GET /api/graph` (filtered, `GZip`, `ETag`/`304`), `GET /api/messages/{id}` (text only for its submitter), `DELETE /api/messages/{id}` (submitter only), `POST /api/messages/{id}/analyze-links` (lazy sandbox backfill cached in SQLite), `GET /api/check-hash/{sha256}` (VirusTotal zero-byte pre-check `<5ms`).
 - **Hunt Agent:** `POST /api/hunt`, `GET /api/hunt/stream?seed=S-001` (Server-Sent Events replay/live stream).
 - **Reports & Threat Intel:** `POST /api/report/warning` (10 Indian languages + masked `1930` packet), `POST /api/report/speak` (`Bulbul v4 Flash` `audio/wav`), `GET /api/feed/stix.json` (STIX 2.1 `TLP:CLEAR`, labelled demo campaigns and reviewed websites, zero PII, `ETag`/`304`), `GET` and `POST /api/review/sites` and `POST /api/review/sites/check` (reviewer only), `POST /api/links/analyze` (hybrid sandbox + Sarvam-105B URL/domain check), `POST /api/lookup/passive` (SSRF-validated live RDAP + `crt.sh`).
-- **Live Ingestion:** `POST /api/analyze` (consent-gated, Guest device check / Google session / Passcode / memory-only BYOK, magic-byte check, 2-tier `SHA-256` dedup, temp-dir deletion in `finally`).
+- **Live Ingestion:** `POST /api/analyze` (consent-gated, Guest device check / Google session / Passcode / memory-only BYOK, magic-byte check, 2-tier `SHA-256` dedup, temp-dir deletion in `finally`), `GET /api/progress` (the steps a running check has finished, for whoever sent the same random `X-Check-ID`; kept in memory only).
 
 ### CLI Commands
 ```bash
@@ -364,6 +364,7 @@ ClueHunter/
 │   ├── sarvam.py             # Pooled, cached REST client for all 6 Sarvam AI products + mutagen probe
 │   ├── decide.py             # Asks Sarvam Prism how likely a message or website is to be a scam
 │   ├── extract.py            # Multimodal intake, Indic-aware regex, grounded Sarvam-105B cues
+│   ├── progress.py           # Which steps a running check has finished, for the live status
 │   ├── lookups.py            # Passive RDAP (rdap.org), CT (crt.sh), and local fixtures
 │   ├── link_sandbox.py       # Hybrid sandboxed link analyzer (static + passive RDAP/CT/urlscan + Sarvam-105B)
 │   ├── sandbox_worker.py     # Isolated subprocess worker (RLIMITs, DNS-pinned anti-SSRF, no JS/APK)
@@ -395,7 +396,7 @@ ClueHunter/
 │   └── benchmark.py          # 40-sample cache builder + compression/codec/reasoning benchmarks
 ├── opener/                   # Page opener that runs on its own machine (standard library only)
 ├── render.yaml               # Render Blueprint for the page opener
-└── tests/                    # 587 automated unit, sandbox, auth/quota, API, security, and E2E tests
+└── tests/                    # 594 automated unit, sandbox, auth/quota, API, security, and E2E tests
 ```
 
 ## 🚧 Known Limitations & Safety

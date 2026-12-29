@@ -630,6 +630,7 @@
 
   function resetSimpleToComposer({ focus = false } = {}) {
     state.activeSimpleRecordId = null;
+    if (state.checking) state.checking.stop();
     if (state.activeSimpleLocalThumb) {
       URL.revokeObjectURL(state.activeSimpleLocalThumb);
       state.activeSimpleLocalThumb = null;
@@ -638,7 +639,6 @@
     clearSelectedFile();
     document.getElementById("upload-text").value = "";
     document.getElementById("upload-error").classList.add("hidden");
-    document.getElementById("upload-progress").classList.add("hidden");
     clearNode(document.getElementById("simple-verdict-content"));
     document.getElementById("simple-composer-wrap").classList.remove("hidden");
     document.getElementById("simple-result").classList.add("hidden");
@@ -949,6 +949,251 @@
         note.textContent = "Many people have been cheated this way.";
       });
     return section;
+  }
+
+  // ── What a check is doing right now ───────────────────────────────────────
+
+  const CHECK_STEPS = {
+    read: { screenshot: ["Reading your picture", "Sarvam Document AI"], audio: ["Listening to your recording", "Sarvam Saaras v4"], text: ["Reading your message", ""], file: ["Reading your file", "Sarvam Document AI"] },
+    clues: ["Finding phone numbers, payment IDs and links", "Fixed rules"],
+    wording: ["Checking the wording for scam tricks", "Sarvam-105B"],
+    links: ["Checking where the links lead", "Fixed rules and Sarvam-105B"],
+    decide: ["Comparing with known scams and deciding", "Fixed rules and Sarvam Prism"],
+  };
+
+  /** Everything the AI is told to look for, shown while it thinks. */
+  const WORDING_QUESTIONS = [
+    "Is it posing as a bank, an office, a boss or family?",
+    "Does it rush you with a deadline?",
+    "Does it threaten to block, cut off or arrest?",
+    "Does it ask for money, gift cards or codes?",
+    "Does it promise a prize, a refund or easy income?",
+    "Does it want you to install an app?",
+    "Does it tell you to keep it secret?",
+  ];
+
+  function stepLabel(id, kind) {
+    return id === "read" ? CHECK_STEPS.read[kind] : CHECK_STEPS[id];
+  }
+
+  /** What a finished step found, in words. Only from what the server reported. */
+  function stepFinding(step) {
+    if (step.id === "read") return `${plural(step.words, "word")}${step.language ? ` in ${step.language.replace(/ \(.*/, "")}` : ""}`;
+    if (step.id === "clues") {
+      const found = [
+        [step.phones, "phone number"],
+        [step.payment_ids, "payment ID"],
+        [step.emails, "email address", "email addresses"],
+        [step.links, "link"],
+      ]
+        .filter(([count]) => count)
+        .map(([count, one, many]) => (count > 1 && many ? `${count} ${many}` : plural(count, one)));
+      if (!found.length) return "None in this message";
+      return `Found ${found.length > 1 ? `${found.slice(0, -1).join(", ")} and ${found[found.length - 1]}` : found[0]}`;
+    }
+    if (step.id === "wording") {
+      if (step.failed) return "The AI did not answer";
+      if (!step.signs) return "No warning signs in the wording";
+      return `Found ${plural(step.signs, "warning sign")}${step.trick ? `, like the known trick “${step.trick}”` : ""}`;
+    }
+    if (step.id === "links") return `Checked ${plural(step.links, "link")}${step.risky ? `, ${step.risky} ${step.risky === 1 ? "looks" : "look"} risky` : ""}`;
+    return "";
+  }
+
+  /** The list of steps. Ticks are never green: a finished step says nothing about safety. */
+  function buildSteps(kind, steps) {
+    const list = el("ol", "steps");
+    const byId = new Map(steps.map((step) => [step.id, step]));
+    const hasLinks = byId.has("links") || Boolean((byId.get("clues") || {}).links);
+    ["read", "clues", "wording", "links", "decide"].forEach((id) => {
+      if (id === "links" && !hasLinks) return;
+      const step = byId.get(id);
+      const stage = !step ? "waiting" : step.done ? "done" : "active";
+      const [title, by] = stepLabel(id, kind);
+      const li = el("li", `step step-${stage}`);
+      li.dataset.step = id;
+      const mark = el("span", "step-mark");
+      mark.setAttribute("aria-hidden", "true");
+      li.appendChild(mark);
+      const body = el("div", "step-body");
+      body.appendChild(el("p", "step-title", title));
+      const finding = stage === "done" ? stepFinding(step) : "";
+      if (finding) body.appendChild(el("p", "step-finding", finding));
+      if (stage === "active" && id === "wording") body.appendChild(el("p", "step-question"));
+      if (by) body.appendChild(el("p", "note", by));
+      li.appendChild(body);
+      list.appendChild(li);
+    });
+    return list;
+  }
+
+  /** Ask the server every 0.7 seconds what it has finished. Returns a function that stops asking. */
+  function followCheck(checkId, onProgress) {
+    let stopped = false;
+    let timer = 0;
+    const ask = async () => {
+      try {
+        const { data } = await apiJson("/api/progress", { headers: { "X-Check-ID": checkId } });
+        if (!stopped && data.steps.length) onProgress(data);
+      } catch (_) {} // the check itself reports any real problem
+      if (!stopped) timer = setTimeout(ask, 700);
+    };
+    timer = setTimeout(ask, 300);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }
+
+  function newCheckId() {
+    return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  /** The real shape of the recording, so people see that their own call is being heard. */
+  async function drawSound(box, file) {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new Ctx();
+      const sound = (await ctx.decodeAudioData(await file.arrayBuffer())).getChannelData(0);
+      ctx.close();
+      const size = Math.floor(sound.length / 56);
+      const loudness = Array.from({ length: 56 }, (_, i) => {
+        let sum = 0;
+        for (let k = i * size; k < (i + 1) * size; k += 16) sum += Math.abs(sound[k]);
+        return sum;
+      });
+      const top = Math.max(...loudness) || 1;
+      loudness.forEach((value) => {
+        const bar = el("span");
+        bar.style.height = `${Math.max(6, Math.round((value / top) * 100))}%`;
+        box.appendChild(bar);
+      });
+    } catch (_) {
+      box.remove(); // some browsers cannot decode every format; the steps still show
+    }
+  }
+
+  /**
+   * Replaces the form while a check runs. Same layout as the result, so the page does not jump when the answer comes.
+   * Returns { update, stop }. It is also in state.checking until it is stopped.
+   */
+  function showChecking(modality, { file = null, text = "" } = {}) {
+    const isPicture = Boolean(file && file.type.startsWith("image/"));
+    const kind = modality === "screenshot" && !isPicture ? "file" : modality; // a PDF
+    const box = document.getElementById("simple-checking");
+    const live = document.getElementById("checking-live");
+    clearNode(box);
+    document.getElementById("simple-composer-wrap").classList.add("hidden");
+    box.classList.remove("hidden");
+    window.scrollTo(0, 0);
+
+    const main = el("div", "answer-main");
+    const card = el("section", "checking");
+    const title = el("h1", "adv-title", "Checking your message");
+    title.tabIndex = -1;
+    const clock = el("p", "note");
+    card.append(title, clock);
+    const sending = [{ id: "read", done: false }];
+    let list = buildSteps(kind, sending);
+    card.appendChild(list);
+    main.appendChild(card);
+
+    const source = el("aside", "source is-reading");
+    source.appendChild(el("h2", "heading", "Your message"));
+    let picture = "";
+    if (isPicture) {
+      picture = URL.createObjectURL(file);
+      const frame = el("div", "scan");
+      const shot = el("img", "source-shot");
+      shot.src = picture;
+      shot.alt = "Your screenshot";
+      frame.appendChild(shot);
+      source.appendChild(frame);
+    } else if (kind === "audio") {
+      const sound = el("div", "sound");
+      sound.setAttribute("aria-hidden", "true");
+      source.appendChild(sound);
+      drawSound(sound, file);
+    } else if (file) {
+      source.appendChild(el("p", "", file.name));
+    }
+    const words = el("p", "source-text");
+    source.appendChild(words);
+    const wrap = el("div", "answer");
+    wrap.append(main, source);
+    box.appendChild(wrap);
+    title.focus({ preventScroll: true });
+
+    const showWords = (value) => {
+      if (words.childNodes.length) return;
+      value.split(/(\s+)/).forEach((part, i) => {
+        if (!part.trim()) return words.append(part);
+        const word = el("span", "word", part);
+        word.style.animationDelay = `${Math.min(i * 12, 1400)}ms`;
+        words.appendChild(word);
+      });
+    };
+    if (text) showWords(text.slice(0, 700));
+
+    const started = Date.now();
+    let question = 0;
+    const tick = () => {
+      const seconds = Math.round((Date.now() - started) / 1000);
+      clock.textContent = seconds < 25 ? `${plural(seconds, "second")}. Most checks take 10 to 20.` : `${seconds} seconds. This one takes longer than usual, and is still running.`;
+      const ask = list.querySelector(".step-question");
+      if (ask && (seconds % 3 === 0 || !ask.textContent)) {
+        ask.textContent = WORDING_QUESTIONS[question % WORDING_QUESTIONS.length];
+        question += 1;
+        ask.classList.remove("is-new");
+        void ask.offsetWidth; // restarts the fade
+        ask.classList.add("is-new");
+      }
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+
+    let shown = JSON.stringify(sending);
+    const update = ({ steps, text: read = "" }) => {
+      const now = JSON.stringify(steps.map((s) => [s.id, s.done]));
+      if (read) showWords(read);
+      source.classList.toggle("is-reading", steps.some((s) => s.id === "read" && !s.done));
+      source.classList.toggle("is-thinking", steps.some((s) => s.id === "wording" && !s.done));
+      if (now === shown) return;
+      shown = now;
+      const fresh = buildSteps(kind, steps);
+      // Only steps that finished just now are animated
+      fresh.querySelectorAll(".step-done").forEach((li) => {
+        const before = list.querySelector(`[data-step="${li.dataset.step}"]`);
+        if (!before || !before.classList.contains("step-done")) li.classList.add("just-done");
+      });
+      list.replaceWith(fresh);
+      list = fresh;
+      tick();
+      const active = steps.find((s) => !s.done);
+      if (active) live.textContent = stepLabel(active.id, kind)[0];
+    };
+    const checking = { update };
+    checking.stop = () => {
+      if (state.checking === checking) state.checking = null;
+      clearInterval(timer);
+      if (picture) URL.revokeObjectURL(picture);
+      box.classList.add("hidden");
+      clearNode(box);
+      live.textContent = "";
+    };
+    state.checking = checking;
+    return checking;
+  }
+
+  /** On the result: what was done and what each step found. Not there for saved results, which were not checked just now. */
+  function buildHowChecked(msg, uploadExtra) {
+    const steps = (uploadExtra && uploadExtra.steps) || [];
+    if (!steps.length) return null;
+    const box = el("details", "how-checked");
+    const seconds = Math.max(1, Math.round(steps.reduce((sum, s) => sum + s.seconds, 0)));
+    box.appendChild(el("summary", "", `How we checked this, in ${plural(seconds, "second")}`));
+    box.appendChild(buildSteps(msg.source_type === "screenshot" && !state.activeSimpleLocalThumb ? "file" : msg.source_type, steps));
+    return box;
   }
 
   function buildVerdictPanel(msg, verdict) {
@@ -1264,6 +1509,8 @@
     }
     if (sender && !badSender) main.appendChild(sender);
     if (seen) main.firstChild.after(seen);
+    const how = buildHowChecked(msg, uploadExtra);
+    if (how) main.appendChild(how);
     answer.appendChild(main);
     answer.appendChild(buildSource(msg, isDanger));
     container.appendChild(answer);
@@ -2427,7 +2674,6 @@
   async function submitSimpleCheck(evt) {
     evt.preventDefault();
     const errEl = document.getElementById("upload-error");
-    const progEl = document.getElementById("upload-progress");
     const submitBtn = document.getElementById("submit-upload-btn");
     const consentBox = document.getElementById("upload-consent");
     const consentLabel = document.getElementById("consent-label");
@@ -2472,14 +2718,15 @@
     }
 
     submitBtn.disabled = true;
-    progEl.classList.remove("hidden");
-    progEl.textContent = "Reading the message...";
-    const t1 = setTimeout(() => { progEl.textContent = "Looking for pressure tactics, risky links and matching campaigns..."; }, 1300);
+    const checkId = newCheckId();
+    const checking = showChecking(state.selectedModality, { file: chosenOriginalFile, text: fd.get("text") || "" });
+    const unfollow = followCheck(checkId, checking.update);
 
     try {
-      const { data } = await apiJson("/api/analyze", { method: "POST", body: fd });
-      clearTimeout(t1);
-      progEl.classList.add("hidden");
+      const { data } = await apiJson("/api/analyze", { method: "POST", body: fd, headers: { "X-Check-ID": checkId } });
+      unfollow();
+      if (state.checking !== checking) return; // signed out meanwhile, so nothing private comes back on screen
+      if (data.steps.length) checking.update({ steps: data.steps });
 
       if (chosenOriginalFile && chosenOriginalFile.type && chosenOriginalFile.type.startsWith("image/")) {
         if (state.activeSimpleLocalThumb) URL.revokeObjectURL(state.activeSimpleLocalThumb);
@@ -2495,10 +2742,14 @@
 
       await loadGraph(true);
       await loadAuthState();
+      if (state.checking !== checking) return;
+      checking.stop();
       await renderSimpleVerdict(data.record.id, data);
     } catch (err) {
-      clearTimeout(t1);
-      progEl.classList.add("hidden");
+      unfollow();
+      if (state.checking !== checking) return;
+      checking.stop();
+      document.getElementById("simple-composer-wrap").classList.remove("hidden");
       if (err.code === "NOT_A_MESSAGE") {
         renderUndetermined(err.message);
         await loadAuthState(); // it may have used a check
@@ -2582,6 +2833,7 @@
     statusEl.classList.remove("hidden");
     statusEl.textContent = "Checking the message...";
     submitBtn.disabled = true;
+    let unfollow = () => {};
 
     try {
       const headers = {};
@@ -2612,7 +2864,14 @@
         fd.append("file", sendFile, sendFile.name);
       }
 
+      headers["X-Check-ID"] = newCheckId();
+      const kind = state.advModality;
+      unfollow = followCheck(headers["X-Check-ID"], ({ steps }) => {
+        const active = steps.find((s) => !s.done);
+        if (active) statusEl.textContent = `${stepLabel(active.id, kind)[0]}...`;
+      });
       const { data } = await apiJson("/api/analyze", { method: "POST", headers, body: fd });
+      unfollow();
       document.getElementById("adv-byok-key").value = "";
       closeAdvModal();
       statusEl.classList.add("hidden");
@@ -2624,6 +2883,7 @@
       await inspectNode(data.record.id, data);
       revealInspector();
     } catch (err) {
+      unfollow();
       statusEl.classList.add("hidden");
       errEl.textContent = err.code === "NOT_A_MESSAGE" ? `Unable to determine. ${err.message}` : err.message;
       errEl.classList.remove("hidden");

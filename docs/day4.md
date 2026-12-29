@@ -76,6 +76,22 @@ The same picture then came back red in 3 of 3 full runs. On messages we wrote, c
 - **Real adverts:** of 40 from the Indian collection, judged by wording alone, red went from 8 to 4, amber from 12 to 18 and green from 20 to 18. They remain the weak spot.
 - **Limits:** we wrote these messages ourselves, the sets are small, and the chat model still answers differently from run to run.
 
+## Showing what happens during a check
+
+A check takes about 10 to 20 seconds, and the page used to show one line of text that changed on a timer. Now it lists the real steps, each with the tool that does it:
+
+1. Reading the picture, recording or message, with the words appearing as soon as they are read.
+2. Finding phone numbers, payment IDs and links.
+3. Checking the wording for scam tricks.
+4. Checking where the links lead, only if there are any.
+5. Comparing with known scams and deciding.
+
+- **Nothing is made up:** a step is ticked only when the server says it is finished, and there is no percentage, because nobody knows how long the AI will take. While the AI reads the wording, the page shows the questions it has been told to ask. It does not report on them one by one.
+- **Ticks are never green**, so a finished step is not mistaken for "safe".
+- **Private:** the browser picks a random number for each check, and only that number opens its progress. Identifiers in the text are masked, and it is all forgotten when the check ends.
+- **Afterwards** the result keeps the list under "How we checked this".
+- **Limit:** progress is kept in the memory of one server process. With several, checks would still work but the steps could stand still.
+
 ## Still to do
 
 - Try the live site on another person's phone over mobile data.

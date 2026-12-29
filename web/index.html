@@ -111,7 +111,6 @@
             </label>
             <button type="submit" class="btn btn-main btn-big" id="submit-upload-btn">Check this message</button>
           </div>
-          <div id="upload-progress" class="status-line hidden" role="status" aria-live="polite"></div>
           <div id="upload-error" class="error-line hidden" role="alert"></div>
         </form>
       </div>
@@ -139,6 +138,9 @@
         <p class="note">These examples were written for this demo.</p>
       </div>
     </section>
+
+    <section class="hidden" id="simple-checking" aria-label="Checking your message"></section>
+    <div id="checking-live" class="sr-only" role="status"></div>
 
     <section class="result hidden" id="simple-result" aria-label="Result">
       <button type="button" class="btn btn-quiet" id="btn-check-another">Check another message</button>

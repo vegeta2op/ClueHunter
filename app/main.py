@@ -26,6 +26,7 @@ from app.sarvam import DOC_AI_MAX_FILE_BYTES, SAARAS_MAX_FILE_BYTES, SarvamClien
 from app.schemas import (
     AnalyzeResponse,
     AuthStateResponse,
+    CheckProgressResponse,
     DeleteResponse,
     ErrorDetail,
     ErrorResponse,
@@ -344,7 +345,7 @@ def create_app(
             CORSMiddleware,
             allow_origins=cfg.cors_origins,
             allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-            allow_headers=["Content-Type", "X-Demo-Passcode", "X-Sarvam-Api-Key", "X-Device-ID", "X-Request-ID", "If-None-Match"],
+            allow_headers=["Content-Type", "X-Demo-Passcode", "X-Sarvam-Api-Key", "X-Device-ID", "X-Check-ID", "X-Request-ID", "If-None-Match"],
             expose_headers=["X-Request-ID", "X-Process-Time-Ms", "ETag", "X-STIX-Version", "X-ClueHunter-Cached"],
         )
 
@@ -471,12 +472,17 @@ def create_app(
             return resp
 
         duration_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-        service.metrics.record_http(response.status_code)
+        # Asked for every second during a check, so it would drown the log and the request count
+        is_routine = request.url.path == "/api/progress" and response.status_code == 200
+        if not is_routine:
+            service.metrics.record_http(response.status_code)
         _apply_security_headers(response, request_id=rid, duration_ms=duration_ms)
         if request.url.path.startswith("/api/"):
             response.headers.setdefault("Cache-Control", "no-store")  # replies can hold private messages
         if _is_https(request):
             response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+        if is_routine:
+            return response
         logger.info(
             "HTTP request completed",
             extra={
@@ -1152,6 +1158,15 @@ def create_app(
 
     # ── Live Multimodal Ingestion ─────────────────────────────────────────────
 
+    @api.get(
+        "/api/progress",
+        response_model=CheckProgressResponse,
+        tags=["Ingestion"],
+        summary="What a running check has finished so far, for whoever started it with the same X-Check-ID",
+    )
+    async def api_progress(x_check_id: str | None = Header(default=None)) -> CheckProgressResponse:
+        return CheckProgressResponse(**service.progress.snapshot(x_check_id))
+
     @api.post(
         "/api/analyze",
         dependencies=waits_on_others,
@@ -1172,6 +1187,7 @@ def create_app(
         x_sarvam_api_key: str | None = Header(default=None),
         x_demo_passcode: str | None = Header(default=None),
         x_device_id: str | None = Header(default=None),
+        x_check_id: str | None = Header(default=None),
     ) -> AnalyzeResponse:
         upload_filename: str | None = None
         upload_bytes: bytes | None = None
@@ -1188,23 +1204,28 @@ def create_app(
                 upload_bytes = chunk
 
         effective_dev = _effective_device_id(request, x_device_id)
-        result = service.analyze_submission(
-            consent=consent,
-            source_type=source_type,
-            language=language,
-            text=text,
-            image_width=image_width,
-            upload_filename=upload_filename,
-            upload_bytes=upload_bytes,
-            upload_exceeded_limit=upload_exceeded,
-            client_ip=_client_ip(request),
-            byok_key=x_sarvam_api_key,
-            demo_passcode=x_demo_passcode,
-            session_user=_current_user(request),
-            device_id=effective_dev,
-            basic_auth_ok=bool(getattr(request.state, "basic_auth_ok", False)),
-            connection_ip=_connection_ip(request),
-        )
+        progress = service.progress.open(x_check_id)
+        try:
+            result = service.analyze_submission(
+                consent=consent,
+                source_type=source_type,
+                language=language,
+                text=text,
+                image_width=image_width,
+                upload_filename=upload_filename,
+                upload_bytes=upload_bytes,
+                upload_exceeded_limit=upload_exceeded,
+                client_ip=_client_ip(request),
+                byok_key=x_sarvam_api_key,
+                demo_passcode=x_demo_passcode,
+                session_user=_current_user(request),
+                device_id=effective_dev,
+                basic_auth_ok=bool(getattr(request.state, "basic_auth_ok", False)),
+                connection_ip=_connection_ip(request),
+                progress=progress,
+            )
+        finally:
+            service.progress.close(x_check_id, progress)
         # Anchor device ID in HttpOnly cookie so clearing browser localStorage neither resets the guest allowance
         # nor locks people out of their own submissions (EventSource cannot send X-Device-ID at all)
         if effective_dev and not request.cookies.get(DEVICE_COOKIE_NAME):

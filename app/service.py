@@ -85,6 +85,7 @@ from app.sarvam import (
 )
 from app.schemas import (
     AnalyzeResponse,
+    CheckStepOut,
     CampaignSummaryOut,
     CueOut,
     DeleteResponse,
@@ -121,6 +122,7 @@ from app.schemas import (
 from app.security import LoginThrottle, OperationalMetrics, RateLimiter, validate_magic_bytes
 from app.stix import build_stix_bundle
 from app.storage import ClueStore, compute_bytes_sha256, compute_text_sha256
+from app.progress import CheckProgress, ProgressBoard
 from app.remote_opener import RemoteOpener
 from app.sender import check_sender
 from app.tricks import TRICKS
@@ -504,6 +506,7 @@ class ClueHunterService:
             daily_server_cap=settings.daily_server_cap,
         )
         self.metrics = metrics or OperationalMetrics()
+        self.progress = ProgressBoard()
         self.login_throttle = LoginThrottle()
 
         self._media_index: dict[str, dict[str, Any]] = {}
@@ -1795,6 +1798,7 @@ class ClueHunterService:
         device_id: str | None = None,
         basic_auth_ok: bool = False,
         connection_ip: str = "unknown",
+        progress: CheckProgress | None = None,
     ) -> AnalyzeResponse:
         if not consent:
             raise ValidationErrorAPI(
@@ -1803,6 +1807,7 @@ class ClueHunterService:
                 code="CONSENT_REQUIRED",
             )
 
+        progress = progress or CheckProgress()
         norm_source = source_type.strip().lower()
         if norm_source not in {"text", "screenshot", "audio"}:
             raise ValidationErrorAPI("source_type must be one of: text, screenshot, audio.")
@@ -1955,6 +1960,7 @@ class ClueHunterService:
 
                 _charge_server_and_user_quota()
 
+                progress.start("read")
                 extracted_text = raw_text
                 if resolved_lang == "unknown":
                     resolved_lang = detect_message_language(extracted_text)
@@ -1994,6 +2000,7 @@ class ClueHunterService:
 
                 _charge_server_and_user_quota()
 
+                progress.start("read")
                 with tempfile.TemporaryDirectory(prefix="cluehunter_upload_") as tmpdir:
                     temp_path = Path(tmpdir) / f"upload{ext}"
                     temp_path.write_bytes(upload_bytes)
@@ -2057,6 +2064,12 @@ class ClueHunterService:
             # Novel message -> deterministic regex + Sarvam-105B. Without some reasoning it flags
             # everyday bank alerts and one-time codes as scams
             self.metrics.record_novel_analysis()
+            progress.done(
+                text=mask_text_identifiers(extracted_text, test_mode=True, defang_urls=True),
+                words=len(extracted_text.split()),
+                language=SUPPORTED_LANGUAGES[resolved_lang].name if resolved_lang in SUPPORTED_LANGUAGES else None,
+            )
+            progress.start("clues")
             indicators = _limit_indicators(extract_indicators(extracted_text, test_mode=self.settings.test_mode))
             if not has_enough_to_check(extracted_text, indicators):
                 _refuse(
@@ -2064,6 +2077,13 @@ class ClueHunterService:
                     if norm_source == "screenshot"
                     else "We couldn't hear a message in this recording. Try one where the caller speaks clearly."
                 )
+            found = Counter(i.type for i in indicators)
+            draft = MessageRecord(id="draft", source_type=norm_source, text=extracted_text, indicators=indicators)  # type: ignore[arg-type]
+            link_count = len(extract_link_targets_from_record(draft))
+            progress.done(
+                phones=found["phone"], payment_ids=found["upi"], emails=found["email"], links=link_count + count_unchecked_links(draft)
+            )
+            progress.start("wording")
             cue_meta: dict[str, Any] = {}
             cues = extract_cues(
                 extracted_text,
@@ -2087,6 +2107,11 @@ class ClueHunterService:
                     "This doesn't look like a message someone sent you, so we can't say whether it's safe. "
                     "Add the message, email or link you're unsure about."
                 )
+            progress.done(
+                signs=len({c.type for c in cues}),
+                trick=TRICKS[cue_meta["trick"]].name if cue_meta.get("trick") in TRICKS and cues else None,
+                failed=cues_failed,
+            )
             record_id = retry_of.id if retry_of is not None else self.store.allocate_user_record_id()
             source_typed: SourceType = norm_source  # type: ignore[assignment]
             new_record = MessageRecord(
@@ -2113,18 +2138,25 @@ class ClueHunterService:
                 self.store.add_submitter(record_id, owner_key)
             # Automatically analyze any extracted URLs/domains in sandbox mode for newly submitted messages
             # (covered by this submission's own quota charge; at most four links)
+            if link_count:
+                progress.start("links")
             links, _, _ = self._ensure_links_analyzed_for_record(
                 new_record,
                 sarvam_client=None if cues_failed else client,
                 use_cache=use_disk_cache,
                 persist_to_store=not cues_failed,
             )
+            if link_count:
+                progress.done(links=len(links), risky=sum(link.risk_level != "low" for link in links))
+            progress.start("decide")
             self.store.set_scam_probability(
                 record_id, None if cues_failed else scam_probability(extracted_text, links, client)
             )
             self.invalidate_cache()
             snap = self._get_snapshot()
+            progress.done()
             return AnalyzeResponse(
+                steps=[CheckStepOut(**step) for step in progress.steps()],
                 dedup_hit=False,
                 dedup_tier=None,
                 submission_count=submission_count,
