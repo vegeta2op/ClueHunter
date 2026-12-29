@@ -159,6 +159,20 @@ def _validate_upload_file(
     return path.read_bytes()
 
 
+_CLUE_IN_DESCRIPTION_RE = re.compile(r"\d{4}|@|[A-Za-z0-9-]\.[A-Za-z]{2}")
+
+
+def _without_descriptions(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Drop what Document AI says about an icon or photo, such as "This is a thumbs up sign": nobody wrote that.
+
+    Kept when it holds a number, an address or a website, or when hardly any other text was found.
+    """
+    written = [b for b in blocks if b.get("layout_tag") != "image"]
+    if sum(len(str(b.get("text") or "").split()) for b in written) < 8:
+        return blocks
+    return [b for b in blocks if b.get("layout_tag") != "image" or _CLUE_IN_DESCRIPTION_RE.search(str(b.get("text") or ""))]
+
+
 def _extract_text_from_doc_ai_results(results: dict[str, Any]) -> str:
     """Extract ordered plain text from Sarvam Document AI /results payload."""
     parts: list[str] = []
@@ -176,7 +190,7 @@ def _extract_text_from_doc_ai_results(results: dict[str, Any]) -> str:
                     blocks = page.get("blocks")
                     if isinstance(blocks, list):
                         ordered = sorted(
-                            (b for b in blocks if isinstance(b, dict)),
+                            _without_descriptions([b for b in blocks if isinstance(b, dict)]),
                             key=lambda b: b.get("reading_order", 0),
                         )
                         for block in ordered:

@@ -101,6 +101,7 @@ from app.schemas import (
     MaskedIndicatorOut,
     MessageDetailResponse,
     MessageLinkAnalysisResponse,
+    NewsArticleOut,
     OverviewResponse,
     PassiveLookupResponse,
     ReadinessResponse,
@@ -110,6 +111,8 @@ from app.schemas import (
     SeenBeforeOut,
     SenderOut,
     SharedIndicatorOut,
+    TrickNewsResponse,
+    TrickOut,
     UserHistoryItemOut,
     UserHistoryResponse,
     UserOut,
@@ -120,6 +123,7 @@ from app.stix import build_stix_bundle
 from app.storage import ClueStore, compute_bytes_sha256, compute_text_sha256
 from app.remote_opener import RemoteOpener
 from app.sender import check_sender
+from app.tricks import TRICKS
 from app.wording import same_wording, wording_sketch
 
 ALLOWED_MEDIA_FILENAME_RE = re.compile(r"^S-\d{3}\.(png|wav)$")
@@ -830,6 +834,7 @@ class ClueHunterService:
         lang_name = SUPPORTED_LANGUAGES[rec.language].name if rec.language in SUPPORTED_LANGUAGES else rec.language
         link_analyses, has_unanalyzed_links = ([], False) if redacted else self._load_cached_links_for_record(rec)
         sender = None if redacted else check_sender(rec.text)
+        trick = meta.get("trick")
         return MessageDetailResponse(
             id=rec.id,
             source_type=rec.source_type,
@@ -863,6 +868,7 @@ class ClueHunterService:
             unchecked_link_count=0 if redacted else count_unchecked_links(rec),
             analysis_incomplete=bool(meta.get("analysis_incomplete")),
             ai_opinion=None if redacted else ai_opinion(meta.get("scam_probability"), link_analyses),
+            trick=TrickOut(id=trick, name=TRICKS[trick].name) if trick in TRICKS and not redacted else None,
             redacted=redacted,
             can_delete=can_delete,
             seen_before=None if redacted else self._seen_before(rec, snap=snap, viewer=viewer),
@@ -1706,6 +1712,11 @@ class ClueHunterService:
         for rec in {rec.id: rec for rec, _ in found}.values():
             self._ensure_links_analyzed_for_record(rec, sarvam_client=client, use_cache=False, server_funded=True)
 
+    def trick_news(self, trick: str) -> TrickNewsResponse:
+        if trick not in TRICKS:
+            raise NotFoundError("We don't know a scam by that name.")
+        return TrickNewsResponse(trick=trick, articles=[NewsArticleOut(**a) for a in self.live_lookup.trick_news(trick)])
+
     def passive_domain_lookup(self, *, domain: str, client_ip: str) -> PassiveLookupResponse:
         self._enforce_ip_rate_limit(client_ip)
         try:
@@ -2095,6 +2106,7 @@ class ClueHunterService:
                 submitted_by_user_id=session_user.id if session_user is not None else None,
                 analysis_incomplete=cues_failed,
                 cue_rules=CUE_RULES_VERSION,
+                trick=cue_meta.get("trick"),
             )
             submission_count = self.store.increment_submission(record_id) if retry_of is not None else 1
             if owner_key is not None:

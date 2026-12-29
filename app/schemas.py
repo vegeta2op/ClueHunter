@@ -336,7 +336,7 @@ class MessageLinkAnalysisResponse(BaseModel):
     cached_reused: int
     sandbox_mode: Literal["passive_sandbox", "active_sandbox"]
     links: list[LinkAnalysisOut] = Field(default_factory=list)
-    ai_opinion: Literal["scam", "ordinary"] | None = Field(
+    ai_opinion: Literal["scam", "maybe_scam", "ordinary"] | None = Field(
         default=None, description="What the decision model thinks of the message now that its links were checked."
     )
 
@@ -358,6 +358,23 @@ class SenderOut(BaseModel):
 
     address: str = Field(description="Masked sender address.")
     warnings: list[str] = Field(default_factory=list)
+
+
+class TrickOut(BaseModel):
+    id: str
+    name: str
+
+
+class NewsArticleOut(BaseModel):
+    title: str
+    source: str
+    url: str
+    date: str
+
+
+class TrickNewsResponse(BaseModel):
+    trick: str
+    articles: list[NewsArticleOut]
 
 
 class MessageDetailResponse(BaseModel):
@@ -384,9 +401,10 @@ class MessageDetailResponse(BaseModel):
     analysis_incomplete: bool = Field(
         default=False, description="The AI or text reading failed, so an absence of warnings proves nothing."
     )
-    ai_opinion: Literal["scam", "ordinary"] | None = Field(
+    ai_opinion: Literal["scam", "maybe_scam", "ordinary"] | None = Field(
         default=None, description="What the decision model thought. Left out when it was unsure or did not answer."
     )
+    trick: TrickOut | None = Field(default=None, description="The known scam it resembles, if the AI named one.")
     redacted: bool = Field(default=False, description="Text is hidden because the viewer did not submit it.")
     can_delete: bool = False
     seen_before: SeenBeforeOut | None = Field(default=None, description="Left out when the text is hidden from the viewer.")

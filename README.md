@@ -15,7 +15,7 @@
 ![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
 ![Cloudflare DNS](https://img.shields.io/badge/Cloudflare_DNS-F38020?logo=cloudflare&logoColor=white)
 ![Render](https://img.shields.io/badge/Render-000000?logo=render&logoColor=white)
-![571 tests passing](https://img.shields.io/badge/tests-571_passing-1f883d?logo=pytest&logoColor=white)
+![587 tests passing](https://img.shields.io/badge/tests-587_passing-1f883d?logo=pytest&logoColor=white)
 
 🌐 [**Try it live**](https://cluehunter.harshit.wiki/) · 📡 [Threat feed (STIX 2.1, mostly demo data)](https://cluehunter.harshit.wiki/api/feed/stix.json) · 🧩 [API docs](https://cluehunter.harshit.wiki/docs) · 💚 [Server status](https://cluehunter.harshit.wiki/ready)
 
@@ -26,7 +26,7 @@ ClueHunter is a scam-campaign investigation tool built in public for the **Sarva
 | | |
 |---|---|
 | 🏆 **Track** | Open Initiative — Sarvam Year-End Hackathon (25–30 Dec 2026) |
-| ✅ **Current stage** | **Live since 27 Dec (Day 3)** at [cluehunter.harshit.wiki](https://cluehunter.harshit.wiki/). Simple View gives a verdict and what to do; Advanced View shows the campaigns and the evidence. Links are checked against domain records, certificates, Cloudflare's blocklist and, where a page opener is set up, the page itself. Accuracy on the 40 demo messages: `1.0000` precision, `0.8475` recall, `0.9174` F1. **571 automated tests** and a [security test of every endpoint](docs/day3.md#security-test-owasp-top-102025) |
+| ✅ **Current stage** | **Live since 27 Dec (Day 3)** at [cluehunter.harshit.wiki](https://cluehunter.harshit.wiki/). Simple View gives a verdict and what to do; Advanced View shows the campaigns and the evidence. Links are checked against domain records, certificates, Cloudflare's blocklist and, where a page opener is set up, the page itself. Accuracy on the 40 demo messages: `1.0000` precision, `0.8475` recall, `0.9174` F1. **587 automated tests** and a [security test of every endpoint](docs/day3.md#security-test-owasp-top-102025) |
 | 📅 **Next (Days 4–5)** | Check the live site on phones over mobile data, submit the Sarvam Product Feedback form (`+10 pts`), record the 90s demo video (`+10 pts`), feature freeze **29 Dec 8 pm IST**, submit on 30 Dec |
 | 📚 **Docs & Logs** | [`docs/PLAN.md`](docs/PLAN.md) · [`docs/day1.md`](docs/day1.md) · [`docs/day2.md`](docs/day2.md) · [`docs/day3_plan.md`](docs/day3_plan.md) · [`docs/day3.md`](docs/day3.md) · [`docs/day4.md`](docs/day4.md) · [`docs/FUTURE_ROADMAP.md`](docs/FUTURE_ROADMAP.md) |
 | 🌐 **Live demo / Video** | **https://cluehunter.harshit.wiki/** (3 free checks per device, more after signing in with Google); 90s demo video planned for 29 Dec |
@@ -56,6 +56,8 @@ Whenever a message contains a `url`, `domain`, or `apk_link` indicator, ClueHunt
 - **Could not open is not safe:** When page opening is on and an unknown or young website does not load, the answer is "We couldn't open the website", never "No scam signs found".
 - **What others say (`CLUEHUNTER_FIRECRAWL_URL`, optional):** [Firecrawl](https://www.firecrawl.dev/) looks for posts about the website on Truecaller, Reddit, Quora, Trustpilot, Consumer Complaints and Voxya. The result links to them under "What others say about this website". Only websites up to a year old, or of unknown age, are looked up. Two names are sent, to Firecrawl and the search engine it uses: the website's address and the name its page gives itself, so that a copy of a real company shows up. Posts can raise such a website to "Some risk", never clear one. Other search results are only shown to the decision model below, because anybody can publish a page. On Trustpilot only the website's own review page counts. See [Look for scam posts with Firecrawl](#look-for-scam-posts-with-firecrawl).
 - **A decision model weighs the message:** [Sarvam Prism](https://docs.sarvam.ai/api/token-factory/models/sarvam-prism) reads the message and what we found out about its websites, and answers one question: is this a scam? When it is at least 90% sure, the result is never green, and it is red if there is any other warning sign. When it says 10% or less, pushy wording ("only today", "get a reward") no longer makes a message amber on its own, and neither does "pay the driver" when the message names nowhere to send money. When every link was opened and ends on the real website of a bank, office or well-known company, 50% or less is enough. It can never clear a risky link or a match with a known scam.
+- **Leaning towards a scam is never green:** From 50% the result is at least "Be careful", even when nothing else was found. The exception is a message whose links all end on the real company's website, because real adverts score up to 89%.
+- **Known tricks and the news:** Sarvam-105B may name one of 19 common scams, such as a fake boss who wants gift cards ([`app/tricks.py`](app/tricks.py)). The result then links to recent articles about it from Google News. Only our own fixed search words are sent, never anything from the message. The news never changes the result: when we let Prism read it, a genuine "gift card added to your account" alert went from 9% to 81%. If the search fails, articles saved in [`data/fixtures/news.json`](data/fixtures/news.json) are shown.
 - **And the website:** Prism also gets the opened page, the website's age and the search results together. From 80% the website is at least "Some risk". Below 50%, it overrules the chat model, which often calls genuine new shops fake. In between, a website over a year old can be "Some risk" but not red on the chat model's word. It never overrules the fixed rules. [How well this works](docs/day4.md#does-the-decision-model-help).
 - **Pages built from the same scam kit:** Each opened page gets a fingerprint of its form fields with its layout or file names, never its texts. When another website has the same one, the result says so, and a copy of a page rated high risk is riskier on websites up to a year old. In the graph this is a medium signal: kits are sold to many scammers, so messages are joined only if their wording matches too. A page whose code reports to a Telegram bot is flagged as well.
 - **The AI must give a reason that holds up:** It can raise the risk only for a named warning sign that is checked against the page and the address. It can never lower the result below the rules, and it cannot call the real website of a bank or office a fake.
@@ -193,7 +195,7 @@ pip install -e ".[dev]"
 # Run the web server locally
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 
-# Run all 571 automated tests offline (~25s, zero API keys required)
+# Run all 587 automated tests offline (~25s, zero API keys required)
 pytest -v
 ```
 
@@ -393,7 +395,7 @@ ClueHunter/
 │   └── benchmark.py          # 40-sample cache builder + compression/codec/reasoning benchmarks
 ├── opener/                   # Page opener that runs on its own machine (standard library only)
 ├── render.yaml               # Render Blueprint for the page opener
-└── tests/                    # 571 automated unit, sandbox, auth/quota, API, security, and E2E tests
+└── tests/                    # 587 automated unit, sandbox, auth/quota, API, security, and E2E tests
 ```
 
 ## 🚧 Known Limitations & Safety

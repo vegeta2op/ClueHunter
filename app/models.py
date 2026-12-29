@@ -6,6 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.tricks import TRICKS
+
 SourceType = Literal["text", "screenshot", "audio"]
 OriginType = Literal["synthetic", "real"]
 IndicatorType = Literal["phone", "upi", "email", "domain", "url", "apk_link"]
@@ -65,6 +67,12 @@ class CueExtractionResponse(BaseModel):
 
     ordinary: bool = False  # the AI judged the whole message to be an everyday one
     cues: list[Cue] = Field(default_factory=list)
+    trick: str | None = None  # a key of app.tricks.TRICKS
+
+    @field_validator("trick", mode="before")
+    @classmethod
+    def _only_known_tricks(cls, value: object) -> str | None:
+        return value if isinstance(value, str) and value in TRICKS else None
 
 
 class MessageRecord(BaseModel):

@@ -49,6 +49,7 @@ from app.schemas import (
     ReviewListResponse,
     ReviewSiteRequest,
     SpeakRequest,
+    TrickNewsResponse,
     UserHistoryResponse,
     UserOut,
     WarningRequest,
@@ -1126,6 +1127,17 @@ def create_app(
         if _etag_matches(if_none_match, etag):
             return Response(status_code=304, headers=headers)
         return JSONResponse(content=bundle, headers=headers)
+
+    @api.get(
+        "/api/tricks/{trick}/news",
+        dependencies=waits_on_others,
+        response_model=TrickNewsResponse,
+        tags=["Reports & Feeds"],
+        summary="Recent news about one of the known scams, searched with fixed words and never with a person's message",
+        responses=_COMMON_ERROR_RESPONSES,
+    )
+    def api_trick_news(trick: str) -> TrickNewsResponse:
+        return service.trick_news(trick)
 
     @api.post(
         "/api/lookup/passive",

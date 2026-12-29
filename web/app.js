@@ -8,9 +8,9 @@
   const TACTICS = {
     urgency: { label: "Rushes you", hint: "It wants you to act before you can think or ask anyone." },
     threat: { label: "Threatens you", hint: "It says your account, power supply or legal record is at risk." },
-    impersonation: { label: "Pretends to be official", hint: "It poses as a bank, courier, police or electricity office." },
+    impersonation: { label: "Pretends to be someone else", hint: "It poses as a bank, an office, the police, a boss or someone you know." },
     secrecy: { label: "Asks you to keep quiet", hint: "It does not want you to check with anyone else." },
-    payment_request: { label: "Asks for money", hint: "It wants a fee, a UPI transfer or a payment to claim something." },
+    payment_request: { label: "Asks for money", hint: "It wants a fee, a UPI transfer, gift cards or your codes." },
     remote_access: { label: "Wants into your phone", hint: "It pushes an unknown app or screen sharing." },
     reward: { label: "Promises easy money", hint: "It offers instant cash, a refund or easy work." },
   };
@@ -727,7 +727,7 @@
     const nowhereToPay = !(msg.indicators || []).length && !(msg.link_analyses || []).length;
     return (
       (leadsToRealSite(msg) ||
-        (msg.cues || []).every((c) => c.type === "urgency" || c.type === "reward" || (c.type === "payment_request" && nowhereToPay))) &&
+        (msg.cues || []).every((c) => c.type === "urgency" || c.type === "reward" || (["payment_request", "impersonation"].includes(c.type) && nowhereToPay))) &&
       (msg.indicators || []).every((i) => i.type === "url" || i.type === "domain") &&
       (msg.link_analyses || []).every((l) => l.risk_level === "low" && !l.page_unread) &&
       !(msg.sender && msg.sender.warnings.length) &&
@@ -803,6 +803,14 @@
         reason: "Our AI thinks this is a scam, although we found no other warning signs.",
       };
     }
+    if (msg.ai_opinion === "maybe_scam" && !signs) {
+      return {
+        tier: "caution",
+        headline: "Be careful. This looks suspicious.",
+        action: "Don't pay, buy anything or share a code. First call the person or office on a number you already have.",
+        reason: "Our AI thinks this may be a scam, although we found no other warning signs.",
+      };
+    }
     if (signs && msg.ai_opinion === "ordinary" && onlyPushy(msg)) {
       return {
         tier: "safe",
@@ -811,7 +819,7 @@
         reason: "Some wording deserves a second look, but our AI thinks this is an ordinary message and we found nothing else against it. That does not prove it is genuine.",
       };
     }
-    if (signs && invitesToKnownSite(msg)) {
+    if (signs && msg.ai_opinion !== "maybe_scam" && invitesToKnownSite(msg)) {
       const site = links[0];
       return {
         tier: "safe",
@@ -911,6 +919,35 @@
     if (seen.title === "Seen before" && verdict.tier === "safe") more = " That alone doesn't make it a scam.";
     if (seen.title === "Not seen before" && verdict.tier === "caution" && !msg.campaign_id) more = " That doesn't make it safe, because new scams start this way.";
     section.appendChild(el("p", "", seen.text + more));
+    return section;
+  }
+
+  /** Newspapers on the same kind of scam. It explains the warning and never changes it. */
+  function buildTrickNews(msg, verdict) {
+    if (!msg.trick || verdict.tier === "safe") return null;
+    const section = el("section");
+    section.appendChild(el("h2", "heading", `Known trick: ${msg.trick.name}`));
+    const note = el("p", "", "Looking for news about this trick…");
+    section.appendChild(note);
+    apiJson(`/api/tricks/${encodeURIComponent(msg.trick.id)}/news`)
+      .then(({ data }) => {
+        if (!data.articles.length) throw new Error("no news");
+        note.textContent = "In the news:";
+        const list = el("ul");
+        data.articles.forEach((article) => {
+          const li = el("li", "", `${article.source}: `);
+          const link = el("a", "", article.title);
+          link.href = article.url;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          li.appendChild(link);
+          list.appendChild(li);
+        });
+        section.appendChild(list);
+      })
+      .catch(() => {
+        note.textContent = "Many people have been cheated this way.";
+      });
     return section;
   }
 
@@ -1207,7 +1244,7 @@
     }
     const sender = buildSender(msg);
     const badSender = sender && msg.sender.warnings.length > 0;
-    [badSender ? sender : null, buildReasons(msg, verdict), buildLinksSection(msg, linkCheckFailed), msg.campaign_id ? buildWarnSection(msg) : null]
+    [badSender ? sender : null, buildReasons(msg, verdict), buildTrickNews(msg, verdict), buildLinksSection(msg, linkCheckFailed), msg.campaign_id ? buildWarnSection(msg) : null]
       .filter(Boolean)
       .forEach((section) => main.appendChild(section));
     const seen = buildSeenBefore(msg, verdict);

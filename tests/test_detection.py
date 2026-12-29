@@ -518,7 +518,7 @@ def test_part_of_a_long_message_is_never_judged_as_the_whole_message() -> None:
 
 def test_only_a_sure_answer_counts() -> None:
     assert [ai_opinion(p, []) for p in (None, 0.0, 0.1, 0.11, 0.56, 0.89, 0.9, 1.0)] == [
-        None, "ordinary", "ordinary", None, None, None, "scam", "scam",
+        None, "ordinary", "ordinary", None, "maybe_scam", "maybe_scam", "scam", "scam",
     ]
     real = LinkAnalysisOut(
         target_sha256="x", url_defanged="", domain_defanged="airtel[.]in", risk_level="low", deterministic_floor="low",
@@ -526,7 +526,7 @@ def test_only_a_sure_answer_counts() -> None:
     )
     other = real.model_copy(update={"ends_on_real_site": False})
     assert [ai_opinion(p, [real]) for p in (None, 0.5, 0.51, 0.9)] == [None, "ordinary", None, "scam"]
-    assert ai_opinion(0.5, [real, other]) is None
+    assert ai_opinion(0.4, [real, other]) is None and ai_opinion(0.5, [real, other]) == "maybe_scam"
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js")
@@ -554,6 +554,10 @@ def test_decision_model_can_warn_and_can_only_clear_pushy_wording() -> None:
         ({**pushy, "link_analyses": [{**low, "risk_level": "medium"}]}, "caution"),
         ({**pushy, "link_analyses": [{**low, "risk_level": "high"}]}, "danger"),
         ({**pushy, "cues": [{"type": "payment_request"}]}, "safe"),  # "pay the driver", with nowhere to send money
+        ({**pushy, "cues": [{"type": "impersonation"}]}, "safe"),  # "this is Arjun's class teacher", asking for nothing risky
+        ({**pushy, "cues": [{"type": "impersonation"}], "ai_opinion": None}, "caution"),
+        ({**pushy, "cues": [{"type": "impersonation"}], "indicators": [{"type": "phone"}]}, "caution"),
+        ({**pushy, "cues": [{"type": "impersonation"}, {"type": "payment_request"}]}, "danger"),
         ({**pushy, "cues": [{"type": "payment_request"}], "link_analyses": [low]}, "caution"),
         ({**pushy, "cues": [{"type": "payment_request"}], "indicators": [{"type": "url"}]}, "caution"),
         ({**pushy, "cues": [{"type": "payment_request"}], "ai_opinion": None}, "caution"),
@@ -820,7 +824,7 @@ def test_the_decision_model_is_not_asked_once_the_daily_budget_is_used_up(tmp_pa
 
 
 def test_the_message_is_judged_again_after_its_links_are_checked_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    answers = [0.5, 0.97, None]
+    answers = [0.4, 0.97, None]
     monkeypatch.setattr("app.service.scam_probability", lambda text, links, client: answers.pop(0))
     client = TestClient(_app(tmp_path, LinkAI(tmp_path)))
     rid = _send(client, "Look at this shop https://meadow-milk.in/offers").json()["record"]["id"]

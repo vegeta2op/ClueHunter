@@ -52,6 +52,30 @@ Scam posts are only looked for on websites up to a year old, or of unknown age. 
 - Websites on platforms such as Google Forms or Telegram cannot be listed, because the feed names whole websites.
 - Two browsers used by one person who is not signed in still count as two people.
 
+## A real scam that came back green
+
+A real "boss needs gift cards" chat was missed on 29 December. We ran the same picture ten times: 7 runs found no warning signs, 1 found weak ones and 2 were red. The causes, and what changed:
+
+| Cause | Change |
+|---|---|
+| The AI's instructions never mentioned gift cards, a fake boss or a polite opening | They do now, and the AI names the trick from a list of 19 |
+| Prism said 56 to 84%, and everything between 10 and 90% was ignored | From 50% the result is never green |
+| Document AI described the thumbs-up button in Hindi, so an English chat was labelled Hindi | Its descriptions of icons and photos are left out, unless they hold a number, an address or a website |
+| Only websites were looked up online, never the kind of scam | The result links to news about the same trick |
+
+The same picture then came back red in 3 of 3 full runs. On messages we wrote, checked with the finished code and the real models:
+
+| Messages | Scams: red | amber | green | Genuine: green | amber | red |
+|---|---|---|---|---|---|---|
+| Used while changing the instructions (11 scams, 12 genuine) | 10 | 1 | 0 | 12 | 0 | 0 |
+| Kept aside (10 scams, 12 genuine) | 10 | 0 | 0 | 12 | 0 | 0 |
+| Written last (5 scams, 10 genuine) | 4 | 1 | 0 | 10 | 0 | 0 |
+
+- **Before the last fixes:** one of the 12 genuine messages kept aside came out amber ("I'm in a conference call, can you please send the client deck to Rahul?"), and one of the last 10 did in one of two runs. We fixed both, so the table looks a little better than a first try.
+- **Real personal texts:** 32 random ones from the two public collections above all stayed green.
+- **Real adverts:** of 40 from the Indian collection, judged by wording alone, red went from 8 to 4, amber from 12 to 18 and green from 20 to 18. They remain the weak spot.
+- **Limits:** we wrote these messages ourselves, the sets are small, and the chat model still answers differently from run to run.
+
 ## Still to do
 
 - Try the live site on another person's phone over mobile data.

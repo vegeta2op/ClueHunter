@@ -10,13 +10,18 @@ import json
 import logging
 import os
 import re
+import time
+import xml.etree.ElementTree as ElementTree
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
 import httpx
+
+from app.tricks import TRICKS
 
 logger = logging.getLogger("cluehunter.lookups")
 
@@ -30,6 +35,10 @@ SEARCH_TIMEOUT_SECONDS = 8.0
 RDAP_URL = "https://rdap.org/domain/"  # forwards to the right registry, but sometimes hangs
 RDAP_TIMEOUT_SECONDS = 5.0
 REGISTRY_URLS = {tld: f"https://rdap.verisign.com/{tld}/v1/domain/" for tld in ("com", "net")}
+NEWS_URL = "https://news.google.com/rss/search"
+NEWS_TIMEOUT_SECONDS = 5.0
+NEWS_RETRY_SECONDS = 300.0
+NEWS_MAX_BYTES = 2_000_000
 STATUS_MAX_AGE = timedelta(days=1)  # websites get switched off, and people post about them, long after registration
 
 # Where people post about scams. Every other search result is ignored: anybody can put up a page that names a website,
@@ -237,6 +246,22 @@ def _reports_in(results: Any, site: str) -> list[dict[str, str]]:
     return list(found.values())[:3]
 
 
+def _news_articles(feed: bytes) -> list[dict[str, str]]:
+    """The first three articles about scams in a news feed, at most one per newspaper."""
+    found: dict[str, dict[str, str]] = {}
+    for item in ElementTree.fromstring(feed).iter("item"):
+        source = " ".join((item.findtext("source") or "").split())
+        title = " ".join((item.findtext("title") or "").split()).removesuffix(f" - {source}")
+        url = item.findtext("link") or ""
+        try:
+            date = parsedate_to_datetime(item.findtext("pubDate") or "").date().isoformat()
+        except ValueError:
+            continue
+        if source and url.startswith("https://news.google.com/") and _SCAM_WORD_RE.search(title):
+            found.setdefault(source, {"title": title[:200], "source": source[:60], "url": url, "date": date})
+    return list(found.values())[:3]
+
+
 def is_attributable_email(address: str) -> bool:
     """True when two messages using ``address`` probably come from one sender (big companies' addresses get faked)."""
     host = address.rpartition("@")[2].lower()
@@ -358,6 +383,8 @@ class LookupService:
         self.timeout = timeout
         self._external_client = http_client
 
+        self._news_failed_at: dict[str, float] = {}
+        self._saved_news = self._load_fixture_file("news.json")
         self._rdap_fixtures = self._load_fixture_file("rdap.json")
         self._cert_fixtures = self._load_fixture_file("certs.json")
         self._feed_fixtures = self._load_fixture_file("feeds.json")
@@ -619,6 +646,36 @@ class LookupService:
         finally:
             if own:
                 client.close()
+
+    def trick_news(self, trick: str) -> list[dict[str, str]]:
+        """Recent news about a known scam. Only our own search words are sent, so it is the same for everyone who asks."""
+        if trick not in TRICKS or not self.allow_live:
+            return []
+        cached = self._read_cache("news", trick, max_age=STATUS_MAX_AGE)
+        if cached is not None:
+            return list(cached["articles"])
+        # Google refuses a server that asks a lot, so older articles are kept for that, each with its date
+        saved = self._read_cache("news", trick) or {"articles": self._saved_news.get(trick, [])}
+        if time.monotonic() - self._news_failed_at.get(trick, float("-inf")) < NEWS_RETRY_SECONDS:
+            return list(saved["articles"])
+        client, own = self._get_client()
+        try:
+            query = {"q": f"{TRICKS[trick].search} when:1y", "hl": "en-IN", "gl": "IN", "ceid": "IN:en"}
+            resp = client.get(NEWS_URL, params=query, timeout=NEWS_TIMEOUT_SECONDS)
+            resp.raise_for_status()
+            if len(resp.content) > NEWS_MAX_BYTES:
+                raise ValueError("the feed is too large")
+            articles = _news_articles(resp.content)
+        except (httpx.HTTPError, ValueError, ElementTree.ParseError) as exc:
+            logger.warning("The news search failed (%s)", type(exc).__name__)
+            self._news_failed_at[trick] = time.monotonic()
+            return list(saved["articles"])
+        finally:
+            if own:
+                client.close()
+        articles = articles or list(saved["articles"])
+        self._write_cache("news", trick, {"articles": articles})
+        return articles
 
     def feed_check(self, domain_or_indicator: str) -> dict[str, Any]:
         """Ask Cloudflare whether it blocks this website as phishing or malware.

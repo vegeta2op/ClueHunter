@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS messages (
     submitted_by_user_id TEXT,
     analysis_incomplete INTEGER NOT NULL DEFAULT 0,
     cue_rules INTEGER NOT NULL DEFAULT 1,
-    scam_probability REAL
+    scam_probability REAL,
+    trick TEXT
 );
 
 -- Who may read a submission in full. Many-to-many because identical messages are deduplicated.
@@ -241,6 +242,7 @@ class ClueStore:
                 ),
                 ("cue_rules", "ALTER TABLE messages ADD COLUMN cue_rules INTEGER NOT NULL DEFAULT 1"),
                 ("scam_probability", "ALTER TABLE messages ADD COLUMN scam_probability REAL"),
+                ("trick", "ALTER TABLE messages ADD COLUMN trick TEXT"),
             ]
             for col_name, ddl in migrations:
                 if col_name not in cols:
@@ -269,6 +271,7 @@ class ClueStore:
         submitted_by_user_id: str | None = None,
         analysis_incomplete: bool = False,
         cue_rules: int = 1,
+        trick: str | None = None,
     ) -> None:
         """Insert or replace a MessageRecord with its indicators, cues, and SHA-256 dedup metadata."""
         now = datetime.now(timezone.utc).isoformat()
@@ -283,9 +286,9 @@ class ClueStore:
                 INSERT INTO messages (
                     id, source_type, origin, language, text, created_at,
                     content_sha256, text_sha256, submission_count, last_seen_at,
-                    ocr_confidence, submitted_by_user_id, analysis_incomplete, cue_rules
+                    ocr_confidence, submitted_by_user_id, analysis_incomplete, cue_rules, trick
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     source_type = excluded.source_type,
                     origin = excluded.origin,
@@ -298,7 +301,8 @@ class ClueStore:
                     ocr_confidence = COALESCE(excluded.ocr_confidence, messages.ocr_confidence),
                     submitted_by_user_id = COALESCE(excluded.submitted_by_user_id, messages.submitted_by_user_id),
                     analysis_incomplete = excluded.analysis_incomplete,
-                    cue_rules = excluded.cue_rules
+                    cue_rules = excluded.cue_rules,
+                    trick = excluded.trick
                 """,
                 (
                     record.id,
@@ -315,6 +319,7 @@ class ClueStore:
                     submitted_by_user_id,
                     int(analysis_incomplete),
                     cue_rules,
+                    trick,
                 ),
             )
             conn.execute("DELETE FROM indicators WHERE message_id = ?", (record.id,))
@@ -363,7 +368,7 @@ class ClueStore:
             row = conn.execute(
                 """
                 SELECT id, content_sha256, text_sha256, submission_count,
-                       created_at, last_seen_at, ocr_confidence, analysis_incomplete, cue_rules, scam_probability
+                       created_at, last_seen_at, ocr_confidence, analysis_incomplete, cue_rules, scam_probability, trick
                 FROM messages WHERE id = ?
                 """,
                 (record_id,),
@@ -376,7 +381,7 @@ class ClueStore:
             rows = conn.execute(
                 """
                 SELECT id, content_sha256, text_sha256, submission_count,
-                       created_at, last_seen_at, ocr_confidence, analysis_incomplete, cue_rules, scam_probability
+                       created_at, last_seen_at, ocr_confidence, analysis_incomplete, cue_rules, scam_probability, trick
                 FROM messages
                 """
             ).fetchall()
